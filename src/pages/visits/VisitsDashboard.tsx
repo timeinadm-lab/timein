@@ -718,7 +718,6 @@ export default function VisitsDashboard() {
         <div>
           <p className="eyebrow mb-1">Operação</p>
           <h1 className="page-title">Visitas e ponto</h1>
-          <p className="text-sm text-ink-500 mt-0.5">Acompanhe consultoria e fixos registrados pelo portal</p>
         </div>
         <input className="input w-40" type="month" value={month} onChange={e => setMonth(e.target.value)} />
       </div>

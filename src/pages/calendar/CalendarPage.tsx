@@ -697,7 +697,6 @@ export default function CalendarPage() {
       <div className="flex items-end justify-between flex-wrap gap-3">
         <div>
           <h1 className="page-title">Calendário</h1>
-          <p className="text-sm text-ink-500 mt-1">Clique em um dia para ver os detalhes ou marcar algo.</p>
         </div>
         <div className="flex items-center gap-1.5">
           {format(cursor, 'yyyy-MM') !== todayStr.slice(0, 7) && (

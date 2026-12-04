@@ -428,24 +428,6 @@ export default function Dashboard() {
     enabled: !!profile?.id,
   })
 
-  // Compromissos da semana atual — alimenta o mini calendário no topo do dashboard
-  const weekStart = (() => { const d = new Date(now); d.setDate(d.getDate() - d.getDay()); d.setHours(0, 0, 0, 0); return d })()
-  const weekEnd = (() => { const d = new Date(weekStart); d.setDate(d.getDate() + 7); return d })()
-  const { data: weekEvents } = useQuery({
-    queryKey: ['dashboard-week', weekStart.toDateString()],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('interviews')
-        .select('id,title,category,scheduled_at,status,client:clients(name)')
-        .not('scheduled_at', 'is', null)
-        .lt('scheduled_at', weekEnd.toISOString())
-        .or(`scheduled_at.gte.${weekStart.toISOString()},end_date.gte.${weekStart.toISOString().slice(0, 10)}`)
-        .neq('status', 'Cancelada')
-        .order('scheduled_at', { ascending: true })
-      if (error) throw error
-      return data || []
-    },
-  })
-
   // Prioridades manuais — criadas por qualquer usuário, aparecem para todos
   const { data: customPriorities } = useQuery({
     queryKey: ['custom-priorities'],
@@ -1171,7 +1153,8 @@ export default function Dashboard() {
     const name = (l as unknown as { employee?: { full_name: string } }).employee?.full_name || 'Colaborador'
     const client = (l as unknown as { client?: { name: string } }).client?.name || ''
     const path = empId ? `/colaboradores/${empId}?tab=vinculos` : '/colaboradores'
-    const label = `Contrato pendente: ${name}${client ? ' – ' + client : ''} — anexar contrato assinado${hours >= 48 ? ` (há ${Math.round(hours / 24)} dias)` : hours > 0 ? ` (há ${hours}h)` : ''}`
+    // 04/12/2026 (varredura "sistema poluído"): frase mais curta, a mesma informação
+    const label = `Contrato sem anexo: ${name}${client ? ' – ' + client : ''}${hours >= 48 ? ` · há ${Math.round(hours / 24)} dias` : hours > 0 ? ` · há ${hours}h` : ''}`
     if (hours >= 48) redAlerts.push({ text: label, path })
     else amberAlerts.push({ text: label, path })
   })
@@ -1374,7 +1357,6 @@ export default function Dashboard() {
   const hojeEventos = (interviews || []).filter((i: { scheduled_at: string; end_date?: string | null }) =>
     compromissoNoDia(i.scheduled_at, i.end_date, format(now, 'yyyy-MM-dd')))
   const proximosEventos = hojeEventos.length ? hojeEventos : (interviews || []).slice(0, 3)
-  const eventosSemana = (weekEvents || []).length
 
   // Panorama em barras de uma linha (antes: 5 gráficos de rosca lado a lado)
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0)
@@ -1663,10 +1645,6 @@ export default function Dashboard() {
               )
             })}
           </div>
-          <p className="text-xs text-ink-400 mt-2">
-            Esta semana: {eventosSemana} compromisso{eventosSemana !== 1 ? 's' : ''} ·{' '}
-            <button onClick={() => navigate('/agenda')} className="underline hover:text-ink-600">ver reuniões</button>
-          </p>
         </section>
       </div>
 

@@ -88,7 +88,6 @@ export default function PortalQualidade({ token, rpc, clientes }: { token: strin
         <>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-ink-900">Qualidade</h2>
-        <p className="text-sm text-ink-500">Checklists e relatórios de visita, direto do celular.</p>
       </div>
 
       {/* As duas coisas que dá para fazer aqui */}

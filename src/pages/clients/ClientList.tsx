@@ -165,7 +165,6 @@ export default function ClientList() {
                         {days < 0 ? 'Vencido' : days === 0 ? 'Vence hoje' : `${days}d`}
                       </span>
                     )}
-                    {!c.contract_end && <span className="badge bg-gray-100 text-gray-500">Indeterminado</span>}
                   </div>
                   {(() => {
                     const meta = (c as { target_employees?: number }).target_employees ?? 1
@@ -174,7 +173,8 @@ export default function ClientList() {
                       <p className={`text-xs mt-1.5 font-medium ${tem === 0 ? 'text-red-600' : tem < meta ? 'text-amber-600' : 'text-green-600'}`}>
                         {tem === 0
                           ? 'Nenhum colaborador vinculado'
-                          : `${tem}/${meta} colaborador${meta > 1 ? 'es' : ''} vinculado${tem > 1 ? 's' : ''}`}
+                          // 04/12/2026: "2/1 colaborador vinculados" confundia. Agora: "2 colaboradores" ou "1 de 2 colaboradores"
+                          : tem < meta ? `${tem} de ${meta} colaboradores` : `${tem} colaborador${tem > 1 ? 'es' : ''}`}
                       </p>
                     )
                   })()}

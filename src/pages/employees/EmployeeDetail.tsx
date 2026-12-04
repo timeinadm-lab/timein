@@ -4505,9 +4505,6 @@ function VisaoGeral({
           )}
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm outline outline-2 outline-ink-900 inline-block" /> Hoje</span>
         </div>
-        <p className="text-xs text-ink-400 mt-2">
-          Para marcar, editar ou lançar um dia extra, use a aba <strong>Agenda</strong>.
-        </p>
       </div>
 
       {/* Detalhe do dia — visitas do portal (entrada/saída, valor, obs, relatório) */}

@@ -72,6 +72,8 @@ const diaLongo = (ds: string) => `${DIAS[new Date(ds.slice(0, 10) + 'T12:00:00')
 // Compromisso é gravado como "hora de parede" (cadastrou 11h → banco guarda 11:00, sem fuso).
 // new Date() convertia para Brasília e 11h virava 08h no relatório (05/10/2026).
 const hora = (ts: string) => formatLocalTime(ts)
+// checked_in_at é carimbo real (com fuso): converte para o horário do aparelho
+const horaReal = (ts: string) => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) // fuso-ok: carimbo real
 const situacaoSup = (s: Supervisao) => s.status === 'nao_realizada' ? 'Não realizada' : s.status === 'agendada' ? 'Agendada' : 'Realizada'
 const doUsuario = (c: Compromisso, uid: string) => c.recruiter_id === uid || (c.participant_ids || []).includes(uid)
 
@@ -331,7 +333,7 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
         compromissos: r.compromissos.map(c => ({ inicio: c.scheduled_at, categoria: c.category || 'Compromisso', titulo: c.title, cliente: c.client?.name, situacao: c.status || 'Agendada', notas: c.notes })),
         supervisoes: r.supervisoes.map(s => ({
           data: s.visit_date, cliente: s.client?.name || 'Cliente', unidade: s.unit_name, situacao: situacaoSup(s),
-          detalhe: [s.checked_in_at ? `check-in às ${hora(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ') || null,
+          detalhe: [s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ') || null,
         })),
         visitas: r.visitas.map(v => ({
           data: v.data, tipo: ROTULO_TIPO_VISITA[tipoDaVisita(v)], cliente: v.client?.name || nomeCliente(v.client_id) || 'Cliente', unidade: v.unidade,
@@ -495,7 +497,7 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
               <p className="w-20 shrink-0 text-xs font-semibold text-ink-700">{formatDate(s.visit_date)}</p>
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-ink-900">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</p>
-                <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${hora(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')}</p>
+                <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')}</p>
               </div>
               <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${situacaoSup(s) === 'Realizada' ? 'bg-green-50 text-green-700' : situacaoSup(s) === 'Não realizada' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{situacaoSup(s)}</span>
             </div>
@@ -741,10 +743,44 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
   const futura = data > hojeISO()
   const minutos = minutosDaVisita(entrada, saida)
   const nomeTipo = ROTULO_TIPO_VISITA[tipo]
+  // Supervisão nova (não paga) vai para a agenda da aba Supervisão, sem horário:
+  // lá (ou no Meu dia) se dá o check-in. Pedido de 07/12/2026 — antes ela
+  // virava "visita" com entrada/saída e não aparecia na aba Supervisão.
+  const naAgenda = tipo === 'supervisao' && !paga && !editando
+  const [jaFeita, setJaFeita] = useState<boolean | null>(null)
+  const feita = jaFeita ?? data < hojeISO()
+
+  const salvarNaAgenda = async () => {
+    if (unidades.length > 0 && !unidade) throw new Error('Escolha a unidade')
+    const u = unidades.find(x => x.name === unidade)
+    const agora = new Date().toISOString()
+    const { error } = await supabase.from('supervision_visits').insert({
+      client_id: cliente, ...(u ? { unit_id: u.id, unit_name: u.name } : {}), visit_date: data, supervisor_id: uid,
+      observations: obs.trim() || null, created_by: uid,
+      ...(feita && !futura ? { status: 'realizada', checked_in_at: agora, checked_in_by: uid } : { status: 'agendada' }),
+    })
+    if (error) {
+      if (/unit_id|unit_name/i.test(error.message)) throw new Error('Falta rodar a migração 063 no Supabase (unidade na supervisão).')
+      if (/status|checked_in|created_by|column/i.test(error.message)) throw new Error('Falta rodar a migração 059 no Supabase.')
+      throw error
+    }
+  }
 
   const salvar = useMutation({
     mutationFn: async () => {
       if (!cliente) throw new Error('Escolha o cliente')
+      if (naAgenda) {
+        await salvarNaAgenda()
+        if (guardarModelo && !modelosErro) {
+          const { error: eM } = await supabase.from('equipe_modelos_visita').insert({
+            user_id: uid, client_id: cliente, unidade: unidade.trim() || null, valor: null,
+            entrada: null, saida: null, observacoes: obs.trim() || null, paga: false, tipo: 'supervisao',
+          })
+          if (eM) toast.error('O modelo não foi guardado: ' + eM.message)
+          qc.invalidateQueries({ queryKey: ['equipe-modelos', uid] })
+        }
+        return
+      }
       if (!!entrada !== !!saida) throw new Error('Informe a entrada e a saída, ou deixe as duas em branco')
       // Já aconteceu e não é paga: o registro é das horas, como no portal
       if (!paga && !futura && !entrada) throw new Error('Coloque o horário em que você entrou e saiu')
@@ -789,6 +825,12 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
       }
     },
     onSuccess: () => {
+      if (naAgenda) {
+        toast.success(feita && !futura ? 'Supervisão registrada como realizada' : 'Supervisão agendada — no dia, dê o check-in aqui ou na aba Supervisão')
+        qc.invalidateQueries({ queryKey: ['equipe'] }); qc.invalidateQueries({ queryKey: ['supervisoes'] }); qc.invalidateQueries({ queryKey: ['avisos-sino'] })
+        fechar()
+        return
+      }
       toast.success(editando ? 'Alterado' : futura ? `${nomeTipo} programada` : paga ? 'Visita registrada — aguardando aprovação da contabilidade' : `${nomeTipo} registrada — já está no relatório e no calendário`)
       qc.invalidateQueries({ queryKey: ['equipe'] }); qc.invalidateQueries({ queryKey: ['avisos-sino'] }); qc.invalidateQueries({ queryKey: ['cal-equipe-visitas'] })
       fechar()
@@ -800,7 +842,7 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
     <>
         <div>
           <h3 className="text-lg font-semibold text-ink-900">{editando ? `Editar ${nomeTipo.toLowerCase()}` : futura ? `Programar ${nomeTipo.toLowerCase()}` : `Registrar ${nomeTipo.toLowerCase()}`}</h3>
-          <p className="text-xs text-ink-500">{paga ? 'Paga: depois do dia, a contabilidade aprova e ela entra em Pagamentos.' : 'Não paga: não calcula nada — entra no seu relatório e no calendário.'}</p>
+          <p className="text-xs text-ink-500">{paga ? 'Paga: depois do dia, a contabilidade aprova e ela entra em Pagamentos.' : naAgenda ? 'Entra na aba Supervisão. No dia, é só dar o check-in.' : 'Não paga: não calcula nada — entra no seu relatório e no calendário.'}</p>
         </div>
         {modelos.length > 0 && !editando && (
           <div>
@@ -828,15 +870,26 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
           </select>
         </div>
         <div>
-          <label className="label">Unidade <span className="text-ink-400 font-normal">— opcional</span></label>
+          <label className="label">Unidade {naAgenda && unidades.length > 0 ? '*' : <span className="text-ink-400 font-normal">— opcional</span>}</label>
           {unidades.length > 0 ? (
             <select className="input" value={unidade} onChange={e => setUnidade(e.target.value)}>
-              <option value="">Nenhuma / todas</option>
+              <option value="">{naAgenda ? 'Escolha…' : 'Nenhuma / todas'}</option>
               {unidades.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
               {unidade && !unidades.some(u => u.name === unidade) && <option value={unidade}>{unidade}</option>}
             </select>
           ) : <input className="input" value={unidade} onChange={e => setUnidade(e.target.value)} placeholder="Ex.: Unidade Centro" />}
         </div>
+        {naAgenda ? (
+          <>
+            <div><label className="label">Dia *</label><input className="input" type="date" value={data} onChange={e => setData(e.target.value)} /></div>
+            {!futura && (
+              <label className="flex items-center gap-2 text-sm text-ink-800 -mt-1">
+                <input type="checkbox" checked={feita} onChange={e => setJaFeita(e.target.checked)} />
+                Já foi feita (dar o check-in agora)
+              </label>
+            )}
+          </>
+        ) : (<>
         <div className="grid grid-cols-3 gap-2">
           <div><label className="label">Dia *</label><input className="input" type="date" value={data} onChange={e => setData(e.target.value)} /></div>
           <div><label className="label">Entrada {!paga && !futura ? '*' : <span className="text-ink-400 font-normal">opc.</span>}</label><input className="input" type="time" value={entrada} onChange={e => setEntrada(e.target.value)} /></div>
@@ -847,6 +900,7 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
           <label className="label">Relatório <span className="text-ink-400 font-normal">— opcional, foto ou PDF{editando ? ' (só se for trocar)' : ''}</span></label>
           <input type="file" accept="image/*,application/pdf" className="input" onChange={e => setArquivo(e.target.files?.[0] || null)} />
         </div>
+        </>)}
         <div>
           <label className="label">Observações <span className="text-ink-400 font-normal">— opcional</span></label>
           <textarea className="input" rows={2} value={obs} onChange={e => setObs(e.target.value)} placeholder="O que foi feito, pendências do cliente…" />
@@ -872,7 +926,7 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
         )}
         <div className="flex flex-col-reverse sm:flex-row gap-2">
           <button className="btn-secondary flex-1" onClick={fechar}>Cancelar</button>
-          <button className="btn-primary flex-1" disabled={salvar.isPending} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : editando ? 'Salvar' : futura ? 'Programar' : 'Registrar'}</button>
+          <button className="btn-primary flex-1" disabled={salvar.isPending} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : editando ? 'Salvar' : naAgenda ? (feita && !futura ? 'Registrar' : 'Agendar') : futura ? 'Programar' : 'Registrar'}</button>
         </div>
     </>
   )
@@ -1140,6 +1194,20 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
   const { data, isLoading } = useQuery({ queryKey: ['equipe', grade.ini, grade.fim, uid], queryFn: () => carregar(grade, uid) })
   const [aberto, setAberto] = useState<string | null>(null)
   const hoje = hojeISO()
+  const qc = useQueryClient()
+  // Check-in da supervisão da agenda aqui mesmo — igual ao da aba Supervisão (07/12/2026)
+  const checkIn = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('supervision_visits')
+        .update({ status: 'realizada', checked_in_at: new Date().toISOString(), checked_in_by: uid, motivo_nao_realizada: null }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Check-in feito')
+      qc.invalidateQueries({ queryKey: ['equipe'] }); qc.invalidateQueries({ queryKey: ['supervisoes'] }); qc.invalidateQueries({ queryKey: ['avisos-sino'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
   const [a, m] = mes.split('-').map(Number)
   const nomeMes = new Date(a, m - 1, 15).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
   const andar = (n: number) => { const d = new Date(a, m - 1 + n, 15); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`) }
@@ -1280,9 +1348,13 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
                         <div key={s.id} className="py-2 flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm text-ink-900">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</p>
-                            {(s.checked_in_at || s.observations) && <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${hora(s.checked_in_at)}` : null, s.observations].filter(Boolean).join(' · ')}</p>}
+                            {(s.checked_in_at || s.observations) && <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.observations].filter(Boolean).join(' · ')}</p>}
                           </div>
-                          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${situacaoSup(s) === 'Realizada' ? 'bg-green-50 text-green-700' : situacaoSup(s) === 'Não realizada' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{situacaoSup(s)}</span>
+                          {s.status === 'agendada' && s.visit_date <= hoje ? (
+                            <button className="btn-secondary text-xs py-1 px-2.5 shrink-0" disabled={checkIn.isPending} onClick={() => checkIn.mutate(s.id)}>
+                              <Check size={13} />Check-in
+                            </button>
+                          ) : <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${situacaoSup(s) === 'Realizada' ? 'bg-green-50 text-green-700' : situacaoSup(s) === 'Não realizada' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{situacaoSup(s)}</span>}
                         </div>
                       ))}
                     </BlocoDia>

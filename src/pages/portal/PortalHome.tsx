@@ -1077,15 +1077,18 @@ export default function PortalHome() {
                   <p className="text-sm font-medium text-ink-800">Seu mês <span className="text-ink-400 font-normal">· {monthLabel}</span></p>
                   <button onClick={() => setTab('folha')} className="text-xs text-primary-700 font-medium">Ver folha</button>
                 </div>
-                <div className="grid grid-cols-2 mt-3 divide-x divide-ink-100">
+                {/* 07/12/2026: "0 pendências" saiu; o número âmbar só aparece quando há pendência */}
+                <div className={`grid mt-3 divide-x divide-ink-100 ${pendingAll.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
                   <div>
                     <p className="text-3xl font-semibold text-ink-900 tnum leading-none">{daysWorkedTotal}</p>
                     <p className="text-xs text-ink-500 mt-1.5">dia{daysWorkedTotal !== 1 ? 's' : ''} registrado{daysWorkedTotal !== 1 ? 's' : ''}</p>
                   </div>
-                  <div className="pl-4">
-                    <p className={`text-3xl font-semibold tnum leading-none ${pendingAll.length ? 'text-amber-600' : 'text-ink-900'}`}>{pendingAll.length}</p>
-                    <p className="text-xs text-ink-500 mt-1.5">{pendingAll.length ? `pendente${pendingAll.length > 1 ? 's' : ''}` : 'pendências'}</p>
-                  </div>
+                  {pendingAll.length > 0 && (
+                    <div className="pl-4">
+                      <p className="text-3xl font-semibold tnum leading-none text-amber-600">{pendingAll.length}</p>
+                      <p className="text-xs text-ink-500 mt-1.5">pendente{pendingAll.length > 1 ? 's' : ''}</p>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-end gap-[3px] h-6 mt-4" aria-hidden="true">
                   {diasMes.map(d => (
@@ -1529,7 +1532,6 @@ export default function PortalHome() {
             <div className="space-y-3">
               <div>
                 <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Gastos e reembolsos</h2>
-                <p className="text-sm text-ink-500 mt-0.5">Peça o reembolso do que você pagou e anexe o comprovante.</p>
               </div>
               <MesSeletor value={folhaMonth} onChange={setFolhaMonth} />
               {!showExpForm && (
@@ -1631,7 +1633,6 @@ export default function PortalHome() {
           <>
             <div>
               <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Chat com o RH</h2>
-              <p className="text-sm text-ink-500 mt-0.5">As respostas aparecem aqui.</p>
             </div>
 
             {/* Histórico de mensagens — bolhas estilo chat */}
@@ -1755,6 +1756,10 @@ export default function PortalHome() {
             : i.tipo === 'falta' ? 'bg-red-500'
             : i.tipo === 'troca' ? 'bg-orange-400'
             : 'bg-sky-500'
+          // 07/12/2026 (varredura "sistema poluído"): a legenda mostra só as cores que aparecem no mês dela
+          // (a consultora via "Dia de escala" e "Troca de folga", que nunca acontecem com ela)
+          const coresNoMes = new Set<string>()
+          for (let d = 1; d <= daysInMonth; d++) itensDoDia(`${agendaMonth}-${String(d).padStart(2, '0')}`).forEach(i => coresNoMes.add(corDoItem(i)))
           const podeAgendar = vinculos.some(l => effectiveType(l) === 'Consultoria' && (l as { agenda_mode?: string }).agenda_mode !== 'gestor' && contratoEmVigor(l))
 
           return (
@@ -1762,7 +1767,6 @@ export default function PortalHome() {
               <div className="flex items-end justify-between gap-3">
                 <div>
                   <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Minha agenda</h2>
-                  <p className="text-sm text-ink-500 mt-0.5">Toque num dia para registrar ou trocar.</p>
                 </div>
                 {podeAgendar && (
                   <button className="btn-primary text-sm shrink-0" onClick={() => {
@@ -1809,13 +1813,10 @@ export default function PortalHome() {
                   })}
                 </div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-[11px] text-ink-500">
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" />Visita marcada</span>
+                  {([['bg-amber-500', 'Visita marcada'], ['bg-green-600', 'Feita'], ['bg-pink-500', 'Trocada'], ['bg-sky-500', 'Dia de escala'], ['bg-red-500', 'Falta'], ['bg-orange-400', 'Troca de folga']] as const)
+                    .filter(([cor]) => coresNoMes.has(cor))
+                    .map(([cor, rot]) => <span key={cor} className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${cor}`} />{rot}</span>)}
                   {(auditoriasGR || []).length > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-600" />Auditoria</span>}
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-600" />Feita</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-pink-500" />Trocada</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-500" />Dia de escala</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" />Falta</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400" />Troca de folga</span>
                 </div>
               </div>
 

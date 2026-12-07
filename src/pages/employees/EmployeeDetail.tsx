@@ -4573,31 +4573,7 @@ function VisaoGeral({
         )
       })()}
 
-      {/* ── Agenda ── */}
-      {agendaItems && agendaItems.length > 0 && (
-        <div className="card p-4 space-y-2">
-          <h3 className="font-semibold text-gray-900 text-sm">Próximas visitas marcadas</h3>
-          {agendaItems.map(a => {
-            const cName = (a as unknown as { client?: { name: string } }).client?.name
-            const uName = (a as unknown as { unit?: { name: string } }).unit?.name || a.notes
-            const orig = (a as { original_date?: string }).original_date
-            const wasResched = orig && orig !== a.planned_date
-            return (
-              <div key={a.id} className={`flex items-center gap-3 p-2 rounded-lg ${wasResched ? 'bg-amber-50' : 'bg-gray-50'}`}>
-                <div className="w-9 h-9 rounded-xl bg-primary-50 flex flex-col items-center justify-center flex-shrink-0">
-                  <span className="text-xs font-bold text-primary-700 leading-none">{format(new Date(a.planned_date + 'T12:00:00'), 'dd')}</span>
-                  <span className="text-xs text-primary-400 leading-none">{format(new Date(a.planned_date + 'T12:00:00'), 'MMM', { locale: ptBR })}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{uName || cName}</p>
-                  <p className="text-xs text-gray-400">{cName}</p>
-                  {wasResched && <p className="text-xs text-amber-600">remarcada — era {format(new Date(orig! + 'T12:00:00'), 'dd/MM')}</p>}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
+      {/* 07/12/2026 (varredura): saiu "Próximas visitas marcadas" — repetia as datas do calendário acima; a lista está na aba Agenda */}
 
       {/* ── Document Status ── */}
       {docs.length > 0 && (

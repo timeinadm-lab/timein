@@ -75,11 +75,14 @@ const COLUNAS: Col[] = [
 
 type Filtros = { formatos: Formato[]; dia: string; folha: '' | Folha | 'preencheu'; pgto: '' | SitPgto; cliente: string; busca: string; incluirEncerrados: boolean }
 const FILTRO_VAZIO: Filtros = { formatos: [], dia: '', folha: '', pgto: '', cliente: '', busca: '', incluirEncerrados: true }
-const ATALHOS: [string, Partial<Filtros>][] = [
-  ['Pagamento dia 8', { dia: '8' }], ['Pagamento dia 15', { dia: '15' }], ['Pagamento dia 20', { dia: '20' }],
-  ['Preencheram algum dia', { folha: 'preencheu' }], ['Não preencheram nada', { folha: 'nada' }], ['Faltando preencher', { folha: 'faltando' }],
-  ['Sem lançamento', { pgto: 'sem_lancamento' }], ['Só consultoria', { formatos: ['Consultoria por visita', 'Consultoria com salário'] }], ['Só fixo', { formatos: ['Fixo', 'Fixo por diária'] }],
-]
+// 07/12/2026 (varredura "sistema poluído"): saiu a fileira de Atalhos, que repetia as opções dos filtros.
+// "Só consultoria" e "Só fixo" (os únicos que não existiam nos filtros) viraram opções do filtro de formato.
+const GRUPOS_FORMATO: Record<string, Formato[]> = {
+  __consultoria: ['Consultoria por visita', 'Consultoria com salário'],
+  __fixo: ['Fixo', 'Fixo por diária'],
+}
+const grupoDoFormato = (fs: Formato[]) =>
+  Object.entries(GRUPOS_FORMATO).find(([, g]) => g.length === fs.length && g.every(x => fs.includes(x)))?.[0]
 
 export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMes: string }) {
   const navigate = useNavigate()
@@ -186,32 +189,19 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
   if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
 
-  const Chip = ({ ativo, onClick, children }: { ativo: boolean; onClick: () => void; children: React.ReactNode }) => (
-    <button onClick={onClick} className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${ativo ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-ink-200 text-ink-600 hover:border-ink-300'}`}>{children}</button>
-  )
-
   return (
     <div className="space-y-4">
-      {/* Atalhos */}
-      <div className="card p-3 space-y-2">
-        <p className="text-[11px] font-semibold text-ink-500">Atalhos</p>
-        <div className="flex flex-wrap gap-1.5">
-          {ATALHOS.map(([rot, fx]) => {
-            const ativo = Object.entries(fx).every(([k, v]) => JSON.stringify(f[k as keyof Filtros]) === JSON.stringify(v))
-            return <Chip key={rot} ativo={ativo} onClick={() => setF(ativo ? FILTRO_VAZIO : { ...FILTRO_VAZIO, ...fx })}>{rot}</Chip>
-          })}
-        </div>
-      </div>
-
       {/* Filtros */}
       <div className="card p-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative sm:col-span-2 lg:col-span-4">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
           <input className="input pl-9" placeholder="Buscar pessoa, cliente ou CPF" value={f.busca} onChange={e => setF(x => ({ ...x, busca: e.target.value }))} />
         </div>
-        <select className="input" value={f.formatos.length === 1 ? f.formatos[0] : f.formatos.length ? '__varios' : ''} onChange={e => setF(x => ({ ...x, formatos: e.target.value ? [e.target.value as Formato] : [] }))}>
+        <select className="input" value={f.formatos.length === 1 ? f.formatos[0] : f.formatos.length ? (grupoDoFormato(f.formatos) || '__varios') : ''} onChange={e => setF(x => ({ ...x, formatos: GRUPOS_FORMATO[e.target.value] || (e.target.value ? [e.target.value as Formato] : []) }))}>
           <option value="">Todos os formatos</option>
-          {f.formatos.length > 1 && <option value="__varios">{f.formatos.join(' + ')}</option>}
+          <option value="__consultoria">Só consultoria</option>
+          <option value="__fixo">Só fixo</option>
+          {f.formatos.length > 1 && !grupoDoFormato(f.formatos) && <option value="__varios">{f.formatos.join(' + ')}</option>}
           {(['Consultoria por visita', 'Consultoria com salário', 'Fixo', 'Fixo por diária'] as Formato[]).map(x => <option key={x} value={x}>{x}</option>)}
         </select>
         <select className="input" value={f.dia} onChange={e => setF(x => ({ ...x, dia: e.target.value }))}>

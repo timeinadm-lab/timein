@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import {
   Briefcase, UserPlus, UserCheck, CheckCircle, Calendar, Plus, Download, X, Check,
-  Database, FolderDown, FileWarning, Flag, Video, MapPin, ChevronRight, FileText,
+  Database, FolderDown, FileWarning, Flag, Video, MapPin, ChevronRight, ChevronDown, FileText,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase, fetchAll } from '../lib/supabase'
@@ -50,6 +50,9 @@ export default function Dashboard() {
   const [priorityLevel, setPriorityLevel] = useState<'red' | 'amber'>('amber')
   const [showNovoMenu, setShowNovoMenu] = useState(false)
   const [mostrarTodos, setMostrarTodos] = useState(false)
+  // 07/12/2026 (varredura): grupo de avisos aberto (ex.: contratos sem anexo) e Panorama recolhido
+  const [grupoAberto, setGrupoAberto] = useState<string | null>(null)
+  const [verPanorama, setVerPanorama] = useState(false)
 
   // Consulta que falha deixava o card em zero — visualmente igual a "não tem nada".
   // Agora todas lançam erro e este observador do cache mostra o que não carregou,
@@ -200,17 +203,6 @@ export default function Dashboard() {
       const { data, error } = await supabase.from('contracts').select('id,end_date,signed,signed_at')
       if (error) throw error
       return data || []
-    },
-  })
-
-  // 19/11/2026: a aba Vagas saiu (pedido do Gabriel: "a gente não tá usando"). No lugar do cartão "Vagas abertas": o banco de talentos.
-  const { data: bancoTalentos } = useQuery({
-    queryKey: ['dashboard-banco-talentos'],
-    queryFn: async () => {
-      const total = await supabase.from('candidates').select('id', { count: 'exact', head: true }).neq('pipeline_stage', 'Inativo')
-      const novos = await supabase.from('candidates').select('id', { count: 'exact', head: true }).gte('created_at', `${currentMonthStr}-01`)
-      if (total.error) throw total.error
-      return { total: total.count ?? 0, novos: novos.count ?? 0 }
     },
   })
 
@@ -782,22 +774,6 @@ export default function Dashboard() {
     enabled: role === 'chefe',
   })
 
-  // Contratações por mês (últimos 6 meses) — para gráfico de barras
-  const { data: hiringTimeline } = useQuery({
-    queryKey: ['dashboard-hiring-timeline'],
-    queryFn: async () => {
-      const sixAgo = subMonths(now, 5)
-      const from = startOfMonth(sixAgo).toISOString().slice(0, 10)
-      const { data, error } = await supabase
-        .from('employee_client_links')
-        .select('id,created_at')
-        .gte('created_at', from)
-      if (error) throw error
-      return data || []
-    },
-    enabled: role === 'chefe',
-  })
-
   // Volantes: vínculos ativos para saber quais estão atuando
   const { data: volanteLinks } = useQuery({
     queryKey: ['dashboard-volante-links'],
@@ -812,12 +788,6 @@ export default function Dashboard() {
   })
 
   // ── Derived ──────────────────────────────────────────────────────────────────
-  const activeEmployees = employees?.filter(e => e.status === 'Ativo').length ?? 0
-  const totalEmployees = employees?.length ?? 0
-  const dismissedThisMonth = employees?.filter(e =>
-    e.status === 'Inativo' && e.dismissal_date &&
-    e.dismissal_date >= monthStart && e.dismissal_date <= monthEnd
-  ).length ?? 0
 
   const contractsExpiring = contracts?.filter(c =>
     c.end_date && isAfter(parseISO(c.end_date), now) && isBefore(parseISO(c.end_date), in15)
@@ -828,9 +798,6 @@ export default function Dashboard() {
   const inProcess = candidates?.filter(c =>
     ['Em Avaliação', 'Contato Feito', 'Entrevista Agendada', 'Aprovado', 'Em Processo de Contratação'].includes(c.pipeline_stage)
   ).length ?? 0
-
-  // Enriquecimento dos KPIs
-  const linksThisMonth = hiringTimeline?.filter(h => h.created_at?.slice(0, 7) === currentMonthStr).length ?? 0
 
   // Pagamentos atrasados — usados só nos alertas (detalhes financeiros ficam na aba Pagamentos)
   const overdue = payments?.filter(p => p.status === 'Pendente' && p.due_date < now.toISOString().slice(0, 10)) ?? []
@@ -874,19 +841,6 @@ export default function Dashboard() {
     { name: 'Pendentes', value: pendingDocs?.length ?? 0, color: '#f59e0b' },
   ].filter(d => d.value > 0)
   const documentosTotal = documentosPie.reduce((s, d) => s + d.value, 0)
-
-  // Hiring timeline — bar chart data (últimos 6 meses)
-  const hiringBarData = (() => {
-    const months: { month: string; contratacoes: number }[] = []
-    for (let i = 5; i >= 0; i--) {
-      const m = subMonths(now, i)
-      const key = m.toISOString().slice(0, 7)
-      const label = m.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
-      const count = hiringTimeline?.filter(h => h.created_at?.slice(0, 7) === key).length ?? 0
-      months.push({ month: label.charAt(0).toUpperCase() + label.slice(1), contratacoes: count })
-    }
-    return months
-  })()
 
   // Status breakdown dos colaboradores
   const empStatusData = [
@@ -933,7 +887,7 @@ export default function Dashboard() {
     })
   }
 
-  type AlertItem = { text: string; action?: string; path?: string; key?: string; customId?: string }
+  type AlertItem = { text: string; action?: string; path?: string; key?: string; customId?: string; filhos?: AlertItem[] }
   // Aviso de uma pessoa abre a Jornada dela no mês do acontecido (pedido de 01/10/2026)
   const jornadaDe = (empId: string, data?: string | null) =>
     `/jornada?pessoa=${empId}&mes=${(data && /^\d{4}-\d{2}/.test(data) ? data : format(now, 'yyyy-MM')).slice(0, 7)}`
@@ -1144,7 +1098,11 @@ export default function Dashboard() {
     })
   })
 
-  // Contrato não anexado — Fixo/Consultoria: aparece imediatamente, vermelho após 48h
+  // Contrato não anexado — Fixo/Consultoria: aparece imediatamente, vermelho após 48h.
+  // 07/12/2026 (Gabriel: "sistema poluído"): com mais de um, vira UMA linha "N contratos sem anexo"
+  // que abre a lista. Nenhum some: só ficam guardados dentro do grupo.
+  const contratosRed: AlertItem[] = []
+  const contratosAmber: AlertItem[] = []
   pendingContractFiles?.forEach(l => {
     const created = (l as { created_at?: string }).created_at
     if (!created) return
@@ -1155,9 +1113,18 @@ export default function Dashboard() {
     const path = empId ? `/colaboradores/${empId}?tab=vinculos` : '/colaboradores'
     // 04/12/2026 (varredura "sistema poluído"): frase mais curta, a mesma informação
     const label = `Contrato sem anexo: ${name}${client ? ' – ' + client : ''}${hours >= 48 ? ` · há ${Math.round(hours / 24)} dias` : hours > 0 ? ` · há ${hours}h` : ''}`
-    if (hours >= 48) redAlerts.push({ text: label, path })
-    else amberAlerts.push({ text: label, path })
+    if (hours >= 48) contratosRed.push({ text: label, path })
+    else contratosAmber.push({ text: label, path })
   })
+  {
+    const todos = [...contratosRed, ...contratosAmber]
+    if (todos.length === 1) (contratosRed.length ? redAlerts : amberAlerts).push(todos[0])
+    else if (todos.length > 1) (contratosRed.length ? redAlerts : amberAlerts).push({
+      text: `${todos.length} contratos sem anexo`,
+      key: 'grupo-contratos',
+      filhos: todos.map(c => ({ ...c, text: c.text.replace(/^Contrato sem anexo: /, '') })),
+    })
+  }
 
   // Alertas de consultoria: visita que excede o combinado semanal + déficit mensal na última semana
   if (role === 'chefe' && consultoriaLinks?.length && consultoriaVisits) {
@@ -1367,7 +1334,6 @@ export default function Dashboard() {
     ...(role === 'chefe' ? [{ rotulo: 'Documentos entregues', valor: `${pct(deliveredDocsCount ?? 0, (deliveredDocsCount ?? 0) + (pendingDocs?.length ?? 0))}%`, p: pct(deliveredDocsCount ?? 0, (deliveredDocsCount ?? 0) + (pendingDocs?.length ?? 0)), caminho: '/colaboradores' }] : []),
     ...(role === 'chefe' ? [{ rotulo: 'Visitas do mês', valor: `${visitasRealizadas} de ${Math.max(visitasRealizadas, visitasPlanejadas)}`, p: pct(visitasRealizadas, Math.max(visitasRealizadas, visitasPlanejadas)), caminho: '/visitas' }] : []),
   ]
-  const maxContratacoes = Math.max(1, ...hiringBarData.map(h => h.contratacoes))
 
   const ATALHOS = [
     { label: 'Colaborador', path: '/colaboradores/novo', icon: UserCheck },
@@ -1473,23 +1439,8 @@ export default function Dashboard() {
       )}
 
       {/* Números principais numa faixa só, com linhas finas */}
-      <div className="card grid grid-cols-2 lg:grid-cols-4 divide-ink-100 [&>*]:border-ink-100 [&>*:nth-child(2n)]:border-l lg:[&>*:not(:first-child)]:border-l [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0 overflow-hidden">
-        <Kpi rotulo="Colaboradores ativos" valor={activeEmployees}
-          sub={linksThisMonth > 0 ? `+${linksThisMonth} no mês${dismissedThisMonth > 0 ? ` · −${dismissedThisMonth}` : ''}` : `de ${totalEmployees} cadastrados`}
-          subCor={linksThisMonth > 0 ? 'text-green-700' : undefined}
-          onClick={() => navigate('/colaboradores')}
-          extra={
-            // Minigráfico: contratações dos últimos 6 meses
-            <svg width="56" height="24" viewBox="0 0 56 24" className="shrink-0" aria-hidden="true">
-              {hiringBarData.map((h, i) => {
-                const alt = Math.max(2, Math.round((h.contratacoes / maxContratacoes) * 22))
-                return <rect key={i} x={i * 9.6} y={24 - alt} width="6" height={alt} rx="1.5" fill={i === hiringBarData.length - 1 ? '#1b8552' : '#d3d2cd'} />
-              })}
-            </svg>
-          } />
-        <Kpi rotulo="Banco de talentos" valor={bancoTalentos?.total ?? 0}
-          sub={(bancoTalentos?.novos ?? 0) > 0 ? `${bancoTalentos!.novos} novo${bancoTalentos!.novos > 1 ? 's' : ''} este mês` : 'candidatos'}
-          onClick={() => navigate('/candidatos')} />
+      {/* 07/12/2026 (varredura): ficam só os dois números que pedem ação; ativos e banco de talentos estão nas próprias telas */}
+      <div className="card grid grid-cols-2 [&>*:nth-child(2)]:border-l [&>*]:border-ink-100 overflow-hidden">
         <Kpi rotulo="Em processo" valor={inProcess}
           sub={(approvedCount ?? 0) > 0 ? `${approvedCount} aprovado${approvedCount! > 1 ? 's' : ''} para alocar` : 'candidatos'}
           subCor={(approvedCount ?? 0) > 0 ? 'text-primary-700' : undefined}
@@ -1509,7 +1460,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-2">
             <h2 className="section-title">
               Precisa de atenção
-              {atencao.length > 0 && <span className="text-ink-400 font-normal tnum">{atencao.length}</span>}
+              {atencao.length > 0 && <span className="text-ink-400 font-normal tnum">{atencao.reduce((n, a) => n + (a.filhos?.length || 1), 0)}</span>}
             </h2>
             <button onClick={() => setShowPriorityForm(v => !v)} className="btn-ghost text-xs px-2 py-1">
               <Flag size={13} /> Criar
@@ -1558,7 +1509,28 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="card divide-y divide-ink-100 overflow-hidden">
-              {atencaoVisivel.map((a, i) => (
+              {atencaoVisivel.map((a, i) => a.filhos ? (
+                // Grupo (ex.: contratos sem anexo): uma linha; tocar abre os nomes
+                <div key={a.key || i}>
+                  <button onClick={() => setGrupoAberto(grupoAberto === a.key ? null : a.key!)}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/60">
+                    <span className={`dot ${a.nivel === 'red' ? 'bg-red-600' : 'bg-amber-500'}`} />
+                    <span className="text-sm text-ink-800 flex-1 min-w-0">{a.text}</span>
+                    <ChevronDown size={15} className={`text-ink-400 shrink-0 transition-transform ${grupoAberto === a.key ? 'rotate-180' : ''}`} />
+                  </button>
+                  {grupoAberto === a.key && (
+                    <div className="pb-2">
+                      {a.filhos.map((f, j) => (
+                        <button key={j} onClick={() => f.path && navigate(f.path)}
+                          className="w-full flex items-center gap-3 pl-9 pr-4 py-1.5 text-left text-sm text-ink-600 hover:text-ink-900 hover:bg-ink-50/60">
+                          <span className="flex-1 min-w-0">{f.text}</span>
+                          <ChevronRight size={14} className="text-ink-300 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
                 <div key={a.key || i} className="flex items-center gap-3 px-4 py-3 group">
                   <span className={`dot ${a.nivel === 'red' ? 'bg-red-600' : 'bg-amber-500'}`} />
                   <p className={`text-sm text-ink-800 flex-1 min-w-0 ${a.path ? 'cursor-pointer hover:text-ink-950' : ''}`}
@@ -1687,8 +1659,10 @@ export default function Dashboard() {
         })()}
 
         <section className={`${(myActivities?.length ?? 0) > 0 ? 'lg:col-span-2' : 'lg:col-span-5'} min-w-0`}>
-          <h2 className="section-title mb-2">Panorama</h2>
-          <div className="card p-4 space-y-3.5">
+          <button onClick={() => setVerPanorama(v => !v)} className="section-title mb-2 flex items-center gap-1.5 hover:text-ink-700">
+            Panorama <ChevronDown size={15} className={`text-ink-400 transition-transform ${verPanorama ? 'rotate-180' : ''}`} />
+          </button>
+          {verPanorama && <div className="card p-4 space-y-3.5">
             {panorama.map(p => (
               <button key={p.rotulo} onClick={() => navigate(p.caminho)} className="w-full grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 items-center text-left group">
                 <span className="text-sm text-ink-600 group-hover:text-ink-900">{p.rotulo}</span>
@@ -1704,12 +1678,13 @@ export default function Dashboard() {
                 {freelasTotal > 0 && <> · {freelaAtuando} em cobertura temporária, {favoritosDisp} favorito{favoritosDisp !== 1 ? 's' : ''} livre{favoritosDisp !== 1 ? 's' : ''}</>}
               </p>
             )}
-          </div>
+          </div>}
         </section>
       </div>
 
       {/* Espaço do plano gratuito do Supabase (1 GB de arquivos, 500 MB de banco) */}
-      {role === 'chefe' && <MedidorEspaco />}
+      {/* 07/12/2026: só aparece quando o espaço passar de 70% (o aviso também entra em "Precisa de atenção") */}
+      {role === 'chefe' && usoSistema && Math.max(porcento(usoSistema.arquivos_bytes, LIMITE_ARQUIVOS), porcento(usoSistema.banco_bytes, LIMITE_BANCO)) >= 70 && <MedidorEspaco />}
     </div>
   )
 }

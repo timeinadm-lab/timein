@@ -111,7 +111,6 @@ export default function PlanilhasPage() {
         <div>
           <p className="eyebrow mb-1">Financeiro</p>
           <h1 className="page-title flex items-center gap-2"><Sheet size={26} className="text-primary-600" />Planilhas</h1>
-          <p className="text-sm text-ink-500 mt-1">Escolha a planilha, confira na tela e baixe em Excel.</p>
         </div>
         <div className={`flex items-center gap-1.5 ${qual === 'auditoria' ? 'hidden' : ''}`}>
           <button onClick={() => setCursor(c => subMonths(c, 1))} className="btn-secondary p-2" aria-label="Mês anterior"><ChevronLeft size={16} /></button>
@@ -123,14 +122,14 @@ export default function PlanilhasPage() {
       {/* Escolher a planilha */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {([
-          ['completa', SlidersHorizontal, 'Montar planilha', 'Todas as pessoas com vínculo, com filtros e colunas: formato, dia de pagamento, folha, valores.'],
-          ['extras', Sparkles, 'Extras', 'Tudo que passou do combinado no mês: dia extra, dia de folga trabalhado, visita extra ou fora da agenda e horas acima. Valide aqui.'],
-          ['ponto', ClipboardList, 'Folha de ponto', 'Quem preencheu a folha no mês e o resumo de cada um.'],
-          ['gastos', Receipt, 'Gastos do cliente', 'Airbnb, carro, material… com comprovante. Gera PDF com as fotos.'],
-          ['pagamentos', Wallet, 'Pagamentos', 'Quem recebe no dia 8, 15 e 20, com valor e PIX/conta.'],
-          ['arquivo', Archive, 'Histórico', 'Pagamentos já fechados (dia 8, 15 ou 20): nome, valor, observação e chave PIX. O PDF sai sem PIX, salvo se você pedir.'],
-          ['correcao', Wrench, 'Correção', 'Quem não recebe nada no mês ou recebe menos de R$ 100.'],
-          ['auditoria', ClipboardCheck, 'Auditoria GR', 'Auditorias de fornecedores da GRSA: ficha de cada um, financeiro, auditor e em que pé está. Relatório do mês em Excel.'],
+          ['completa', SlidersHorizontal, 'Montar planilha', 'Todos com vínculo, com filtros e colunas.'],
+          ['extras', Sparkles, 'Extras', 'O que passou do combinado no mês.'],
+          ['ponto', ClipboardList, 'Folha de ponto', 'Quem preencheu a folha no mês.'],
+          ['gastos', Receipt, 'Gastos do cliente', 'Gastos com comprovante, em PDF.'],
+          ['pagamentos', Wallet, 'Pagamentos', 'Quem recebe no dia 8, 15 e 20.'],
+          ['arquivo', Archive, 'Histórico', 'Pagamentos já fechados.'],
+          ['correcao', Wrench, 'Correção', 'Quem recebe nada ou menos de R$ 100.'],
+          ['auditoria', ClipboardCheck, 'Auditoria GR', 'Auditorias de fornecedores da GRSA.'],
         ] as const).map(([k, Icone, titulo, desc]) => (
           <button key={k} onClick={() => setQual(k)}
             className={`card p-4 text-left flex items-start gap-3 transition-all ${qual === k ? 'border-primary-500 ring-2 ring-primary-100 bg-primary-50/40' : 'hover:border-ink-300'}`}>

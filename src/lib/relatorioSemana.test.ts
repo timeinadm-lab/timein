@@ -45,7 +45,7 @@ const pg = montarPagamentos({
   ],
   atrasadosAntes: [lanc('G', '2026-11-20', 40, 'Pendente')],
 })
-ok(n(kpi(pg, 'Sai em dezembro')!.valor) === 'R$ 720,00', 'total do mês sem o cancelado')
+ok(n(kpi(pg, 'Lançado para dezembro')!.valor) === 'R$ 720,00', 'total do mês sem o cancelado')
 ok(n(kpi(pg, 'Já pago')!.valor) === 'R$ 100,00', 'já pago')
 ok(n(kpi(pg, 'Atrasado no mês')!.valor) === 'R$ 200,00', 'atrasado não conta quem falta lançar')
 ok(n(kpi(pg, 'Vence nesta semana')!.valor) === 'R$ 50,00', 'vence nesta semana (de hoje a domingo)')

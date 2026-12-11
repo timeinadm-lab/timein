@@ -246,5 +246,11 @@ chips.forEach(function(c){c.addEventListener('click',function(){
   rows.forEach(function(r){tbody.appendChild(r)});
   apply();
 })});
+// Atalho de seção rola aqui dentro. Sem isto, no visualizador do sistema (iframe
+// srcdoc) o "#secao" vira o endereço do sistema e o quadro fica em branco.
+[].forEach.call(document.querySelectorAll('.toc a'),function(a){a.addEventListener('click',function(e){
+  var alvo=document.getElementById(a.getAttribute('href').slice(1));if(!alvo)return;
+  e.preventDefault();window.scrollTo(0,alvo.getBoundingClientRect().top+window.pageYOffset-8);
+})});
 document.querySelector('.print').addEventListener('click',function(){window.print()});
 })();`

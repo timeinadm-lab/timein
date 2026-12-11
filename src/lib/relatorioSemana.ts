@@ -171,7 +171,7 @@ export function montarPagamentos(b: Base & { mes: string; lancamentos: Lancament
   if (!secoes.length) secoes.push({ id: 'vazio', titulo: 'Lançamentos do mês', colunas: COLS_PAGAMENTO, linhas: [], vazio: `Nenhum lançamento vence em ${nomeDoMes(b.mes)}.` })
 
   const resumo: ItemResumo[] = [
-    { rotulo: `Sai em ${MESES[Number(b.mes.slice(5, 7)) - 1]}`, valor: brl(tot.total), dica: plural(validos.length, 'lançamento', 'lançamentos'), dinheiro: true },
+    { rotulo: `Lançado para ${MESES[Number(b.mes.slice(5, 7)) - 1]}`, valor: brl(tot.total), dica: `${plural(validos.length, 'lançamento', 'lançamentos')} · fora quem o RH ainda não conferiu`, dinheiro: true },
     { rotulo: 'Já pago', valor: brl(tot.pago), tom: 'done', dinheiro: true },
   ]
   if (tot.atrasado > 0) resumo.push({ rotulo: 'Atrasado no mês', valor: brl(tot.atrasado), tom: 'late', dinheiro: true })

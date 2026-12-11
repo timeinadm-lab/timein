@@ -11,14 +11,13 @@ import { confirmar } from '../../components/ui/ConfirmDialog'
 import { agruparPorDia, totaisDoMes, limitesDoMes, mesCurto } from '../../lib/pagamentosPorDia'
 import type { Lancamento, GrupoDia, ChaveDia } from '../../lib/pagamentosPorDia'
 import type { FolhaRel, ReembolsoRel } from '../../lib/relatorioSaidas'
+import type { AguardandoRH } from '../../lib/folhaDoMes'
 
 // aguardando: ainda não pode pagar — o RH precisa lançar/conferir na Conferência
 type Saida = Lancamento & { employee?: { full_name?: string } | null; comprovante_url?: string | null; aguardando?: { motivo: string; irPara: () => void }; partes?: AguardandoRH['partes'] }
 
-/** Quem recebe no mês mas ainda depende do RH (montado na PaymentList pela folha) */
-export type AguardandoRH = { linkId: string; employee_id: string; nome: string; client_id: string | null; due_date: string; valor: number; motivo: string; paymentId?: string
-  partes?: { salario: number; ajuda: number; reembolso: number; adiantamento: number }   // ainda não lançado: a conta aberta, para a planilha
-}
+/** Quem recebe no mês mas ainda depende do RH (montado em lib/folhaDoMes) */
+export type { AguardandoRH }
 type DadosBanco = { id: string; full_name?: string; cpf?: string | null; pix?: string | null; bank_name?: string | null; bank_agency?: string | null; bank_account?: string | null; bank_account_type?: string | null }
 
 const DIA_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']

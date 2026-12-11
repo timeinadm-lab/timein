@@ -45,16 +45,16 @@ const pg = montarPagamentos({
   ],
   atrasadosAntes: [lanc('G', '2026-11-20', 40, 'Pendente')],
 })
-ok(n(kpi(pg, 'Lançado para dezembro')!.valor) === 'R$ 720,00', 'total do mês sem o cancelado')
+ok(n(kpi(pg, 'Sai em dezembro')!.valor) === 'R$ 720,00', 'sai no mês = tudo menos o cancelado, com quem aguarda o RH (igual à tela Pagar)')
 ok(n(kpi(pg, 'Já pago')!.valor) === 'R$ 100,00', 'já pago')
 ok(n(kpi(pg, 'Atrasado no mês')!.valor) === 'R$ 200,00', 'atrasado não conta quem falta lançar')
 ok(n(kpi(pg, 'Vence nesta semana')!.valor) === 'R$ 50,00', 'vence nesta semana (de hoje a domingo)')
-ok(kpi(pg, 'Falta lançar')!.valor === '1', 'falta lançar (dia 8 da 2ª quinzena)')
+ok(n(kpi(pg, 'Aguardando RH')!.valor) === 'R$ 70,00' && kpi(pg, 'Aguardando RH')!.dica === '1 pagamento', 'aguardando o RH: valor e quantos (igual ao aviso da tela)')
 ok(n(kpi(pg, 'Atrasado de antes')!.valor) === 'R$ 40,00', 'atrasados de meses anteriores')
 ok(pg.secoes.map(s => s.id).join(',') === 'antes,d8,d15,avulso', 'seções: atrasados de antes, dia 8, 15, avulsos (dia 20 só tinha cancelado)')
 ok(n(sec(pg, 'd8')!.totais!.valor.texto) === 'R$ 370,00', 'total do dia 8')
 const sitD8 = sec(pg, 'd8')!.linhas.map(l => l.celulas.situacao.texto)
-ok(sitD8.includes('Atrasado desde 08/12') && sitD8.includes('Falta lançar') && sitD8.includes('Pago'), 'situações do dia 8')
+ok(sitD8.includes('Atrasado desde 08/12') && sitD8.includes('Aguardando RH') && sitD8.includes('Pago'), 'situações do dia 8')
 ok(sec(pg, 'avulso')!.linhas[0].tom === 'today', 'avulso desta semana fica "nesta semana"')
 ok(!JSON.stringify(pg).includes('999'), 'cancelado não aparece')
 

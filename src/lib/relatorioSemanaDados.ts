@@ -18,6 +18,7 @@ import { linhasDaFolha } from './folhaDePonto'
 import type { VinculoFolha, RegistroFolha } from './folhaDePonto'
 import type { AgendaPerfil, AvisoPerfil } from './jornadaPessoa'
 import { sincronizarSemanasDoContrato } from './ajudaSemanasContrato'
+import { carregarFolhaDoMes, carregarPagamentosDoMes, carregarGastosDoMes, contasDoMes } from './folhaDoMes'
 import { paraPublico, renderizarRelatorio } from './relatorioHtml'
 import type { RelatorioDoc } from './relatorioHtml'
 import {
@@ -45,16 +46,31 @@ type PagamentoBanco = LancamentoRel & { employee?: { full_name?: string } | { fu
 async function relPagamentos(b: Base): Promise<RelatorioDoc> {
   const mes = b.seg.slice(0, 7)
   const { inicio, fim } = limitesDoMes(mes)
-  const [doMes, antes, cli] = await Promise.all([
+  const [doMes, antes, cli, folha, pagRef, gastos] = await Promise.all([
     fetchAll<PagamentoBanco>(() => supabase.from('payments').select('*, employee:employees(full_name)')
       .gte('due_date', inicio).lte('due_date', fim).order('due_date').order('id') as never),
     fetchAll<PagamentoBanco>(() => supabase.from('payments').select('*, employee:employees(full_name)')
       .eq('status', 'Pendente').lt('due_date', inicio).order('due_date').order('id') as never),
     supabase.from('clients').select('id, name'),
+    // A MESMA conta da tela Pagamentos (lib/folhaDoMes): quem ainda depende do RH
+    carregarFolhaDoMes(mes), carregarPagamentosDoMes(mes), carregarGastosDoMes(mes),
   ])
   falhou(cli.error)
   const nomeCliente = new Map((cli.data || []).map(c => [c.id as string, c.name as string]))
   const comNomes = (p: PagamentoBanco): LancamentoRel => ({ ...p, pessoa: um(p.employee)?.full_name || '—', cliente: p.client_id ? nomeCliente.get(p.client_id) || '' : '' })
+
+  // Igual a PorDiaDePagamento.tsx: lançamento pendente de quem o RH ainda vai
+  // conferir fica "Aguardando RH"; quem nem tem lançamento entra com a conta aberta
+  const { aguardandoRH } = contasDoMes(mes, folha, pagRef, gastos)
+  const porPagamento = new Map(aguardandoRH.filter(a => a.paymentId).map(a => [a.paymentId!, a]))
+  const lancados = doMes.map(p => {
+    const l = comNomes(p)
+    return porPagamento.has(p.id) && p.status === 'Pendente' ? { ...l, aguardando: true } : l
+  })
+  const semLancamento: LancamentoRel[] = aguardandoRH.filter(a => !a.paymentId && a.due_date.slice(0, 7) === mes).map(a => ({
+    id: `rh-${a.linkId}`, description: a.motivo, amount: a.valor, due_date: a.due_date, status: 'Pendente', type: 'Aguardando',
+    employee_id: a.employee_id, client_id: a.client_id, pessoa: a.nome, cliente: a.client_id ? nomeCliente.get(a.client_id) || '' : '', aguardando: true,
+  }))
 
   // Dia 8 = 2ª quinzena da consultoria do mês ANTERIOR ainda sem lançamento
   // (cópia fiel de "semLancarDia8" em PorDiaDePagamento.tsx: visita com valor e
@@ -82,7 +98,7 @@ async function relPagamentos(b: Base): Promise<RelatorioDoc> {
       }))
     }
   }
-  return montarPagamentos({ ...b, mes, lancamentos: [...doMes.map(comNomes), ...faltando], atrasadosAntes: antes.map(comNomes) })
+  return montarPagamentos({ ...b, mes, lancamentos: [...lancados, ...semLancamento, ...faltando], atrasadosAntes: antes.map(comNomes) })
 }
 
 // ── Ajuda de custo: mesma base de Pagamentos → Ajuda de custo (AjudaDeCusto.tsx) ──

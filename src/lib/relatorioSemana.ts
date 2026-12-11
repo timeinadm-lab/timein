@@ -99,14 +99,14 @@ const doc = (b: Base, tipo: TipoRelatorio, titulo: string, resumo: ItemResumo[],
 export type LancamentoRel = Lancamento & {
   pessoa: string
   cliente?: string | null
-  /** visita do dia 16 ao fim do mês passado ainda sem lançamento (igual à tela) */
+  /** ainda depende do RH (lançar ou conferir): aparece no dia, mas não é atraso de quem paga (igual à tela Pagar) */
   aguardando?: boolean
 }
 
 function situacaoPagamento(l: LancamentoRel, b: Base): { texto: string; tom?: Tom } {
   const dom = somaDias(b.seg, 6)
   if (l.status === 'Pago') return { texto: 'Pago', tom: 'done' }
-  if (l.aguardando) return { texto: 'Falta lançar', tom: 'attention' }
+  if (l.aguardando) return { texto: 'Aguardando RH', tom: 'attention' }
   if (l.due_date < b.hoje) return { texto: `Atrasado desde ${curto(l.due_date)}`, tom: 'late' }
   if (l.due_date <= dom && l.due_date >= b.seg) return { texto: 'Vence nesta semana', tom: 'today' }
   return { texto: 'A pagar' }
@@ -143,11 +143,11 @@ export function montarPagamentos(b: Base & { mes: string; lancamentos: Lancament
   const tot = totaisDoMes(grupos)
   const validos = b.lancamentos.filter(l => l.status !== 'Cancelado')
   const naSemana = validos.filter(l => l.status !== 'Pago' && !l.aguardando && l.due_date >= b.hoje && l.due_date >= b.seg && l.due_date <= dom)
-  const faltaLancar = validos.filter(l => l.aguardando)
+  const aguardandoRH = validos.filter(l => l.aguardando && l.status !== 'Pago')
   const antes = b.atrasadosAntes.filter(l => l.status === 'Pendente')
   const somaAntes = r2(antes.reduce((s, l) => s + (Number(l.amount) || 0), 0))
 
-  const geral = `Lançamentos com vencimento em ${nomeDoMes(b.mes)}. Quem ainda depende do RH para virar lançamento aparece em Pagamentos → Pagar.`
+  const geral = `Tudo o que vence em ${nomeDoMes(b.mes)}, igual a Pagamentos → Pagar. "Aguardando RH" ainda depende do RH lançar ou conferir: só fica liberado para pagar depois.`
   const secoes: Secao[] = grupos.filter(g => g.itens.length).map((g, i) => {
     const pagos = g.itens.filter(l => l.status === 'Pago').length
     return {
@@ -171,13 +171,13 @@ export function montarPagamentos(b: Base & { mes: string; lancamentos: Lancament
   if (!secoes.length) secoes.push({ id: 'vazio', titulo: 'Lançamentos do mês', colunas: COLS_PAGAMENTO, linhas: [], vazio: `Nenhum lançamento vence em ${nomeDoMes(b.mes)}.` })
 
   const resumo: ItemResumo[] = [
-    { rotulo: `Lançado para ${MESES[Number(b.mes.slice(5, 7)) - 1]}`, valor: brl(tot.total), dica: `${plural(validos.length, 'lançamento', 'lançamentos')} · fora quem o RH ainda não conferiu`, dinheiro: true },
+    { rotulo: `Sai em ${MESES[Number(b.mes.slice(5, 7)) - 1]}`, valor: brl(tot.total), dica: plural(validos.length, 'pagamento', 'pagamentos'), dinheiro: true },
     { rotulo: 'Já pago', valor: brl(tot.pago), tom: 'done', dinheiro: true },
   ]
   if (tot.atrasado > 0) resumo.push({ rotulo: 'Atrasado no mês', valor: brl(tot.atrasado), tom: 'late', dinheiro: true })
   if (somaAntes > 0) resumo.push({ rotulo: 'Atrasado de antes', valor: brl(somaAntes), tom: 'late', dica: plural(antes.length, 'lançamento', 'lançamentos'), dinheiro: true })
   if (naSemana.length) resumo.push({ rotulo: 'Vence nesta semana', valor: brl(r2(naSemana.reduce((s, l) => s + (Number(l.amount) || 0), 0))), tom: 'today', dica: plural(naSemana.length, 'lançamento', 'lançamentos'), dinheiro: true })
-  if (faltaLancar.length) resumo.push({ rotulo: 'Falta lançar', valor: String(faltaLancar.length), tom: 'attention', dica: 'Visitas da 2ª quinzena do mês passado' })
+  if (aguardandoRH.length) resumo.push({ rotulo: 'Aguardando RH', valor: brl(r2(aguardandoRH.reduce((s, l) => s + (Number(l.amount) || 0), 0))), tom: 'attention', dica: plural(aguardandoRH.length, 'pagamento', 'pagamentos'), dinheiro: true })
 
   return doc(b, 'pagamentos', `Pagamentos · ${nomeDoMes(b.mes)}`, resumo, secoes)
 }

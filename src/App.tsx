@@ -40,6 +40,7 @@ const AuditoriasPage = lazy(() => carregarTela(() => import('./pages/auditorias/
 const AuditoriaDetalhe = lazy(() => carregarTela(() => import('./pages/auditorias/AuditoriaDetalhe')))
 const ChecklistsAuditoria = lazy(() => carregarTela(() => import('./pages/auditorias/ChecklistsAuditoria')))
 const RelatoriosVisitaPage = lazy(() => carregarTela(() => import('./pages/relatorios/RelatoriosVisitaPage')))
+const RelatoriosSemanaPage = lazy(() => carregarTela(() => import('./pages/relatorios/RelatoriosSemanaPage')))
 const FornecedoresGRSA = lazy(() => carregarTela(() => import('./pages/auditorias/FornecedoresGRSA')))
 
 const TemplateList = lazy(() => carregarTela(() => import('./pages/templates/TemplateList')))
@@ -140,6 +141,7 @@ export default function App() {
               <Route path="auditorias/:id" element={<AuditoriaDetalhe />} />
               <Route path="jornada" element={<JornadaPage />} />
               <Route path="relatorios" element={<RelatoriosVisitaPage />} />
+              <Route path="relatorios-semana" element={<RelatoriosSemanaPage />} />
 
               {/* Templates */}
               <Route path="templates" element={<TemplateList />} />

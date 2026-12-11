@@ -6,11 +6,11 @@ import { format, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { Sheet, Sparkles, ClipboardList, ClipboardCheck, Receipt, Wrench, Wallet, SlidersHorizontal, Archive, ChevronLeft, ChevronRight, ChevronDown, Download, Check, CheckCheck, X, Search, Undo2, AlertTriangle } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
-import { formatCurrency, formatDate, tipoDoVinculo, getInitials, corDoAvatar, hojeISO, pagaPorDiaria } from '../../lib/utils'
+import { formatCurrency, formatDate, getInitials, corDoAvatar, hojeISO, pagaPorDiaria } from '../../lib/utils'
 import { resumoDoVinculo } from '../../lib/jornadaPessoa'
 import type { VinculoPerfil, RegistroPerfil, AgendaPerfil, AvisoPerfil } from '../../lib/jornadaPessoa'
 import { confirmar } from '../../components/ui/ConfirmDialog'
-import { pagamentoDoExtra, pagamentoDoMes, textoPagamento, textoDia, resumoDoPonto, horasTexto, porVisita } from '../../lib/planilhas'
+import { pagamentoDoExtra, textoPagamento, textoDia, horasTexto, porVisita } from '../../lib/planilhas'
 import type { TipoExtra, VinculoPg, RegistroPonto } from '../../lib/planilhas'
 import { baixarExcelBonito } from '../../lib/excelBonito'
 import GastosCliente from './GastosCliente'
@@ -19,6 +19,8 @@ import PlanilhaCompleta from './PlanilhaCompleta'
 import AuditoriaGR from './AuditoriaGR'
 import ArquivoPagamentos from './ArquivoPagamentos'
 import type { CorLinha } from '../../lib/excelBonito'
+// vinculoNoDia, contratoTexto e a conta da folha moraram aqui até 10/12/2026 (agora o relatório da semana usa a mesma)
+import { vinculoNoDia, contratoTexto, linhasDaFolha } from '../../lib/folhaDePonto'
 
 /**
  * Aba Planilhas (pedido de 16/10/2026): escolher a planilha e ver/baixar.
@@ -58,17 +60,6 @@ const ROTULO_TIPO: Record<TipoExtra, string> = { dia: 'Dia extra', visita: 'Visi
 const hm = (t?: string | null) => (t || '').slice(0, 5)
 const diaDaSemana = (ds: string) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(ds + 'T12:00:00').getDay()]
 
-function vinculoNoDia(vinculos: Vinculo[], emp: string, cli: string | null, dia: string): Vinculo | null {
-  const doPar = vinculos.filter(l => l.employee_id === emp && (!cli || l.client_id === cli))
-  return doPar.find(l => (!l.start_date || l.start_date <= dia) && (!l.contract_end_date || l.contract_end_date >= dia)) || doPar[0] || null
-}
-const contratoTexto = (l: Vinculo | null) => {
-  if (!l) return '—'
-  const tipo = tipoDoVinculo(l)
-  if (tipo === 'Consultoria') return porVisita(l) ? 'Consultoria por visita' : 'Consultoria com salário'
-  const esc = l.work_schedule_type
-  return `Fixo${esc && esc !== 'cliente' && esc !== 'horas' ? ' ' + esc : esc === 'cliente' ? ' · escala do cliente' : esc === 'horas' ? ' · horas por semana' : ''}${l.pay_mode === 'diaria' ? ' · diária' : ''}`
-}
 
 export default function PlanilhasPage() {
   const navigate = useNavigate()
@@ -458,32 +449,7 @@ function PlanilhaPonto({ mes, nomeMes, ini, fim, regs, vinculos, agenda, avisos,
   const [diaFiltro, setDiaFiltro] = useState('')
   const tabelaRef = useRef<HTMLDivElement>(null)
 
-  const linhas = useMemo(() => {
-    // Vínculo valendo no mês e pessoa não desligada antes dele
-    const valendo = vinculos.filter(l => (!l.start_date || l.start_date <= fim) && (!l.contract_end_date || l.contract_end_date >= ini)
-      && !(l.employee?.status === 'Inativo' && (l.employee.dismissal_date || '0000') < ini))
-    const porVinculo = new Map<string, Visita[]>()
-    for (const r of regs) {
-      const l = vinculoNoDia(vinculos, r.employee_id, r.client_id, r.visit_date)
-      if (!l) continue
-      porVinculo.set(l.id, [...(porVinculo.get(l.id) || []), r])
-    }
-    // Só acesso (098) entra só se registrou algo: sem obrigação, não é "não preencheu"
-    const ids = new Set([...valendo.filter(l => !(l as { so_acesso?: boolean | null }).so_acesso).map(l => l.id), ...porVinculo.keys()])
-    return [...ids].map(id => {
-      const l = vinculos.find(x => x.id === id)!
-      const rs = porVinculo.get(id) || []
-      const exige = tipoDoVinculo(l) === 'Consultoria' || l.service_type === 'Volante' || l.pay_mode === 'diaria'
-      const resumo = resumoDoPonto(rs, l.break_minutes, exige)
-      const datas = pagamentoDoMes(l, mes, rs)
-      // Feriado num dia de trabalho da escala sem registro: só informação para o RH (não é falta)
-      const feriadosSemRegistro = tipoDoVinculo(l) === 'Fixo'
-        ? resumoDoVinculo(l, mes, hojeISO(), rs as unknown as RegistroPerfil[], agenda.filter(a => a.employee_id === l.employee_id), avisos.filter(a => a.employee_id === l.employee_id))
-            .dias.filter(d => d.status === 'feriado' && d.titulo === 'Não trabalhou no feriado').map(d => d.data)
-        : []
-      return { l, rs, resumo, datas, feriadosSemRegistro, pessoa: l.employee?.full_name || '—', cliente: l.client?.name || '—', preencheu: rs.length > 0 }
-    }).sort((a, b) => Number(b.preencheu) - Number(a.preencheu) || a.pessoa.localeCompare(b.pessoa))
-  }, [regs, vinculos, ini, fim, mes])
+  const linhas = useMemo(() => linhasDaFolha({ vinculos, regs, agenda, avisos, mes, ini, fim }), [regs, vinculos, ini, fim, mes])
 
   const preencheram = linhas.filter(x => x.preencheu)
   const semRegistro = linhas.filter(x => !x.preencheu)

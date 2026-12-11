@@ -5,12 +5,14 @@ import Sidebar from './Sidebar'
 import GlobalSearch from '../ui/GlobalSearch'
 import AvisosSino from './AvisosSino'
 import { TelaComErro } from '../TelaComErro'
+import { useRelatoriosAutomaticos } from './useRelatoriosAutomaticos'
 
 export default function Layout() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const location = useLocation()
+  useRelatoriosAutomaticos()
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {

@@ -2,7 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Building2, FileText, ShieldCheck, UserCheck,
   Wallet, Calendar, MessageSquare, Settings, LogOut,
-  ChevronLeft, ChevronRight, UserPlus, X, ClipboardCheck, ListChecks, CalendarDays, Landmark, Timer, Users, FileCheck2, Cake, Sheet, CircleUser,
+  ChevronLeft, ChevronRight, UserPlus, X, ClipboardCheck, ListChecks, CalendarDays, Landmark, Timer, Users, FileCheck2, Cake, Sheet, CircleUser, FileBarChart,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
@@ -40,6 +40,8 @@ const MENU: Grupo[] = [
       { icon: ShieldCheck, label: 'Supervisão', path: '/supervisao' },
       { icon: FileCheck2, label: 'Auditorias', path: '/auditorias' },
       { icon: FileText, label: 'Relatórios de visita', path: '/relatorios' },
+      // Toda segunda (10/12/2026): pagamentos, ajuda de custo, folha, fins de contrato, auditoria GR
+      { icon: FileBarChart, label: 'Relatórios da semana', path: '/relatorios-semana' },
     ],
   },
   {

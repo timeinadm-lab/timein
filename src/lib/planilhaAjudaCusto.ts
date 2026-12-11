@@ -64,7 +64,8 @@ export function porPessoa(ajudas: AjudaPlanilha[], nome: (id: string | null) => 
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 }
 
-const situacao = (total: number, pago: number) => pago >= total && total > 0 ? 'Pago' : pago > 0 ? 'Parcial' : 'A pagar'
+// Exportada em 10/12/2026: o relatório da semana mostra a mesma situação
+export const situacao = (total: number, pago: number) => pago >= total && total > 0 ? 'Pago' : pago > 0 ? 'Parcial' : 'A pagar'
 
 export function abasAjudaCusto(opts: {
   tituloPeriodo: string                       // "outubro de 2026" ou "semana de 13/10 a 19/10"

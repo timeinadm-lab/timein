@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { CalendarDays, ChevronLeft, ChevronRight, X, FileText, Clock, Plus, Cake } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, FileText, Clock, Plus, Cake, Repeat } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
 import { formatDate, formatLocalTime, hojeISO } from '../../lib/utils'
 import toast from 'react-hot-toast'
@@ -11,6 +11,7 @@ import { ptBR } from 'date-fns/locale'
 import { SignedLink } from '../../components/ui/SignedFile'
 import { aniversariantesDoMes } from '../../lib/aniversario'
 import { ROTULO_TIPO_VISITA, tipoDaVisita, ehPaga, minutosDaVisita } from '../../lib/equipe'
+import { PageHeader, Pill } from '../../components/ui/kit'
 
 type EventKind = 'realizada' | 'planejada' | 'alterada' | 'ausencia' | 'troca' | 'supervisao' | 'equipe' | 'auditoria' | 'reuniao' | 'compromisso' | 'aniversario'
 type Ev = {
@@ -31,43 +32,76 @@ type Ev = {
   // Visita da agenda trocada pela pessoa no portal (cliente/unidade ou dia)
   agendaId?: string
   trocaNaoVista?: boolean
+  // Situação crua do registro (supervisão, auditoria, reunião): só decide a cor
+  // do ponto no dia (repaginação 12/2026)
+  status?: string | null
 }
 
-const KIND_META: Record<EventKind, { label: string; dot: string; chip: string }> = {
-  realizada:    { label: 'Visita realizada', dot: 'bg-primary-600',  chip: 'bg-primary-50 text-primary-700 border-primary-200' },
-  planejada:    { label: 'Visita planejada', dot: 'bg-white ring-2 ring-inset ring-primary-600', chip: 'bg-white text-primary-800 border-primary-300' },
-  // Cor que nenhum outro tipo usa: chama atenção para a visita que foi trocada
-  // (era rosa; rosa passou a ser dos aniversários, pedido de 16/10/2026)
-  alterada:     { label: 'Visita trocada',   dot: 'bg-cyan-500',     chip: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
-  ausencia:     { label: 'Ausência',         dot: 'bg-red-500',      chip: 'bg-red-50 text-red-700 border-red-200' },
+const KIND_META: Record<EventKind, { label: string }> = {
+  realizada:    { label: 'Visita realizada' },
+  planejada:    { label: 'Visita planejada' },
+  // Visita trocada no portal: a linha do dia diz "trocou" em negrito
+  alterada:     { label: 'Visita trocada' },
+  ausencia:     { label: 'Ausência' },
   // Troca de dia NÃO é falta: a pessoa folga num dia e trabalha em outro
-  troca:        { label: 'Troca / feriado',     dot: 'bg-amber-500',    chip: 'bg-amber-50 text-amber-800 border-amber-200' },
-  supervisao:   { label: 'Supervisão',       dot: 'bg-indigo-500',   chip: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  troca:        { label: 'Troca / feriado' },
+  supervisao:   { label: 'Supervisão' },
   // Visita, supervisão ou vistoria que alguém do administrativo registrou em
   // "Meu trabalho" (migração 076/099). Cada um vê as suas; a contabilidade, todas.
-  equipe:       { label: 'Visita da equipe', dot: 'bg-indigo-500',   chip: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  equipe:       { label: 'Visita da equipe' },
   // Auditoria GR agendada (105): lida direto da ficha, então muda junto com ela.
   // Não é visita da agenda: não entra em pagamento nem em cobrança de registro.
-  auditoria:    { label: 'Auditoria GR',     dot: 'bg-indigo-500',   chip: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
-  reuniao:      { label: 'Reunião',          dot: 'bg-blue-500',     chip: 'bg-blue-50 text-blue-700 border-blue-200' },
+  auditoria:    { label: 'Auditoria GR' },
+  reuniao:      { label: 'Reunião' },
   // Compromisso NAO e reuniao: e qualquer coisa que a equipe precisa saber que
   // vai acontecer (viagem, consulta medica, visita a um cliente sem ser vistoria).
-  // Nao exige cliente. Cor propria pra nao confundir com reuniao.
-  compromisso:  { label: 'Compromisso',      dot: 'bg-blue-500',     chip: 'bg-blue-50 text-blue-700 border-blue-200' },
-  // Aniversário de colaborador ativo: rosa, e o dia inteiro fica rosado na grade
-  aniversario:  { label: 'Aniversário',      dot: 'bg-pink-500',     chip: 'bg-pink-50 text-pink-800 border-pink-200' },
+  // Nao exige cliente.
+  compromisso:  { label: 'Compromisso' },
+  // Aniversário de colaborador ativo: bolo no canto do dia
+  aniversario:  { label: 'Aniversário' },
 }
+
+// Repaginação 12/2026 (pedido do Gabriel: "reduzir cores"): o ponto ao lado do
+// nome diz a SITUAÇÃO, como no calendário da Supervisão — âmbar agendada, verde
+// feita, vermelho ausência/não realizada, cinza troca/feriado/cancelada. O tipo
+// (visita, reunião, supervisão…) já está escrito na linha. Antes eram 6 cores
+// por tipo, e três delas viravam o mesmo azul.
+type Sit = 'nao' | 'agendada' | 'feita' | 'neutra'
+const SIT_META: Record<Sit, { dot: string; legenda: string }> = {
+  nao:      { dot: 'dot-late',      legenda: 'ausência ou não realizada' },
+  agendada: { dot: 'dot-attention', legenda: 'agendada' },
+  feita:    { dot: 'dot-done',      legenda: 'feita' },
+  neutra:   { dot: 'dot-muted',     legenda: 'troca de dia, feriado ou cancelada' },
+}
+// Ordem de importância: no grupo e no celular aparece primeiro o que pede atenção
+const ORDEM_SIT: Sit[] = ['nao', 'agendada', 'feita', 'neutra']
+const situacao = (e: Ev, hoje: string): Sit => {
+  switch (e.kind) {
+    case 'realizada': return 'feita'
+    case 'planejada': case 'alterada': return 'agendada'
+    case 'ausencia': return 'nao'
+    case 'troca': return 'neutra'
+    case 'equipe': return e.date > hoje ? 'agendada' : 'feita'
+    // Igual à tela da Supervisão: agendada cujo dia passou sem check-in é vermelho
+    case 'supervisao': return e.status === 'realizada' ? 'feita' : e.status === 'agendada' ? (e.date < hoje ? 'nao' : 'agendada') : 'nao'
+    case 'auditoria': return e.status === 'realizada' ? 'feita' : e.status === 'Agendada' ? 'agendada' : 'neutra'
+    case 'reuniao': case 'compromisso':
+      return e.status === 'Realizada' ? 'feita' : e.status === 'Falta' ? 'nao' : e.status === 'Cancelada' ? 'neutra' : 'agendada'
+    default: return 'neutra'
+  }
+}
+const piorSit = (lista: Sit[]): Sit => ORDEM_SIT.find(x => lista.includes(x)) || 'neutra'
 
 // Calendário legível (19/11/2026, pedido do Gabriel: "tem que ser mais apresentável",
 // "visualmente fácil de entender"). Antes cada dia era bolinhas + "3 itens" e a
 // legenda tinha 11 cores. Agora o dia diz em palavras o que tem, e os 11 tipos
 // ficam em 5 famílias — que são também o filtro.
-const GRUPOS: { id: string; label: string; dot: string; kinds: EventKind[] }[] = [
-  { id: 'visitas', label: 'Visitas', dot: 'bg-primary-600', kinds: ['realizada', 'planejada', 'alterada'] },
-  { id: 'faltas', label: 'Ausências e trocas', dot: 'bg-red-500', kinds: ['ausencia', 'troca'] },
-  { id: 'equipe', label: 'Supervisão e auditoria', dot: 'bg-indigo-500', kinds: ['supervisao', 'equipe', 'auditoria'] },
-  { id: 'reunioes', label: 'Reuniões e compromissos', dot: 'bg-blue-500', kinds: ['reuniao', 'compromisso'] },
-  { id: 'aniversarios', label: 'Aniversários', dot: 'bg-pink-500', kinds: ['aniversario'] },
+const GRUPOS: { id: string; label: string; kinds: EventKind[] }[] = [
+  { id: 'visitas', label: 'Visitas', kinds: ['realizada', 'planejada', 'alterada'] },
+  { id: 'faltas', label: 'Ausências e trocas', kinds: ['ausencia', 'troca'] },
+  { id: 'equipe', label: 'Supervisão e auditoria', kinds: ['supervisao', 'equipe', 'auditoria'] },
+  { id: 'reunioes', label: 'Reuniões e compromissos', kinds: ['reuniao', 'compromisso'] },
+  { id: 'aniversarios', label: 'Aniversários', kinds: ['aniversario'] },
 ]
 // Como cada tipo é escrito no dia: [um, vários]
 const NO_DIA: Record<EventKind, [string, string]> = {
@@ -598,6 +632,7 @@ export default function CalendarPage() {
         client: (allClients || []).find(c => c.id === (sv as { client_id?: string }).client_id)?.name,
         unit: (sv as { unit_name?: string | null }).unit_name || undefined,
         note: `Supervisão · ${st === 'agendada' ? 'agendada' : st === 'realizada' ? 'realizada' : 'não realizada'}`,
+        status: st,
         isRh: true,
       })
     }
@@ -629,6 +664,7 @@ export default function CalendarPage() {
         unit: a.local_auditoria || [a.cidade, a.uf].filter(Boolean).join('/') || undefined,
         time: h ? `${h[1].padStart(2, '0')}:${h[2] || '00'}` : null,
         note: `Auditoria GR · ${a.realizada_em ? 'realizada' : a.status === 'Agendada' ? 'agendada' : a.status.toLowerCase()}`,
+        status: a.realizada_em ? 'realizada' : a.status,
         isRh: true,
       })
     }
@@ -652,6 +688,7 @@ export default function CalendarPage() {
         client: (ap as { client?: { name: string } }).client?.name,
         time: formatLocalTime(ap.scheduled_at),
         note: [(ap as { category?: string }).category, ap.title || (ap as { vacancy?: { title: string } }).vacancy?.title].filter(Boolean).join(' · '),
+        status: ap.status,
         // Tem responsável ou participantes do RH = é da equipe, não do campo.
         // Compromisso é sempre da equipe: existe só pro RH saber onde a pessoa
         // vai estar, mesmo quando é o compromisso de um colaborador.
@@ -691,80 +728,103 @@ export default function CalendarPage() {
   const totalMes = filtered.filter(e => e.kind === 'realizada').length
   const planejadasMes = filtered.filter(e => e.kind === 'planejada').length
   const ausenciasMes = filtered.filter(e => e.kind === 'ausencia').length
+  // Legenda só com o que aparece no mês (com os filtros de agora)
+  const sitsNoMes = new Set(filtered.filter(e => e.kind !== 'aniversario').map(e => situacao(e, todayStr)))
+  const temAniversario = filtered.some(e => e.kind === 'aniversario')
+  const resumoMes = [
+    totalMes > 0 && `${totalMes} feita${totalMes > 1 ? 's' : ''}`,
+    planejadasMes > 0 && `${planejadasMes} planejada${planejadasMes > 1 ? 's' : ''}`,
+    ausenciasMes > 0 && `${ausenciasMes} ausência${ausenciasMes > 1 ? 's' : ''}`,
+  ].filter(Boolean).join(' · ')
 
+  // Botões de escolha (tipo, participantes) com a mesma forma do sistema todo
+  const escolha = (on: boolean) =>
+    `inline-flex items-center justify-center h-9 max-sm:h-10 px-3 rounded-lg text-[13px] font-medium border transition-colors ${on ? 'bg-primary-700 border-primary-700 text-white' : 'bg-white border-line text-ink-700 hover:border-line-strong hover:bg-ink-50'}`
+  const opcional = <span className="text-ink-400 font-normal">(opcional)</span>
+
+  // Repaginação 12/2026: PageHeader com o mês à direita; pendências (trocas no
+  // portal, compromissos sem data) em faixas âmbar com a ação na mesma linha;
+  // grade com cabeçalho de tabela do sistema e ponto de situação em 4 cores.
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="page-title">Calendário</h1>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {format(cursor, 'yyyy-MM') !== todayStr.slice(0, 7) && (
-            <button onClick={() => setCursor(new Date())} className="btn-secondary text-sm py-2">Hoje</button>
-          )}
-          <button onClick={() => setCursor(subMonths(cursor, 1))} className="btn-secondary p-2" aria-label="Mês anterior"><ChevronLeft size={16} /></button>
-          <span className="font-semibold text-ink-900 min-w-[150px] text-center first-letter:uppercase">{format(cursor, "MMMM 'de' yyyy", { locale: ptBR })}</span>
-          <button onClick={() => setCursor(addMonths(cursor, 1))} className="btn-secondary p-2" aria-label="Próximo mês"><ChevronRight size={16} /></button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Calendário"
+        actions={
+          <>
+            {format(cursor, 'yyyy-MM') !== todayStr.slice(0, 7) && (
+              <button onClick={() => setCursor(new Date())} className="btn-secondary">Hoje</button>
+            )}
+            <div className="inline-flex items-center rounded-lg border border-line bg-white">
+              <button onClick={() => setCursor(subMonths(cursor, 1))} className="btn-icon rounded-r-none" aria-label="Mês anterior"><ChevronLeft size={18} strokeWidth={1.75} /></button>
+              <span className="min-w-[150px] px-1 text-center text-sm font-semibold text-ink-900 first-letter:uppercase">{format(cursor, "MMMM 'de' yyyy", { locale: ptBR })}</span>
+              <button onClick={() => setCursor(addMonths(cursor, 1))} className="btn-icon rounded-l-none" aria-label="Próximo mês"><ChevronRight size={18} strokeWidth={1.75} /></button>
+            </div>
+          </>
+        }
+      />
 
       {trocasPendentes.length > 0 && (
-        <div className="card p-3 border-amber-200 bg-amber-50/60 space-y-2">
-          <p className="text-sm font-semibold text-amber-900">
-            {trocasPendentes.length === 1 ? '1 troca feita no portal' : `${trocasPendentes.length} trocas feitas no portal`} — ainda não vista{trocasPendentes.length > 1 ? 's' : ''}
-          </p>
-          <div className="divide-y divide-amber-100">
+        <section className="card overflow-hidden">
+          <div className="card-head bg-amber-50">
+            <h2 className="section-title"><Repeat size={16} strokeWidth={1.75} className="text-amber-700" />Trocas feitas no portal</h2>
+            <Pill tom="attention">{trocasPendentes.length === 1 ? '1 ainda não vista' : `${trocasPendentes.length} ainda não vistas`}</Pill>
+          </div>
+          <ul className="divide-y divide-line-soft">
             {trocasPendentes.map(t => {
               const trocouDia = !!t.original_date && t.original_date !== t.planned_date
               const trocouCliente = !!t.client_changed_at && !!t.original_client?.name && t.original_client.name !== t.client?.name
               return (
-                <div key={t.id} className="flex items-center gap-3 py-2 flex-wrap">
-                  <div className="flex-1 min-w-[12rem] text-sm text-ink-800">
-                    <span className="font-medium">{t.employee?.full_name || 'Colaborador'}</span>
-                    {trocouDia ? <> trocou de {formatDate(t.original_date)} para <b>{formatDate(t.planned_date)}</b></> : <> em {formatDate(t.planned_date)}</>}
+                <li key={t.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-4 md:px-5 py-3">
+                  <div className="flex-1 min-w-0 text-sm text-ink-800">
+                    <span className="font-semibold text-ink-900">{t.employee?.full_name || 'Colaborador'}</span>
+                    {trocouDia ? <> trocou de <span className="tnum">{formatDate(t.original_date)}</span> para <b className="tnum">{formatDate(t.planned_date)}</b></> : <> em <span className="tnum">{formatDate(t.planned_date)}</span></>}
                     {trocouCliente ? <> · de {t.original_client!.name} para <b>{t.client?.name}</b></> : t.client?.name ? <> · {t.client.name}</> : null}
-                    {t.change_reason && <span className="block text-xs text-ink-500">Motivo: {t.change_reason}</span>}
+                    {t.change_reason && <span className="block text-xs text-ink-500 mt-0.5">Motivo: {t.change_reason}</span>}
                   </div>
-                  <button className="btn-secondary text-xs py-1" onClick={() => { setCursor(new Date(t.planned_date + 'T12:00:00')); setDayOpen(t.planned_date) }}>Ver no calendário</button>
-                  <button className="btn-primary text-xs py-1" onClick={() => marcarTrocaVista(t.id)}>Ciente</button>
-                </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button className="btn-secondary btn-sm max-sm:h-10 max-sm:flex-1" onClick={() => { setCursor(new Date(t.planned_date + 'T12:00:00')); setDayOpen(t.planned_date) }}>Ver no calendário</button>
+                    <button className="btn-primary btn-sm max-sm:h-10 max-sm:flex-1" onClick={() => marcarTrocaVista(t.id)}>Ciente</button>
+                  </div>
+                </li>
               )
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
       {/* Filtros: as 5 famílias (clicar esconde/mostra) + pessoa e cliente */}
-      <div className="flex flex-col md:flex-row md:flex-wrap gap-2 md:items-center">
+      <div className="flex flex-col lg:flex-row lg:flex-wrap gap-3 lg:items-center">
         {/* No celular as famílias ficam numa linha só, que rola de lado */}
-        <div className="flex gap-2 overflow-x-auto md:overflow-visible md:flex-wrap -mx-4 px-4 md:mx-0 md:px-0 pb-1 md:pb-0">
+        <div className="flex gap-1.5 overflow-x-auto scrollbar-none lg:overflow-visible lg:flex-wrap -mx-4 px-4 lg:mx-0 lg:px-0 empty:hidden">
         {GRUPOS.map(g => {
           const n = events.filter(e => g.kinds.includes(e.kind) && (!fSoRh || e.isRh)
             && (!fEmployee || e.employee === fEmployee || String(e.employee || '').split(', ').includes(fEmployee)) && (!fClient || e.client === fClient)).length
           const off = g.kinds.every(k => ocultos.has(k))
+          // Família sem nada no mês não vira botão (a não ser que esteja escondida)
+          if (n === 0 && !off) return null
           return (
             <button key={g.id} type="button" aria-pressed={!off} title={off ? 'Mostrar no calendário' : 'Esconder do calendário'}
               onClick={() => setOcultos(prev => { const nx = new Set(prev); g.kinds.forEach(k => off ? nx.delete(k) : nx.add(k)); return nx })}
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm whitespace-nowrap shrink-0 transition-colors ${off ? 'border-ink-200 bg-transparent text-ink-400' : 'border-ink-200 bg-white text-ink-800 hover:border-ink-300'}`}>
-              <span className={`w-2.5 h-2.5 rounded-full ${off ? 'bg-ink-300' : g.dot}`} />
+              className={`inline-flex items-center gap-2 h-9 max-sm:h-10 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${off ? 'border-dashed border-ink-300 bg-transparent text-ink-400' : 'border-line bg-white text-ink-800 hover:border-line-strong'}`}>
+              {g.id === 'aniversarios' && <Cake size={14} strokeWidth={1.75} className={off ? 'text-ink-300' : 'text-ink-400'} />}
               <span className={off ? 'line-through' : ''}>{g.label}</span>
-              <span className="tnum text-ink-400">{n}</span>
+              {n > 0 && <span className="font-mono text-[11.5px] text-ink-400">{n}</span>}
             </button>
           )
         })}
         </div>
-        <div className="grid grid-cols-2 md:flex gap-2 md:ml-auto md:flex-wrap items-center">
-          <label className="col-span-2 inline-flex items-center gap-2 text-sm text-ink-700 cursor-pointer select-none"
+        <div className="grid grid-cols-2 sm:flex gap-2 lg:ml-auto sm:flex-wrap sm:items-center">
+          <label className="col-span-2 inline-flex items-center gap-2 min-h-[40px] text-sm text-ink-700 cursor-pointer select-none"
             title="Mostra só reuniões e visitas da equipe do escritório, sem o ponto dos colaboradores">
-            <input type="checkbox" checked={fSoRh} onChange={() => setFSoRh(v => { if (!v) setFEmployee(''); return !v })} />
+            <input type="checkbox" className="h-4 w-4 rounded border-ink-300 text-primary-700" checked={fSoRh} onChange={() => setFSoRh(v => { if (!v) setFEmployee(''); return !v })} />
             Só a equipe do escritório
           </label>
-          <select className="input md:w-auto text-sm py-1.5 disabled:opacity-40" disabled={fSoRh}
+          <select className="input sm:w-auto text-sm disabled:opacity-40" aria-label="Colaborador" disabled={fSoRh}
             value={fEmployee} onChange={e => setFEmployee(e.target.value)}>
             <option value="">Todos os colaboradores</option>
             {employees.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
-          <select className="input md:w-auto text-sm py-1.5" value={fClient} onChange={e => setFClient(e.target.value)}>
+          <select className="input sm:w-auto text-sm" aria-label="Cliente" value={fClient} onChange={e => setFClient(e.target.value)}>
             <option value="">Todos os clientes</option>
             {clients.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -772,137 +832,144 @@ export default function CalendarPage() {
       </div>
 
       {/* Grade do mês: uma folha só, com linhas finas (não um cartão por dia) */}
-      <div className="rounded-xl border border-ink-200 bg-ink-200 overflow-hidden">
-        <div className="grid grid-cols-7 gap-px">
-          {DOW.map((d, i) => (
-            <div key={d} className={`py-2 text-center text-xs font-medium ${i === 0 || i === 6 ? 'bg-ink-50 text-ink-400' : 'bg-white text-ink-500'}`}>{d}</div>
-          ))}
-          {Array.from({ length: firstDow }).map((_, i) => <div key={`b${i}`} className="bg-ink-50/70" />)}
-          {Array.from({ length: daysInMonth }).map((_, i) => {
-            const day = i + 1
-            const dateStr = `${monthKey}-${String(day).padStart(2, '0')}`
-            const evs = byDay[dateStr] || []
-            const isToday = dateStr === todayStr
-            const passado = dateStr < todayStr
-            const fds = [0, 6].includes((firstDow + i) % 7)
-            const anivs = evs.filter(e => e.kind === 'aniversario')
-            const outros = evs.filter(e => e.kind !== 'aniversario')
-            // Até 3 coisas no dia: uma linha por coisa (hora + quem). Mais que isso: uma linha por tipo, com a contagem.
-            const linhas: { k: EventKind; texto: string; forte?: boolean }[] = outros.length <= 3
-              ? [...outros].sort((a, b) => ORDEM_NO_DIA.indexOf(a.kind) - ORDEM_NO_DIA.indexOf(b.kind) || (a.time || '99').localeCompare(b.time || '99')).map(e => ({
-                  k: e.kind,
-                  texto: [e.time ? e.time.slice(0, 5) : '', e.kind === 'reuniao' || e.kind === 'compromisso' ? (e.note?.split(' · ').pop() || KIND_META[e.kind].label)
-                      : ['supervisao', 'equipe', 'auditoria'].includes(e.kind) ? [KIND_META[e.kind].label, e.client].filter(Boolean).join(' · ')
-                      : primeiroNome(e.employee),
-                    e.kind === 'ausencia' ? 'ausente' : e.kind === 'alterada' ? 'trocou' : ''].filter(Boolean).join(' '),
-                  forte: e.kind === 'ausencia' || e.kind === 'alterada',
-                }))
-              : ORDEM_NO_DIA.filter(k => outros.some(e => e.kind === k)).map(k => {
-                  const n = outros.filter(e => e.kind === k).length
-                  return { k, texto: `${n} ${NO_DIA[k][n === 1 ? 0 : 1]}`, forte: k === 'ausencia' || k === 'alterada' }
-                })
-            return (
-              <button key={day} onClick={() => { setDayOpen(dateStr); setAddOpen(false); setAddForm(EMPTY_ADD) }}
-                aria-label={`Dia ${day}, ${evs.length} ${evs.length === 1 ? 'item' : 'itens'}`}
-                className={`group min-h-[64px] md:min-h-[116px] p-1.5 md:p-2 flex flex-col items-stretch gap-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600
-                  ${fds ? 'bg-ink-50 hover:bg-ink-100/70' : 'bg-white hover:bg-primary-50/50'}`}>
-                <span className="flex items-center justify-between">
-                  <span className={`inline-flex items-center justify-center text-sm tnum ${isToday ? 'w-7 h-7 -m-0.5 rounded-full bg-primary-700 text-white font-semibold' : passado ? 'text-ink-400' : 'text-ink-800 font-medium'}`}>{day}</span>
-                  {anivs.length > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-pink-700 min-w-0" title={`Aniversário: ${anivs.map(a => a.employee).join(', ')}`}>
-                      <Cake size={12} className="shrink-0" />
-                      <span className="truncate hidden md:inline">{anivs.length === 1 ? primeiroNome(anivs[0].employee) : anivs.length}</span>
+      <div className="space-y-2.5">
+        <div className="rounded-xl border border-line bg-line overflow-hidden">
+          <div className="grid grid-cols-7 gap-px">
+            {DOW.map((d, i) => (
+              <div key={d} className={`th !h-9 !px-1.5 md:!px-2 flex items-center ${i === 0 || i === 6 ? '!text-ink-400' : ''}`}>{d}</div>
+            ))}
+            {Array.from({ length: firstDow }).map((_, i) => <div key={`b${i}`} className="bg-ink-50" />)}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const day = i + 1
+              const dateStr = `${monthKey}-${String(day).padStart(2, '0')}`
+              const evs = byDay[dateStr] || []
+              const isToday = dateStr === todayStr
+              const passado = dateStr < todayStr
+              const fds = [0, 6].includes((firstDow + i) % 7)
+              const anivs = evs.filter(e => e.kind === 'aniversario')
+              const outros = evs.filter(e => e.kind !== 'aniversario')
+              // Até 3 coisas no dia: uma linha por coisa (hora + quem). Mais que isso: uma linha por tipo, com a contagem.
+              const linhas: { k: EventKind; sit: Sit; texto: string; forte?: boolean }[] = outros.length <= 3
+                ? [...outros].sort((a, b) => ORDEM_NO_DIA.indexOf(a.kind) - ORDEM_NO_DIA.indexOf(b.kind) || (a.time || '99').localeCompare(b.time || '99')).map(e => ({
+                    k: e.kind,
+                    sit: situacao(e, todayStr),
+                    texto: [e.time ? e.time.slice(0, 5) : '', e.kind === 'reuniao' || e.kind === 'compromisso' ? (e.note?.split(' · ').pop() || KIND_META[e.kind].label)
+                        : ['supervisao', 'equipe', 'auditoria'].includes(e.kind) ? [KIND_META[e.kind].label, e.client].filter(Boolean).join(' · ')
+                        : primeiroNome(e.employee),
+                      e.kind === 'ausencia' ? 'ausente' : e.kind === 'alterada' ? 'trocou' : ''].filter(Boolean).join(' '),
+                    forte: e.kind === 'ausencia' || e.kind === 'alterada',
+                  }))
+                : ORDEM_NO_DIA.filter(k => outros.some(e => e.kind === k)).map(k => {
+                    const doTipo = outros.filter(e => e.kind === k)
+                    const n = doTipo.length
+                    return { k, sit: piorSit(doTipo.map(e => situacao(e, todayStr))), texto: `${n} ${NO_DIA[k][n === 1 ? 0 : 1]}`, forte: k === 'ausencia' || k === 'alterada' }
+                  })
+              const sitsDoDia = ORDEM_SIT.filter(x => outros.some(e => situacao(e, todayStr) === x))
+              return (
+                <button key={day} onClick={() => { setDayOpen(dateStr); setAddOpen(false); setAddForm(EMPTY_ADD) }}
+                  aria-label={`Dia ${day}, ${evs.length} ${evs.length === 1 ? 'item' : 'itens'}`}
+                  className={`group min-h-[64px] md:min-h-[116px] p-1.5 md:p-2 flex flex-col items-stretch gap-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-700
+                    ${isToday ? 'bg-[#EAF2ED] hover:bg-primary-100/60' : fds ? 'bg-ink-50 hover:bg-ink-100' : 'bg-white hover:bg-ink-50'}`}>
+                  <span className="flex items-center justify-between gap-1">
+                    <span className={`inline-flex items-center justify-center text-[13px] tnum ${isToday ? 'w-6 h-6 -m-0.5 rounded-full bg-primary-700 text-white font-semibold' : passado ? 'text-ink-400' : 'text-ink-800 font-medium'}`}>{day}</span>
+                    {anivs.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-ink-500 min-w-0" title={`Aniversário: ${anivs.map(a => a.employee).join(', ')}`}>
+                        <Cake size={12} strokeWidth={1.75} className="shrink-0" />
+                        <span className="truncate hidden md:inline">{anivs.length === 1 ? primeiroNome(anivs[0].employee) : anivs.length}</span>
+                      </span>
+                    )}
+                  </span>
+                  {/* Computador: o dia escrito */}
+                  <span className="hidden md:flex flex-col gap-0.5 min-w-0">
+                    {linhas.slice(0, 4).map((l, j) => (
+                      <span key={j} className={`flex items-center gap-1.5 text-xs leading-5 min-w-0 ${l.forte ? 'text-ink-900 font-semibold' : passado ? 'text-ink-500' : 'text-ink-700'}`}>
+                        <span className={`dot ${SIT_META[l.sit].dot}`} />
+                        <span className="truncate">{l.texto}</span>
+                      </span>
+                    ))}
+                    {linhas.length > 4 && <span className="text-[11px] text-ink-400 pl-3.5">e mais {linhas.length - 4}</span>}
+                  </span>
+                  {/* Celular: cabe só o resumo */}
+                  {outros.length > 0 && (
+                    <span className="md:hidden flex flex-col gap-1">
+                      <span className="flex gap-0.5 flex-wrap">
+                        {sitsDoDia.map(x => <span key={x} className={`w-1.5 h-1.5 rounded-full ${SIT_META[x].dot}`} />)}
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-500">{outros.length}</span>
                     </span>
                   )}
-                </span>
-                {/* Computador: o dia escrito */}
-                <span className="hidden md:flex flex-col gap-0.5 min-w-0">
-                  {linhas.slice(0, 4).map((l, j) => (
-                    <span key={j} className={`flex items-center gap-1.5 text-xs leading-5 min-w-0 ${l.forte ? 'text-ink-900 font-medium' : passado ? 'text-ink-500' : 'text-ink-700'}`}>
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${KIND_META[l.k].dot}`} />
-                      <span className="truncate">{l.texto}</span>
-                    </span>
-                  ))}
-                  {linhas.length > 4 && <span className="text-[11px] text-ink-400 pl-3.5">e mais {linhas.length - 4}</span>}
-                </span>
-                {/* Celular: cabe só o resumo */}
-                {outros.length > 0 && (
-                  <span className="md:hidden flex flex-col gap-1">
-                    <span className="flex gap-0.5 flex-wrap">
-                      {[...new Set(outros.map(e => e.kind))].slice(0, 4).map(k => <span key={k} className={`w-1.5 h-1.5 rounded-full ${KIND_META[k].dot}`} />)}
-                    </span>
-                    <span className="text-[10px] text-ink-500 tnum">{outros.length}</span>
-                  </span>
-                )}
-              </button>
-            )
-          })}
-          {Array.from({ length: (7 - ((firstDow + daysInMonth) % 7)) % 7 }).map((_, i) => <div key={`f${i}`} className="bg-ink-50/70" />)}
+                </button>
+              )
+            })}
+            {Array.from({ length: (7 - ((firstDow + daysInMonth) % 7)) % 7 }).map((_, i) => <div key={`f${i}`} className="bg-ink-50" />)}
+          </div>
         </div>
+        {(sitsNoMes.size > 0 || temAniversario || resumoMes) && (
+          <p className="text-xs text-ink-500 flex items-center gap-x-4 gap-y-1 flex-wrap">
+            {ORDEM_SIT.filter(x => sitsNoMes.has(x)).map(x => (
+              <span key={x} className="inline-flex items-center gap-1.5"><span className={`dot ${SIT_META[x].dot}`} />{SIT_META[x].legenda}</span>
+            ))}
+            {temAniversario && <span className="inline-flex items-center gap-1.5"><Cake size={12} strokeWidth={1.75} className="text-ink-500" />aniversário</span>}
+            {resumoMes && <span className="ml-auto text-ink-500 tnum">{resumoMes}</span>}
+          </p>
+        )}
       </div>
-      <p className="text-xs text-ink-500 flex items-center gap-x-4 gap-y-1 flex-wrap">
-        <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${KIND_META.realizada.dot}`} />feita</span>
-        <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${KIND_META.planejada.dot}`} />planejada</span>
-        <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${KIND_META.alterada.dot}`} />trocada no portal</span>
-        <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${KIND_META.troca.dot}`} />troca de dia ou feriado</span>
-        <span className="ml-auto text-ink-400 tnum">{totalMes} feitas · {planejadasMes} planejadas{ausenciasMes > 0 ? ` · ${ausenciasMes} ausência${ausenciasMes > 1 ? 's' : ''}` : ''}</span>
-      </p>
 
       {/* A DEFINIR — o que ainda não tem dia não cabe na grade, mas some se não
           ficar visível. Fica logo abaixo; ao definir a data, entra no calendário. */}
       {(semData?.length ?? 0) > 0 && (
-        <div className="card p-4 border-amber-200 bg-amber-50/40 space-y-2">
-          <div className="flex items-center gap-2">
-            <Clock size={15} className="text-amber-600" />
-            <h3 className="font-semibold text-amber-800 text-sm">
-              A definir <span className="font-normal text-amber-600">— {semData!.length} sem data</span>
-            </h3>
+        <section className="card overflow-hidden">
+          <div className="card-head bg-amber-50">
+            <h2 className="section-title"><Clock size={16} strokeWidth={1.75} className="text-amber-700" />A definir</h2>
+            <Pill tom="attention">{semData!.length} sem data</Pill>
           </div>
-          {semData!.map(i => (
-            <div key={i.id} className="rounded-xl bg-white border border-amber-100 p-3 flex items-center justify-between gap-3 flex-wrap">
-              <div className="min-w-0">
-                <p className="font-medium text-sm text-ink-900">
-                  {(i as { category?: string }).category && (
-                    <span className="badge bg-blue-100 text-blue-700 mr-1.5">{(i as { category?: string }).category}</span>
-                  )}
-                  {i.title || 'Compromisso'}
-                </p>
-                <p className="text-xs text-ink-400">
-                  {(i as unknown as { client?: { name: string } }).client?.name || 'Sem cliente'}
-                  {i.target_month ? ` · previsto para ${String(i.target_month).slice(5, 7)}/${String(i.target_month).slice(0, 4)}` : ''}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <input type="datetime-local" className="input w-auto text-xs py-1.5"
-                  value={definindo[i.id] || ''}
-                  onChange={e => setDefinindo(p => ({ ...p, [i.id]: e.target.value }))} />
-                <button className="btn-primary text-xs px-3 py-1.5"
-                  disabled={!definindo[i.id] || definirData.isPending}
-                  onClick={() => definirData.mutate({ id: i.id, quando: definindo[i.id] })}>
-                  Definir
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+          <ul className="divide-y divide-line-soft">
+            {semData!.map(i => (
+              <li key={i.id} className="px-4 md:px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink-900">
+                    {i.title || 'Compromisso'}
+                    {(i as { category?: string }).category && (
+                      <span className="ml-2 badge bg-ink-100 text-ink-600 align-middle">{(i as { category?: string }).category}</span>
+                    )}
+                  </p>
+                  <p className="text-xs text-ink-500 mt-0.5">
+                    {(i as unknown as { client?: { name: string } }).client?.name || 'Sem cliente'}
+                    {i.target_month ? ` · previsto para ${String(i.target_month).slice(5, 7)}/${String(i.target_month).slice(0, 4)}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <input type="datetime-local" className="input w-auto flex-1 sm:flex-none text-sm" aria-label="Data e hora"
+                    value={definindo[i.id] || ''}
+                    onChange={e => setDefinindo(p => ({ ...p, [i.id]: e.target.value }))} />
+                  <button className="btn-primary shrink-0"
+                    disabled={!definindo[i.id] || definirData.isPending}
+                    onClick={() => definirData.mutate({ id: i.id, quando: definindo[i.id] })}>
+                    Definir
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* Detalhe do dia */}
       {dayOpen && (
         <div className="modal-overlay" onClick={() => setDayOpen(null)}>
-          <div className="modal-box max-w-lg space-y-3" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
+          <div className="modal-box max-w-lg space-y-4" role="dialog" aria-modal="true" aria-labelledby="dia-titulo" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-semibold text-ink-900 first-letter:uppercase">{format(new Date(dayOpen + 'T12:00:00'), "EEEE, d 'de' MMMM", { locale: ptBR })}</h3>
-                <p className="text-xs text-ink-500">{(byDay[dayOpen] || []).length === 0 ? 'Nada marcado' : (byDay[dayOpen] || []).length === 1 ? '1 coisa neste dia' : `${(byDay[dayOpen] || []).length} coisas neste dia`}</p>
+                <h3 id="dia-titulo" className="text-base font-semibold text-ink-900 first-letter:uppercase">{format(new Date(dayOpen + 'T12:00:00'), "EEEE, d 'de' MMMM", { locale: ptBR })}</h3>
+                <p className="text-[13px] text-ink-500">{(byDay[dayOpen] || []).length === 0 ? 'Nada marcado' : (byDay[dayOpen] || []).length === 1 ? '1 coisa neste dia' : `${(byDay[dayOpen] || []).length} coisas neste dia`}</p>
               </div>
-              <button onClick={() => setDayOpen(null)} className="text-ink-400 hover:text-ink-800 p-1" aria-label="Fechar"><X size={18} /></button>
+              <button onClick={() => setDayOpen(null)} className="btn-icon -mr-2 -mt-1" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
             </div>
             {/* Adicionar no dia */}
             {!addOpen ? (
-              <button onClick={() => setAddOpen(true)} className="btn-secondary w-full text-sm"><Plus size={15} /> Marcar algo neste dia</button>
+              <button onClick={() => setAddOpen(true)} className="btn-secondary w-full"><Plus size={16} strokeWidth={1.75} /> Marcar algo neste dia</button>
             ) : (
-              <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-3 space-y-3">
+              <div className="rounded-lg border border-line bg-ink-50 p-3 sm:p-4 space-y-3">
               {/* A aba "Agendar pela vaga" saiu: ela nunca criou vínculo — só
                   agendava o dia de quem já era vinculado, e o nome induzia ao erro.
                   Agora tudo se cria aqui, escolhendo o tipo abaixo. */}
@@ -910,10 +977,10 @@ export default function CalendarPage() {
                     <div>
                       <label className="label">O que é? *</label>
                       {/* Botões curtos: 2 colunas cabem bem até no celular */}
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                         {([['planejada', 'Visita'], ['ausencia', 'Ausência'], ['reuniao', 'Reunião'], ['compromisso', 'Compromisso']] as const).map(([k, t]) => (
-                          <button key={k} onClick={() => setAddForm(p => ({ ...p, manualKind: k }))}
-                            className={`py-2 px-1 text-xs font-medium rounded-lg border-2 transition-colors ${addForm.manualKind === k ? 'border-primary-600 bg-white' : 'border-ink-200 bg-white/60 text-ink-500'}`}>{t}</button>
+                          <button key={k} type="button" aria-pressed={addForm.manualKind === k} onClick={() => setAddForm(p => ({ ...p, manualKind: k }))}
+                            className={escolha(addForm.manualKind === k)}>{t}</button>
                         ))}
                       </div>
                     </div>
@@ -927,17 +994,17 @@ export default function CalendarPage() {
                             Compromisso: uma pessoa só — e pode ser colaborador. */}
                         {addForm.manualKind === 'reuniao' ? (
                           <div>
-                            <label className="label">Participantes * <span className="text-gray-400 font-normal">— cada um vê nas Reuniões dele</span></label>
+                            <label className="label">Participantes * <span className="text-ink-400 font-normal">— cada um vê nas Reuniões dele</span></label>
                             <div className="flex flex-wrap gap-1.5">
                               {rhUsers?.map(u => {
                                 const on = addForm.participants.includes(u.id)
                                 return (
-                                  <button key={u.id} type="button"
+                                  <button key={u.id} type="button" aria-pressed={on}
                                     onClick={() => setAddForm(p => ({
                                       ...p,
                                       participants: on ? p.participants.filter(x => x !== u.id) : [...p.participants, u.id],
                                     }))}
-                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border-2 transition-colors ${on ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-ink-200 bg-white text-ink-500'}`}>
+                                    className={escolha(on)}>
                                     {u.full_name}
                                   </button>
                                 )
@@ -964,7 +1031,7 @@ export default function CalendarPage() {
                             só "o que é" e "quem" — o resto vira campo pra ignorar. */}
                         {addForm.manualKind === 'reuniao' && (
                           <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label className="label">Modalidade</label>
                                 <select className="input" value={addForm.modality}
@@ -985,7 +1052,7 @@ export default function CalendarPage() {
                               <label className="label">Link da reunião / Endereço</label>
                               <input className="input" placeholder="Cole o link do Teams/Meet/Zoom, ou o endereço"
                                 value={addForm.link} onChange={e => setAddForm(p => ({ ...p, link: e.target.value }))} />
-                              <p className="text-[11px] text-ink-400 mt-0.5">Link vira botão de entrar; endereço vira atalho pro mapa.</p>
+                              <p className="hint">Link vira botão de entrar; endereço vira atalho pro mapa.</p>
                             </div>
                           </>
                         )}
@@ -993,7 +1060,7 @@ export default function CalendarPage() {
                         {/* Cliente é opcional no compromisso — serve só de contexto */}
                         {addForm.manualKind === 'compromisso' && (
                           <div>
-                            <label className="label">Cliente <span className="text-gray-400 font-normal">(opcional)</span></label>
+                            <label className="label">Cliente {opcional}</label>
                             <select className="input" value={addForm.client_id}
                               onChange={e => setAddForm(p => ({ ...p, client_id: e.target.value }))}>
                               <option value="">Nenhum</option>
@@ -1004,7 +1071,7 @@ export default function CalendarPage() {
                       </>
                     ) : (
                       <div>
-                        <label className="label">Cliente {addForm.manualKind === 'planejada' && !addForm.assignee.startsWith('rh:') ? '*' : <span className="text-gray-400 font-normal">(opcional)</span>}</label>
+                        <label className="label">Cliente {addForm.manualKind === 'planejada' && !addForm.assignee.startsWith('rh:') ? '*' : opcional}</label>
                         <select className="input" value={addForm.client_id} onChange={e => setAddForm(p => ({ ...p, client_id: e.target.value, unit_id: '' }))}>
                           <option value="">Selecionar...</option>
                           {allClients?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -1026,7 +1093,7 @@ export default function CalendarPage() {
                           </optgroup>
                         </select>
                         {addForm.assignee.startsWith('rh:') && (
-                          <p className="text-[11px] text-primary-600 mt-1">RH: entra só no calendário e nas Reuniões dessa pessoa — <strong>sem pagamento</strong>.</p>
+                          <p className="hint">RH: entra só no calendário e nas Reuniões dessa pessoa — <strong className="text-ink-800">sem pagamento</strong>.</p>
                         )}
                       </div>
                     )}
@@ -1040,14 +1107,14 @@ export default function CalendarPage() {
 
                 {/* Campos comuns */}
                 {addForm.manualKind !== 'ausencia' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="label">Hora <span className="text-gray-400 font-normal">(opcional)</span></label>
+                      <label className="label">Hora {opcional}</label>
                       <input className="input" type="time" value={addForm.time} onChange={e => setAddForm(p => ({ ...p, time: e.target.value }))} />
                     </div>
                     {addForm.manualKind !== 'reuniao' && addForm.manualKind !== 'compromisso' && (
                       <div>
-                        <label className="label">Horas <span className="text-gray-400 font-normal">(opcional)</span></label>
+                        <label className="label">Horas {opcional}</label>
                         <input className="input" type="number" step="0.5" placeholder="Ex: 4" value={addForm.hours} onChange={e => setAddForm(p => ({ ...p, hours: e.target.value }))} />
                       </div>
                     )}
@@ -1055,7 +1122,7 @@ export default function CalendarPage() {
                 )}
                 {(unitOpts?.length ?? 0) > 0 && addForm.manualKind !== 'reuniao' && addForm.manualKind !== 'compromisso' && addForm.manualKind !== 'ausencia' && (
                   <div>
-                    <label className="label">Unidade <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <label className="label">Unidade {opcional}</label>
                     <select className="input" value={addForm.unit_id} onChange={e => setAddForm(p => ({ ...p, unit_id: e.target.value }))}>
                       <option value="">Qualquer</option>
                       {unitOpts?.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -1064,30 +1131,32 @@ export default function CalendarPage() {
                 )}
                 {addForm.manualKind !== 'ausencia' && (
                   <div>
-                    <label className="label">Observação <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <label className="label">Observação {opcional}</label>
                     <input className="input" placeholder="O que precisa saber..." value={addForm.notes} onChange={e => setAddForm(p => ({ ...p, notes: e.target.value }))} />
                   </div>
                 )}
 
-                <div className="flex gap-2">
-                  <button className="btn-primary flex-1 text-sm"
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                  <button className="btn-secondary" onClick={closeAdd}>Cancelar</button>
+                  <button className="btn-primary"
                     disabled={addManual.isPending}
                     onClick={() => addManual.mutate()}>
                     {addManual.isPending ? 'Salvando...' : 'Salvar'}
                   </button>
-                  <button className="btn-secondary text-sm" onClick={closeAdd}>Cancelar</button>
                 </div>
               </div>
             )}
 
             {(byDay[dayOpen] || []).length > 0 && (
-              <div className="divide-y divide-ink-100 border-t border-ink-100">
+              <ul className="divide-y divide-line-soft border-t border-line">
                 {(byDay[dayOpen] || []).map((e, idx) => (
-                  <div key={idx} className="py-3 flex gap-3">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 mt-1.5 ${KIND_META[e.kind].dot}`} />
+                  <li key={idx} className="py-3 flex gap-3">
+                    {e.kind === 'aniversario'
+                      ? <Cake size={14} strokeWidth={1.75} className="text-ink-500 shrink-0 mt-[3px]" />
+                      : <span className={`dot shrink-0 mt-1.5 ${SIT_META[situacao(e, todayStr)].dot}`} />}
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                        <p className="font-medium text-sm text-ink-900">{e.employee}</p>
+                        <p className="font-semibold text-sm text-ink-900">{e.employee}</p>
                         <span className="text-xs text-ink-500">{KIND_META[e.kind].label}</span>
                       </div>
                       {(e.client || e.time) && (
@@ -1096,21 +1165,23 @@ export default function CalendarPage() {
                         </p>
                       )}
                       {e.note && <p className="text-xs text-ink-500">{e.note}</p>}
-                      <div className="flex gap-3 flex-wrap pt-0.5 text-xs">
-                        {e.reportUrl && (
-                          <SignedLink value={e.reportUrl} bucket="arquivos" className="text-primary-700 underline inline-flex items-center gap-1"><FileText size={12} />Ver relatório</SignedLink>
-                        )}
-                        {e.employeeId && (
-                          <button onClick={() => navigate(`/colaboradores/${e.employeeId}`)} className="text-primary-700 underline">Abrir a ficha</button>
-                        )}
-                        {e.kind === 'alterada' && e.trocaNaoVista && e.agendaId && (
-                          <button className="btn-primary text-xs py-1 !min-h-0" onClick={() => marcarTrocaVista(e.agendaId!)}>Ciente</button>
-                        )}
-                      </div>
+                      {(e.reportUrl || e.employeeId || (e.kind === 'alterada' && e.trocaNaoVista && e.agendaId)) && (
+                        <div className="flex items-center gap-4 flex-wrap pt-1">
+                          {e.reportUrl && (
+                            <SignedLink value={e.reportUrl} bucket="arquivos" className="link-action inline-flex items-center gap-1"><FileText size={13} strokeWidth={1.75} />Ver relatório</SignedLink>
+                          )}
+                          {e.employeeId && (
+                            <button onClick={() => navigate(`/colaboradores/${e.employeeId}`)} className="link-action">Abrir a ficha</button>
+                          )}
+                          {e.kind === 'alterada' && e.trocaNaoVista && e.agendaId && (
+                            <button className="btn-primary btn-sm max-sm:h-10" onClick={() => marcarTrocaVista(e.agendaId!)}>Ciente</button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
         </div>

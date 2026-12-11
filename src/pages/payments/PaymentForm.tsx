@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import toast from 'react-hot-toast'
+import { PageHeader } from '../../components/ui/kit'
 
 export default function PaymentForm() {
   const { id } = useParams()
@@ -89,12 +90,12 @@ export default function PaymentForm() {
   }
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">{isEdit ? 'Editar Pagamento' : 'Novo Pagamento'}</h1>
-      </div>
-      <form onSubmit={handleSubmit} className="card p-6 space-y-4">
+    <div className="max-w-lg mx-auto space-y-5">
+      <PageHeader
+        title={isEdit ? 'Editar Pagamento' : 'Novo Pagamento'}
+        voltar={<button onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2" aria-label="Voltar"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>}
+      />
+      <form onSubmit={handleSubmit} className="card p-4 md:p-5 space-y-4">
         <div><label className="label">Descrição *</label><input className="input" required value={form.description} onChange={e => set('description', e.target.value)} /></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div><label className="label">Valor *</label><input className="input" type="number" step="0.01" required value={form.amount} onChange={e => set('amount', e.target.value)} /></div>
@@ -118,9 +119,9 @@ export default function PaymentForm() {
             </select>
           </div>
         </div>
-        <div className="flex gap-3">
-          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando...' : 'Salvar'}</button>
+        <div className="flex gap-2 justify-end pt-1">
           <button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancelar</button>
+          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando...' : 'Salvar'}</button>
         </div>
       </form>
     </div>

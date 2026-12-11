@@ -10,6 +10,8 @@ import { exportColaboradoresExcel } from '../../lib/colaboradoresExcel'
 import toast from 'react-hot-toast'
 import Pagination from '../../components/ui/Pagination'
 import { SkeletonRows, EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Pill, Stamp, Segmentos } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 
 const FAVORITES_KEY = '__favorites__'
 const ACTING_KEY = '__acting__'
@@ -31,6 +33,27 @@ function cepToUF(zip?: string | null): string | null {
   if (digits.length < 5) return null
   const n = Number(digits.slice(0, 5))
   return CEP_UF.find(([a, b]) => n >= a && n <= b)?.[2] ?? null
+}
+
+// Situação da pessoa (repaginação 12/2026): Ativo = ponto verde, Ocioso pede
+// atenção (sem cliente), Inativo apagado
+const TOM_STATUS: Record<string, Tom> = { Ativo: 'today', Ocioso: 'attention', Inativo: 'muted' }
+
+function Avatar({ nome, foto, grande }: { nome: string; foto?: string | null; grande?: boolean }) {
+  const tam = grande ? 'w-10 h-10 text-sm' : 'w-9 h-9 text-xs'
+  const iniciais = <div className={`${tam} rounded-full flex items-center justify-center font-semibold flex-shrink-0 ${corDoAvatar(nome)}`}>{getInitials(nome)}</div>
+  return foto
+    ? <SignedImage value={foto} bucket="fotos de funcionários" alt={nome} className={`${tam} rounded-full object-cover flex-shrink-0`} fallback={iniciais} />
+    : iniciais
+}
+
+// Documento pendente: âmbar = precisa de atenção (antes era vermelho)
+function DocPendente() {
+  return (
+    <span title="Tem documento pendente" className="inline-flex shrink-0">
+      <AlertCircle size={15} strokeWidth={1.75} className="text-amber-600" aria-label="Tem documento pendente" />
+    </span>
+  )
 }
 
 export default function EmployeeList() {
@@ -132,9 +155,6 @@ export default function EmployeeList() {
     finally { setExportando(false) }
   }
 
-  const statusBadge = (s: string) =>
-    s === 'Ativo' ? 'bg-primary-100 text-primary-700' : s === 'Ocioso' ? 'bg-amber-100 text-amber-700' : 'bg-ink-100 text-ink-600'
-
   const filterTabs = [
     { label: 'Favoritos', value: FAVORITES_KEY },
     { label: 'Ativos', value: 'Ativo' },
@@ -144,62 +164,75 @@ export default function EmployeeList() {
     { label: 'Todos', value: '' },
   ]
 
+  const clientesDe = (id: string) => vinculosAtivos?.get(id) ?? []
+
+  // Estrela de favorito: tinta (não amarelo) — amarelo no sistema é "atenção"
+  const estrela = (id: string, isFav: boolean, celular?: boolean) => (
+    <button
+      type="button"
+      onClick={ev => { ev.stopPropagation(); toggleFavorite.mutate({ id, val: !isFav }) }}
+      className={`btn-icon ${celular ? 'w-10 h-10' : ''} ${isFav ? 'text-ink-800' : 'text-ink-400'}`}
+      title={isFav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+      aria-label={isFav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+      aria-pressed={isFav}
+    >
+      <Star size={16} strokeWidth={1.75} fill={isFav ? 'currentColor' : 'none'} />
+    </button>
+  )
+
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Equipe</p>
-          <h1 className="page-title">
-            Colaboradores
-            {employees && <span className="ml-2 text-base font-semibold text-ink-400 align-middle">{filtered.length}</span>}
-          </h1>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={handleExport} disabled={exportando} className="btn-secondary text-sm" title="Baixar Excel de quem está na lista"><Download size={16} /><span className="hidden sm:inline">{exportando ? 'Gerando…' : 'Excel'}</span></button>
-          <button onClick={() => navigate('/colaboradores/novo')} className="btn-primary text-sm"><Plus size={16} />Novo</button>
-        </div>
-      </div>
+      <PageHeader
+        title={<>Colaboradores{employees && <span className="ml-2 font-mono text-base font-medium text-ink-400 align-middle">{filtered.length}</span>}</>}
+        actions={<>
+          <button onClick={handleExport} disabled={exportando} className="btn-secondary" title="Baixar Excel de quem está na lista" aria-label="Baixar Excel de quem está na lista">
+            <Download size={16} strokeWidth={1.75} /><span className="hidden sm:inline">{exportando ? 'Gerando…' : 'Excel'}</span>
+          </button>
+          <button onClick={() => navigate('/colaboradores/novo')} className="btn-primary"><Plus size={16} strokeWidth={1.75} />Novo</button>
+        </>}
+      />
 
       {/* No celular a busca gruda no topo ao rolar: dá para procurar outra
           pessoa sem voltar lá em cima */}
-      <div className="card p-3 flex gap-2.5 flex-wrap items-center sticky top-[58px] md:static z-10">
-        <div className="relative flex-1 min-w-48">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9 pr-9" placeholder="Procurar por nome, CPF, telefone ou cliente" value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1) }} enterKeyHint="search" />
-          {search && (
-            <button onClick={() => { setSearch(''); setPage(1) }} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Limpar busca">
-              <X size={14} />
-            </button>
-          )}
-        </div>
-        <div className="flex gap-1 overflow-x-auto scrollbar-none -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap w-full sm:w-auto">
-          {filterTabs.map(opt => (
-            <button
-              key={opt.value}
-              onClick={() => { setStatus(opt.value); setPage(1) }}
-              className={`px-3 py-2 sm:py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${status === opt.value ? 'bg-primary-700 text-white font-medium' : 'text-ink-600 hover:bg-ink-100'}`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        {(ufOptions.length > 0 || cityOptions.length > 0) && (
-          <div className="flex gap-2 flex-wrap w-full sm:w-auto">
-            {ufOptions.length > 0 && (
-              <select className="input text-xs py-1.5 w-auto" value={ufFilter} onChange={e => { setUfFilter(e.target.value); setPage(1) }}>
-                <option value="">Estado (todos)</option>
-                {ufOptions.map(uf => <option key={uf} value={uf}>{uf}</option>)}
-              </select>
-            )}
-            {cityOptions.length > 0 && (
-              <select className="input text-xs py-1.5 w-auto" value={cityFilter} onChange={e => { setCityFilter(e.target.value); setPage(1) }}>
-                <option value="">Cidade (todas)</option>
-                {cityOptions.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+      <div className="toolbar sticky top-[58px] z-10 -mx-4 px-4 py-2 bg-ground md:static md:mx-0 md:px-0 md:py-0 md:bg-transparent">
+        <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+          <div className="search-field max-sm:basis-full max-md:h-11">
+            <Search size={16} strokeWidth={1.75} className="shrink-0 text-ink-400" />
+            <input className="max-md:!text-base" placeholder="Procurar por nome, CPF, telefone ou cliente" value={search}
+              aria-label="Procurar colaborador"
+              onChange={e => { setSearch(e.target.value); setPage(1) }} enterKeyHint="search" />
+            {search && (
+              <button type="button" onClick={() => { setSearch(''); setPage(1) }} className="-mr-2 w-9 h-9 inline-flex items-center justify-center shrink-0 rounded-md text-ink-400 hover:bg-ink-100 hover:text-ink-700" aria-label="Limpar busca">
+                <X size={14} strokeWidth={1.75} />
+              </button>
             )}
           </div>
-        )}
+          {(ufOptions.length > 0 || cityOptions.length > 0) && (
+            <div className="flex gap-2 max-sm:w-full">
+              {ufOptions.length > 0 && (
+                <select className="input w-auto max-sm:flex-1 max-sm:min-w-0" aria-label="Estado" value={ufFilter} onChange={e => { setUfFilter(e.target.value); setPage(1) }}>
+                  <option value="">Estado (todos)</option>
+                  {ufOptions.map(uf => <option key={uf} value={uf}>{uf}</option>)}
+                </select>
+              )}
+              {cityOptions.length > 0 && (
+                <select className="input w-auto max-sm:flex-1 max-sm:min-w-0" aria-label="Cidade" value={cityFilter} onChange={e => { setCityFilter(e.target.value); setPage(1) }}>
+                  <option value="">Cidade (todas)</option>
+                  {cityOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              )}
+            </div>
+          )}
+        </div>
+        {/* No celular os filtros rolam de lado numa linha só */}
+        <div className="max-md:w-full overflow-x-auto scrollbar-none [&>.segmented]:flex-nowrap">
+          <Segmentos
+            rotulo="Situação"
+            valor={status}
+            opcoes={filterTabs.map(t => ({ valor: t.value, rotulo: t.label }))}
+            onChange={v => { setStatus(v); setPage(1) }}
+          />
+        </div>
       </div>
 
       {isLoading ? (
@@ -211,89 +244,105 @@ export default function EmployeeList() {
           hint={status === FAVORITES_KEY ? 'Toque na estrela de um colaborador para favoritá-lo.' : 'Ajuste os filtros ou cadastre um novo.'}
         />
       ) : (
-        <>
-          <div className="card overflow-hidden divide-y divide-ink-100">
-          <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2.5 text-xs font-medium text-ink-500 bg-ink-50/70">
-            <div className="col-span-5">Nome</div>
-            <div className="col-span-3">Onde atua</div>
-            <div className="col-span-2">Situação</div>
-            <div className="col-span-2">Entrou em</div>
+        <div className="card overflow-hidden">
+          {/* Computador: tabela com colunas fixas */}
+          <div className="hidden md:block">
+            <table className="rtable table-fixed">
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th className="w-[30%]">Onde atua</th>
+                  <th className="w-44">Situação</th>
+                  <th className="w-32">Entrou em</th>
+                  <th className="w-24"><span className="sr-only">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginated.map(e => {
+                  const isFav = !!(e as { is_favorite?: boolean }).is_favorite
+                  const clientes = clientesDe(e.id)
+                  return (
+                    <tr key={e.id} onClick={() => navigate(`/colaboradores/${e.id}`)} className="cursor-pointer">
+                      <td data-label="Nome">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Avatar nome={e.full_name} foto={e.photo_url} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-ink-900 truncate">{e.full_name}</span>
+                              {pendingDocs?.has(e.id) && <DocPendente />}
+                            </div>
+                            <p className="text-xs text-ink-500 truncate">{e.role || 'Cargo não informado'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td data-label="Onde atua">
+                        {clientes.length > 0
+                          ? <p className="truncate" title={clientes.join(', ')}>{clientes.join(', ')}</p>
+                          : <p className="text-ink-400">Sem cliente no momento</p>}
+                      </td>
+                      <td data-label="Situação">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Pill tom={TOM_STATUS[e.status]}>{e.status}</Pill>
+                          {(linkCounts?.get(e.id) ?? 0) > 1 && (
+                            <span className="text-xs text-ink-500" title="Clientes em que atua agora">{linkCounts!.get(e.id)} clientes</span>
+                          )}
+                        </div>
+                      </td>
+                      <td data-label="Entrou em"><Stamp>{formatDate(e.admission_date)}</Stamp></td>
+                      <td className="actions">
+                        <div className="flex items-center justify-end gap-1">
+                          {estrela(e.id, isFav)}
+                          <ChevronRight size={16} strokeWidth={1.75} className="text-ink-400" />
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
+
+          {/* Celular: cartão compacto — nome, cargo e cliente, situação; WhatsApp e estrela à mão */}
+          <ul className="md:hidden divide-y divide-line-soft">
             {paginated.map(e => {
               const isFav = !!(e as { is_favorite?: boolean }).is_favorite
+              const clientes = clientesDe(e.id)
               return (
-                <div
-                  key={e.id}
-                  onClick={() => navigate(`/colaboradores/${e.id}`)}
-                  className="p-3 md:px-4 md:py-3 grid grid-cols-[auto_1fr_auto] md:grid-cols-12 md:items-center gap-x-3 gap-y-2 cursor-pointer hover:bg-ink-50/70 transition-colors"
-                >
-                  {/* Avatar */}
-                  <div className="md:col-span-5 flex items-center gap-3 min-w-0 row-start-1">
-                    {e.photo_url ? (
-                      <SignedImage value={e.photo_url} bucket="fotos de funcionários" alt={e.full_name} className="w-10 h-10 rounded-full object-cover flex-shrink-0"
-                        fallback={<div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-semibold flex-shrink-0 ${corDoAvatar(e.full_name)}`}>{getInitials(e.full_name)}</div>} />
-                    ) : (
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-semibold flex-shrink-0 ${corDoAvatar(e.full_name)}`}>
-                        {getInitials(e.full_name)}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-ink-900 truncate">{e.full_name}</span>
-                        {pendingDocs?.has(e.id) && <span title="Tem documento pendente" className="inline-flex shrink-0"><AlertCircle size={14} className="text-red-500" /></span>}
-                      </div>
-                      <span className="md:hidden block text-xs text-ink-400 truncate">
-                        {e.role || 'Sem cargo'}
-                        {(vinculosAtivos?.get(e.id)?.length ?? 0) > 0 && <> · <span className="text-ink-600">{vinculosAtivos!.get(e.id)!.join(', ')}</span></>}
-                      </span>
+                <li key={e.id} onClick={() => navigate(`/colaboradores/${e.id}`)} className="flex items-start gap-3 pl-4 pr-2 py-3 cursor-pointer hover:bg-ink-50 transition-colors">
+                  <Avatar nome={e.full_name} foto={e.photo_url} grande />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-ink-900 truncate">{e.full_name}</span>
+                      {pendingDocs?.has(e.id) && <DocPendente />}
+                    </div>
+                    <p className="text-xs text-ink-500 truncate">
+                      {e.role || 'Sem cargo'}
+                      {clientes.length > 0 && <> · <span className="text-ink-700">{clientes.join(', ')}</span></>}
+                    </p>
+                    <div className="mt-1.5 flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-ink-500">
+                      <Pill tom={TOM_STATUS[e.status]}>{e.status}</Pill>
+                      {(linkCounts?.get(e.id) ?? 0) > 1 && <span title="Clientes em que atua agora">{linkCounts!.get(e.id)} clientes</span>}
+                      <span>Entrou em <Stamp className="text-xs">{formatDate(e.admission_date)}</Stamp></span>
                     </div>
                   </div>
-
-                  {/* Cargo + onde atua — desktop */}
-                  <div className="hidden md:block md:col-span-3 min-w-0">
-                    {(vinculosAtivos?.get(e.id)?.length ?? 0) > 0
-                      ? <p className="text-sm text-ink-800 truncate" title={vinculosAtivos!.get(e.id)!.join(', ')}>{vinculosAtivos!.get(e.id)!.join(', ')}</p>
-                      : <p className="text-sm text-ink-400">Sem cliente no momento</p>}
-                    <p className="text-xs text-ink-500 truncate">{e.role || 'Cargo não informado'}</p>
-                  </div>
-
-                  {/* Status + vínculos ativos */}
-                  <div className="md:col-span-2 row-start-1 md:row-auto col-start-3 md:col-auto justify-self-end md:justify-self-start flex items-center gap-1.5 flex-wrap">
-                    <span className={`badge ${statusBadge(e.status)}`}>{e.status}</span>
-                    {(linkCounts?.get(e.id) ?? 0) > 1 && (
-                      <span className="text-xs text-ink-500" title="Clientes em que atua agora">{linkCounts!.get(e.id)} clientes</span>
+                  <div className="flex items-center shrink-0">
+                    {/* WhatsApp direto do cartão — no celular é o que mais se faz depois de achar a pessoa */}
+                    {e.whatsapp && (
+                      <a href={formatWhatsApp(e.whatsapp)}
+                        target="_blank" rel="noopener noreferrer" onClick={ev => ev.stopPropagation()}
+                        className="btn-icon w-10 h-10" title="Abrir WhatsApp" aria-label="WhatsApp">
+                        <MessageCircle size={18} strokeWidth={1.75} />
+                      </a>
                     )}
+                    {estrela(e.id, isFav, true)}
                   </div>
-
-                  {/* Admissão + estrela + chevron */}
-                  <div className="md:col-span-2 flex items-center justify-between md:justify-start gap-2 col-span-3 md:col-auto text-sm text-ink-400">
-                    <span>{formatDate(e.admission_date)}</span>
-                    <div className="flex items-center gap-1 ml-auto">
-                      {/* WhatsApp direto do cartão — no celular é o que mais se faz depois de achar a pessoa */}
-                      {e.whatsapp && (
-                        <a href={formatWhatsApp(e.whatsapp)}
-                          target="_blank" rel="noopener noreferrer" onClick={ev => ev.stopPropagation()}
-                          className="md:hidden p-1.5 rounded-lg text-green-600 bg-green-50 active:scale-95" title="Abrir WhatsApp" aria-label="WhatsApp">
-                          <MessageCircle size={15} />
-                        </a>
-                      )}
-                      <button
-                        onClick={ev => { ev.stopPropagation(); toggleFavorite.mutate({ id: e.id, val: !isFav }) }}
-                        className={`p-1.5 rounded-full transition-colors ${isFav ? 'text-amber-400 hover:text-amber-500' : 'text-gray-300 hover:text-amber-400'}`}
-                        title={isFav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                      >
-                        <Star size={15} fill={isFav ? 'currentColor' : 'none'} />
-                      </button>
-                      <ChevronRight size={16} className="text-ink-300" />
-                    </div>
-                  </div>
-                </div>
+                </li>
               )
             })}
-          </div>
+          </ul>
 
           <Pagination page={page} total={filtered.length} pageSize={PAGE_SIZE} onChange={setPage} />
-        </>
+        </div>
       )}
     </div>
   )

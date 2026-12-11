@@ -10,6 +10,7 @@ import { formatCurrency, formatDate, getInitials, corDoAvatar, hojeISO, pagaPorD
 import { resumoDoVinculo } from '../../lib/jornadaPessoa'
 import type { VinculoPerfil, RegistroPerfil, AgendaPerfil, AvisoPerfil } from '../../lib/jornadaPessoa'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { PageHeader, Fatos, Pill, Secao } from '../../components/ui/kit'
 import { pagamentoDoExtra, textoPagamento, textoDia, horasTexto, porVisita } from '../../lib/planilhas'
 import type { TipoExtra, VinculoPg, RegistroPonto } from '../../lib/planilhas'
 import { baixarExcelBonito } from '../../lib/excelBonito'
@@ -94,44 +95,42 @@ export default function PlanilhasPage() {
     },
   })
 
-  if (error && (qual === 'extras' || qual === 'ponto')) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error && (qual === 'extras' || qual === 'ponto')) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
+
+  // Escolher a planilha (antes eram 8 cartões; a explicação da escolhida vai embaixo do título)
+  const PLANILHAS = ([
+    ['completa', SlidersHorizontal, 'Montar planilha', 'Todos com vínculo, com filtros e colunas.'],
+    ['extras', Sparkles, 'Extras', 'O que passou do combinado no mês.'],
+    ['ponto', ClipboardList, 'Folha de ponto', 'Quem preencheu a folha no mês.'],
+    ['gastos', Receipt, 'Gastos do cliente', 'Gastos com comprovante, em PDF.'],
+    ['pagamentos', Wallet, 'Pagamentos', 'Quem recebe no dia 8, 15 e 20.'],
+    ['arquivo', Archive, 'Histórico', 'Pagamentos já fechados.'],
+    ['correcao', Wrench, 'Correção', 'Quem recebe nada ou menos de R$ 100.'],
+    ['auditoria', ClipboardCheck, 'Auditoria GR', 'Auditorias de fornecedores da GRSA.'],
+  ] as const)
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="eyebrow mb-1">Financeiro</p>
-          <h1 className="page-title flex items-center gap-2"><Sheet size={26} className="text-primary-600" />Planilhas</h1>
-        </div>
-        <div className={`flex items-center gap-1.5 ${qual === 'auditoria' ? 'hidden' : ''}`}>
-          <button onClick={() => setCursor(c => subMonths(c, 1))} className="btn-secondary p-2" aria-label="Mês anterior"><ChevronLeft size={16} /></button>
-          <span className="font-semibold text-ink-900 min-w-[150px] text-center first-letter:uppercase">{nomeMes}</span>
-          <button onClick={() => setCursor(c => addMonths(c, 1))} className="btn-secondary p-2" aria-label="Próximo mês"><ChevronRight size={16} /></button>
-        </div>
-      </div>
+      <PageHeader
+        title="Planilhas"
+        subtitle={PLANILHAS.find(([k]) => k === qual)?.[3]}
+        actions={qual === 'auditoria' ? undefined : (
+          <div className="inline-flex items-center h-10 md:h-9 rounded-lg border border-line bg-white">
+            <button onClick={() => setCursor(c => subMonths(c, 1))} className="btn-icon h-full w-10 md:w-9" aria-label="Mês anterior"><ChevronLeft size={18} strokeWidth={1.75} /></button>
+            <span className="px-1 text-sm font-semibold text-ink-900 min-w-[150px] text-center first-letter:uppercase">{nomeMes}</span>
+            <button onClick={() => setCursor(c => addMonths(c, 1))} className="btn-icon h-full w-10 md:w-9" aria-label="Próximo mês"><ChevronRight size={18} strokeWidth={1.75} /></button>
+          </div>
+        )}
+      />
 
-      {/* Escolher a planilha */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {([
-          ['completa', SlidersHorizontal, 'Montar planilha', 'Todos com vínculo, com filtros e colunas.'],
-          ['extras', Sparkles, 'Extras', 'O que passou do combinado no mês.'],
-          ['ponto', ClipboardList, 'Folha de ponto', 'Quem preencheu a folha no mês.'],
-          ['gastos', Receipt, 'Gastos do cliente', 'Gastos com comprovante, em PDF.'],
-          ['pagamentos', Wallet, 'Pagamentos', 'Quem recebe no dia 8, 15 e 20.'],
-          ['arquivo', Archive, 'Histórico', 'Pagamentos já fechados.'],
-          ['correcao', Wrench, 'Correção', 'Quem recebe nada ou menos de R$ 100.'],
-          ['auditoria', ClipboardCheck, 'Auditoria GR', 'Auditorias de fornecedores da GRSA.'],
-        ] as const).map(([k, Icone, titulo, desc]) => (
-          <button key={k} onClick={() => setQual(k)}
-            className={`card p-4 text-left flex items-start gap-3 transition-all ${qual === k ? 'border-primary-500 ring-2 ring-primary-100 bg-primary-50/40' : 'hover:border-ink-300'}`}>
-            <span className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${qual === k ? 'bg-primary-600 text-white' : 'bg-ink-100 text-ink-600'}`}><Icone size={20} /></span>
-            <span className="min-w-0">
-              <span className="block font-semibold text-ink-900">{titulo}</span>
-              <span className="block text-xs text-ink-500 mt-0.5">{desc}</span>
-            </span>
+      <nav className="tabbar" aria-label="Escolher a planilha">
+        {PLANILHAS.map(([k, , titulo, desc]) => (
+          <button key={k} type="button" onClick={() => setQual(k)} title={desc} aria-current={qual === k ? 'page' : undefined}
+            className={`tab ${qual === k ? 'tab-on' : ''}`}>
+            {titulo}
           </button>
         ))}
-      </div>
+      </nav>
 
       {qual === 'auditoria' ? <AuditoriaGR />
         : qual === 'arquivo' ? <ArquivoPagamentos mes={mes} nomeMes={nomeMes} />
@@ -322,119 +321,123 @@ function PlanilhaExtras({ mes, nomeMes, regs, vinculos, agenda, avisos, comPago,
   ]
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2">
-        {cartoes.map(([k, rotulo, xs, cor]) => (
-          <button key={k} onClick={() => setFiltro(f => f === k ? 'todos' : k)}
-            className={`card px-3 py-2.5 text-left ${filtro === k ? 'border-primary-500 ring-1 ring-primary-200' : 'hover:border-ink-300'}`}>
-            <p className="text-[11px] text-ink-500">{rotulo} · {xs.length}</p>
-            <p className={`text-base sm:text-lg font-semibold tnum ${cor}`}>{k === 'negado' ? '—' : formatCurrency(somaValor(xs))}</p>
-            {k === 'pendente' && xs.length > 0 && <p className="text-[10px] text-ink-400">pelo valor sugerido</p>}
+    <div className="space-y-5">
+      {/* Resumo: tocar filtra */}
+      <Fatos>
+        {cartoes.map(([k, rotulo, xs]) => (
+          <button key={k} type="button" onClick={() => setFiltro(f => f === k ? 'todos' : k)} aria-pressed={filtro === k}
+            className={`text-left transition-colors ${k === 'pendente' ? 'fact-attention' : k === 'aprovado' ? 'fact-done' : 'fact-muted'} ${filtro === k ? 'bg-primary-50' : 'hover:bg-ink-50'}`}>
+            <dt>{rotulo} · {xs.length}</dt>
+            <dd>{k === 'negado' ? '—' : formatCurrency(somaValor(xs))}</dd>
+            {k === 'pendente' && xs.length > 0 && <p className="fato-dica">pelo valor sugerido</p>}
           </button>
         ))}
-      </div>
+      </Fatos>
       {porDia.length > 0 && (
-        <div className="card px-4 py-3 flex flex-wrap gap-x-6 gap-y-1 items-center">
-          <p className="text-xs font-semibold text-ink-700">Aprovados por dia de pagamento</p>
+        <div className="card px-4 md:px-5 py-3 flex flex-wrap gap-x-6 gap-y-1 items-center">
+          <p className="text-xs font-semibold text-ink-600">Aprovados por dia de pagamento</p>
           {porDia.map(([d, v]) => <p key={d} className="text-sm text-ink-800">{d}: <b className="tnum">{formatCurrency(v)}</b></p>)}
         </div>
       )}
 
-      <div className="flex gap-2 flex-wrap items-center">
-        <div className="relative flex-1 min-w-[12rem]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9" placeholder="Buscar pessoa ou cliente" value={busca} onChange={e => setBusca(e.target.value)} />
+      <div className="toolbar">
+        <div className="search-field w-full sm:w-auto">
+          <Search size={16} strokeWidth={1.75} className="shrink-0" />
+          <input placeholder="Buscar pessoa ou cliente" aria-label="Buscar pessoa ou cliente" value={busca} onChange={e => setBusca(e.target.value)} />
         </div>
-        <button className="btn-primary text-sm" disabled={!visiveis.length} onClick={() => baixar().catch(e => toast.error('Não gerou: ' + e.message))}><Download size={15} />Baixar Excel</button>
+        <div className="flex items-center gap-3 flex-wrap">
+          {grupos.length > 0 && <>
+            <button className="link-action text-[13px]" onClick={() => setAbertos(new Set(grupos.map(g => g.chave)))}>Abrir todos</button>
+            <button className="link-action text-[13px]" onClick={() => setAbertos(new Set())}>Fechar todos</button>
+          </>}
+          <button className="btn-secondary" disabled={!visiveis.length} onClick={() => baixar().catch(e => toast.error('Não gerou: ' + e.message))}><Download size={16} strokeWidth={1.75} />Baixar Excel</button>
+        </div>
       </div>
 
       {grupos.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">{extras.length ? 'Nada neste filtro.' : 'Nenhum extra neste mês.'}</div>
+        <div className="card empty-state"><p className="empty-text">{extras.length ? 'Nada neste filtro.' : 'Nenhum extra neste mês.'}</p></div>
       ) : (
-        <div className="space-y-2.5">
-          <div className="flex justify-end gap-3 text-xs">
-            <button className="text-primary-700 hover:underline" onClick={() => setAbertos(new Set(grupos.map(g => g.chave)))}>Abrir todos</button>
-            <button className="text-primary-700 hover:underline" onClick={() => setAbertos(new Set())}>Fechar todos</button>
-          </div>
+        <div className="space-y-3">
           {grupos.map(g => {
             const aberto = abertosAtuais.has(g.chave)
             return (
-              <div key={g.chave} className={`card overflow-hidden ${g.pendentes.length ? 'border-amber-200' : ''}`}>
+              <section key={g.chave} className={`card overflow-hidden ${g.pendentes.length ? 'border-amber-200' : ''}`}>
                 {/* Cabeçalho da pessoa: nome uma vez só + resumo */}
-                <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-ink-50/60" onClick={() => alternar(g.chave)}>
-                  <span className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${corDoAvatar(g.pessoa)}`}>{getInitials(g.pessoa)}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-ink-900 truncate">{g.pessoa}</p>
-                    <p className="text-[11px] text-ink-500 truncate">{g.cliente} · {contratoTexto(g.vinculo)} · {g.itens.length} extra{g.itens.length > 1 ? 's' : ''}</p>
-                  </div>
-                  <div className="hidden sm:flex items-center gap-2 shrink-0">
-                    {g.pendentes.length > 0 && <span className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-amber-100 text-amber-800">{g.pendentes.length} para validar</span>}
-                    {g.aprovado > 0 && <span className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-green-50 text-green-700 tnum">{formatCurrency(g.aprovado)}</span>}
-                  </div>
-                  <div className="text-right shrink-0 w-20">
-                    <p className={`text-sm font-semibold ${g.dias.length ? 'text-ink-900' : g.itens.every(e => e.situacao === 'negado') ? 'text-ink-300' : 'text-amber-700'}`}>{g.dias.length ? textoDia(g.dias) : g.itens.every(e => e.situacao === 'negado') ? '—' : 'Sem dia'}</p>
-                    <p className="text-[10px] text-ink-500">recebe</p>
-                  </div>
-                  <ChevronDown size={16} className={`text-ink-400 shrink-0 transition-transform ${aberto ? 'rotate-180' : ''}`} />
-                </div>
-                {/* Resumo no celular */}
-                {(g.pendentes.length > 0 || g.aprovado > 0) && (
-                  <div className="sm:hidden flex gap-2 px-4 -mt-1 pb-2.5">
-                    {g.pendentes.length > 0 && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">{g.pendentes.length} para validar</span>}
-                    {g.aprovado > 0 && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-green-50 text-green-700 tnum">aprovado {formatCurrency(g.aprovado)}</span>}
-                  </div>
-                )}
+                <button type="button" aria-expanded={aberto} className="w-full flex items-center gap-3 px-4 md:px-5 py-3 text-left hover:bg-ink-50" onClick={() => alternar(g.chave)}>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-semibold text-ink-900 truncate">{g.pessoa}</span>
+                    <span className="block text-xs text-ink-500 truncate">{g.cliente} · {contratoTexto(g.vinculo)} · {g.itens.length} extra{g.itens.length > 1 ? 's' : ''}</span>
+                    {/* Resumo no celular */}
+                    {(g.pendentes.length > 0 || g.aprovado > 0) && (
+                      <span className="sm:hidden flex flex-wrap gap-x-3 gap-y-1 mt-1">
+                        {g.pendentes.length > 0 && <Pill tom="attention" className="text-xs">{g.pendentes.length} para validar</Pill>}
+                        {g.aprovado > 0 && <Pill tom="done" className="text-xs tnum">aprovado {formatCurrency(g.aprovado)}</Pill>}
+                      </span>
+                    )}
+                  </span>
+                  <span className="hidden sm:flex items-center gap-3 shrink-0">
+                    {g.pendentes.length > 0 && <Pill tom="attention" className="text-xs">{g.pendentes.length} para validar</Pill>}
+                    {g.aprovado > 0 && <Pill tom="done" className="text-xs tnum">{formatCurrency(g.aprovado)}</Pill>}
+                  </span>
+                  <span className="text-right shrink-0 w-20">
+                    <span className={`block text-sm font-semibold ${g.dias.length ? 'text-ink-900' : g.itens.every(e => e.situacao === 'negado') ? 'text-ink-300' : 'text-amber-700'}`}>{g.dias.length ? textoDia(g.dias) : g.itens.every(e => e.situacao === 'negado') ? '—' : 'Sem dia'}</span>
+                    <span className="block text-[11px] text-ink-500">recebe</span>
+                  </span>
+                  <ChevronDown size={16} strokeWidth={1.75} className={`text-ink-400 shrink-0 transition-transform ${aberto ? 'rotate-180' : ''}`} />
+                </button>
                 {aberto && (
-                  <div className="border-t border-ink-100">
+                  <div className="border-t border-line">
                     {g.pendentes.length > 1 && (
-                      <div className="px-4 py-2 bg-amber-50/60 flex items-center justify-between gap-2 flex-wrap">
-                        <p className="text-xs text-amber-900">{g.pendentes.length} para validar · {formatCurrency(g.pendentes.reduce((t, e) => t + (numero(valorDe(e)) || 0), 0))} pelos valores da tela</p>
-                        <button className="btn-primary text-xs py-1.5" disabled={!!mexendo} onClick={() => aprovarTodos(g.pendentes)}><CheckCheck size={13} />Aprovar todos</button>
+                      <div className="px-4 md:px-5 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 flex-wrap">
+                        <p className="text-[13px] text-amber-900">{g.pendentes.length} para validar · {formatCurrency(g.pendentes.reduce((t, e) => t + (numero(valorDe(e)) || 0), 0))} pelos valores da tela</p>
+                        <button className="btn-primary btn-sm" disabled={!!mexendo} onClick={() => aprovarTodos(g.pendentes)}><CheckCheck size={13} />Aprovar todos</button>
                       </div>
                     )}
-                    <div className="divide-y divide-ink-100">
+                    <div className="divide-y divide-line-soft">
                       {g.itens.map(e => (
-                        <div key={e.chave} className={`px-4 py-2.5 flex items-center gap-x-3 gap-y-2 flex-wrap ${e.situacao === 'pendente' ? 'bg-amber-50/40' : e.situacao === 'negado' ? 'bg-ink-50/50' : ''}`}>
+                        <div key={e.chave} className={`px-4 md:px-5 py-2.5 flex items-center gap-x-3 gap-y-2 flex-wrap ${e.situacao === 'pendente' ? 'bg-amber-50/50' : e.situacao === 'negado' ? 'bg-ink-50' : ''}`}>
                           <div className="w-14 shrink-0">
-                            <p className="text-sm font-semibold text-ink-900 tnum">{formatDate(e.visita.visit_date).slice(0, 5)}</p>
-                            <p className="text-[10px] text-ink-400">{diaDaSemana(e.visita.visit_date)}</p>
+                            <p className="stamp stamp-plain text-ink-900">{formatDate(e.visita.visit_date).slice(0, 5)}</p>
+                            <p className="text-[11px] text-ink-500">{diaDaSemana(e.visita.visit_date)}</p>
                           </div>
                           <div className="flex-1 min-w-[10rem]">
-                            <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded ${e.tipo === 'horas' ? 'bg-blue-50 text-blue-700' : e.tipo === 'visita' ? 'bg-purple-50 text-purple-700' : 'bg-primary-50 text-primary-800'}`}>{e.rotulo || ROTULO_TIPO[e.tipo]}</span>
-                            <p className="text-[11px] text-ink-500 mt-0.5">{e.detalhe}{g.dias.join() !== e.datasPgto.join() && e.situacao !== 'negado' ? ` · recebe ${textoPagamento(e.datasPgto)}` : ''}</p>
+                            <span className="badge bg-ink-100 text-ink-700">{e.rotulo || ROTULO_TIPO[e.tipo]}</span>
+                            <p className="text-xs text-ink-500 mt-0.5">{e.detalhe}{g.dias.join() !== e.datasPgto.join() && e.situacao !== 'negado' ? ` · recebe ${textoPagamento(e.datasPgto)}` : ''}</p>
                           </div>
                           {e.situacao === 'pendente' ? (
                             <div className="flex items-center gap-1.5 ml-auto">
-                              <span className="text-xs text-ink-400">R$</span>
-                              <input className="w-24 h-8 rounded-md border border-ink-200 px-2 text-right tnum text-sm focus:border-primary-500 focus:outline-none" inputMode="decimal"
+                              <span className="text-xs text-ink-500">R$</span>
+                              <input className="w-24 h-8 rounded-md border border-line px-2 text-right tnum text-sm focus:border-primary-500 focus:outline-none" inputMode="decimal" aria-label="Valor do extra"
                                 value={valorDe(e)} onChange={ev => setValores(v => ({ ...v, [e.chave]: ev.target.value.replace(/[^\d,.]/g, '') }))} placeholder="0,00" title={e.sugerido != null ? `Sugerido ${formatCurrency(e.sugerido)}` : undefined} />
-                              <button className="btn-primary text-xs py-1.5 px-2.5" disabled={mexendo === e.chave} onClick={() => decidir(e, true)} title="Aprovar"><Check size={13} /><span className="hidden sm:inline">Aprovar</span></button>
-                              <button className="btn-secondary text-xs py-1.5 px-2.5 text-red-600" disabled={mexendo === e.chave} onClick={() => decidir(e, false)} title="Não pagar"><X size={13} /><span className="hidden sm:inline">Não pagar</span></button>
+                              <button className="btn-primary btn-sm" disabled={mexendo === e.chave} onClick={() => decidir(e, true)} title="Aprovar" aria-label="Aprovar"><Check size={13} /><span className="hidden sm:inline">Aprovar</span></button>
+                              <button className="btn-secondary btn-sm text-red-700" disabled={mexendo === e.chave} onClick={() => decidir(e, false)} title="Não pagar" aria-label="Não pagar"><X size={13} /><span className="hidden sm:inline">Não pagar</span></button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-2 ml-auto">
-                              <span className={`text-sm font-semibold tnum ${e.situacao === 'negado' ? 'text-ink-400' : 'text-ink-900'}`}>{e.situacao === 'negado' ? '—' : e.valor != null ? formatCurrency(e.valor) : 'no salário'}</span>
-                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg ${e.jaNoPagamento ? 'bg-ink-100 text-ink-600' : e.situacao === 'aprovado' ? 'bg-green-50 text-green-700' : 'bg-ink-100 text-ink-500'}`}>{e.jaNoPagamento ? 'Já no pagamento' : e.situacao === 'aprovado' ? 'Aprovado' : 'Não pago'}</span>
+                            <div className="flex items-center gap-3 ml-auto">
+                              <span className={`stamp ${e.situacao === 'negado' ? 'stamp-plain text-ink-400' : ''}`}>{e.situacao === 'negado' ? '—' : e.valor != null ? formatCurrency(e.valor) : 'no salário'}</span>
+                              <Pill tom={e.jaNoPagamento ? undefined : e.situacao === 'aprovado' ? 'done' : 'muted'} className="text-xs">{e.jaNoPagamento ? 'Já no pagamento' : e.situacao === 'aprovado' ? 'Aprovado' : 'Não pago'}</Pill>
                               {!e.jaNoPagamento
-                                ? <button className="p-1.5 rounded text-ink-400 hover:text-ink-700 hover:bg-ink-100" title="Voltar para validar" onClick={() => desfazer(e)}><Undo2 size={14} /></button>
-                                : <span className="w-[26px]" />}
+                                ? <button className="btn-icon md:w-8 md:h-8" title="Voltar para validar" aria-label="Voltar para validar" onClick={() => desfazer(e)}><Undo2 size={15} strokeWidth={1.75} /></button>
+                                : <span className="w-11 md:w-8 shrink-0" />}
                             </div>
                           )}
                         </div>
                       ))}
                     </div>
-                    <div className="px-4 py-2 border-t border-ink-100 flex items-center justify-between">
-                      <button className="text-xs text-primary-700 hover:underline" onClick={() => abrir(g.empId)}>Abrir colaborador</button>
-                      <p className="text-xs text-ink-600">Total aprovado: <b className="tnum text-ink-900">{formatCurrency(g.aprovado)}</b></p>
+                    <div className="card-foot">
+                      <button className="link-action" onClick={() => abrir(g.empId)}>Abrir colaborador</button>
+                      <p className="text-ink-600">Total aprovado: <b className="tnum text-ink-900">{formatCurrency(g.aprovado)}</b></p>
                     </div>
                   </div>
                 )}
-              </div>
+              </section>
             )
           })}
         </div>
       )}
-      <p className="text-[11px] text-ink-500">Entra aqui todo extra do mês, mesmo o que a pessoa não marcou como extra: dia de folga da escala trabalhado e visita fora da agenda (mesma conta da Jornada). Feriado trabalhado num dia de trabalho da escala é dia normal, não extra (contrato PJ). "Já no pagamento" = visita por valor ou diária, que já é paga pelo registro. Aprovado entra sozinho no pagamento da pessoa. Consultoria: visita até o dia 15 recebe no dia 20; depois do dia 15, no dia 8 do mês seguinte; horas acima, no dia 8 do mês seguinte. Fixo: no dia do contrato.</p>
+      <Secao titulo="Como funciona">
+        <p className="text-[13px] leading-5 text-ink-600">Entra aqui todo extra do mês, mesmo o que a pessoa não marcou como extra: dia de folga da escala trabalhado e visita fora da agenda (mesma conta da Jornada). Feriado trabalhado num dia de trabalho da escala é dia normal, não extra (contrato PJ). "Já no pagamento" = visita por valor ou diária, que já é paga pelo registro. Aprovado entra sozinho no pagamento da pessoa. Consultoria: visita até o dia 15 recebe no dia 20; depois do dia 15, no dia 8 do mês seguinte; horas acima, no dia 8 do mês seguinte. Fixo: no dia do contrato.</p>
+      </Secao>
     </div>
   )
 }
@@ -479,80 +482,81 @@ function PlanilhaPonto({ mes, nomeMes, ini, fim, regs, vinculos, agenda, avisos,
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2">
-        <div className="card px-3 py-2.5">
-          <p className="text-[11px] text-ink-500">Preencheram</p>
-          <p className="text-lg font-semibold tnum text-green-700">{preencheram.length}<span className="text-sm text-ink-400 font-normal"> de {linhas.length}</span></p>
+    <div className="space-y-5">
+      <Fatos>
+        <div className="fact-done">
+          <dt>Preencheram</dt>
+          <dd>{preencheram.length}<span className="text-sm text-ink-400 font-normal"> de {linhas.length}</span></dd>
         </div>
-        <button className={`card px-3 py-2.5 text-left ${verSemRegistro ? 'border-primary-500 ring-1 ring-primary-200' : 'hover:border-ink-300'}`} onClick={() => setVerSemRegistro(v => !v)}>
-          <p className="text-[11px] text-ink-500">Não preencheram</p>
-          <p className={`text-lg font-semibold tnum ${semRegistro.length ? 'text-red-600' : 'text-ink-400'}`}>{semRegistro.length}</p>
-          <p className="text-[10px] text-ink-400">{verSemRegistro ? 'mostrando na lista' : 'toque para ver'}</p>
+        <button type="button" aria-pressed={verSemRegistro} className={`text-left transition-colors ${semRegistro.length ? 'fact-late' : 'fact-muted'} ${verSemRegistro ? 'bg-primary-50' : 'hover:bg-ink-50'}`} onClick={() => setVerSemRegistro(v => !v)}>
+          <dt>Não preencheram</dt>
+          <dd>{semRegistro.length}</dd>
+          <p className="fato-dica">{verSemRegistro ? 'mostrando na lista' : 'toque para ver'}</p>
         </button>
-        <div className="card px-3 py-2.5">
-          <p className="text-[11px] text-ink-500">Dias trabalhados</p>
-          <p className="text-lg font-semibold tnum text-ink-900">{preencheram.reduce((t, x) => t + x.resumo.diasTrabalhados, 0)}</p>
+        <div>
+          <dt>Dias trabalhados</dt>
+          <dd>{preencheram.reduce((t, x) => t + x.resumo.diasTrabalhados, 0)}</dd>
         </div>
-      </div>
+      </Fatos>
 
-      <div className="flex gap-2 flex-wrap items-center">
-        <div className="relative flex-1 min-w-[12rem]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9" placeholder="Buscar pessoa ou cliente" value={busca} onChange={e => setBusca(e.target.value)} />
+      <div className="toolbar">
+        <div className="flex gap-2 flex-wrap items-center flex-1 min-w-0">
+          <div className="search-field w-full sm:w-auto">
+            <Search size={16} strokeWidth={1.75} className="shrink-0" />
+            <input placeholder="Buscar pessoa ou cliente" aria-label="Buscar pessoa ou cliente" value={busca} onChange={e => setBusca(e.target.value)} />
+          </div>
+          <select className="input w-auto" aria-label="Dia de pagamento" value={diaFiltro} onChange={e => setDiaFiltro(e.target.value)}>
+            <option value="">Todos os dias de pagamento</option>
+            {diasDePagto.map(d => <option key={d} value={d}>Recebe {d.toLowerCase()}</option>)}
+          </select>
         </div>
-        <select className="input w-auto" value={diaFiltro} onChange={e => setDiaFiltro(e.target.value)}>
-          <option value="">Todos os dias de pagamento</option>
-          {diasDePagto.map(d => <option key={d} value={d}>Recebe {d.toLowerCase()}</option>)}
-        </select>
-        <button className="btn-primary text-sm" disabled={!visiveis.length} onClick={() => baixar().catch(e => toast.error('Não gerou: ' + e.message))}><Download size={15} />Baixar Excel</button>
+        <button className="btn-secondary" disabled={!visiveis.length} onClick={() => baixar().catch(e => toast.error('Não gerou: ' + e.message))}><Download size={16} strokeWidth={1.75} />Baixar Excel</button>
       </div>
 
       {visiveis.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Ninguém preencheu a folha neste mês{termo || diaFiltro ? ' com esse filtro' : ''}.</div>
+        <div className="card empty-state"><p className="empty-text">Ninguém preencheu a folha neste mês{termo || diaFiltro ? ' com esse filtro' : ''}.</p></div>
       ) : (
         <div className="card overflow-hidden" ref={tabelaRef}>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="md:overflow-x-auto">
+            <table className="rtable">
               <thead>
-                <tr className="bg-primary-900 text-white text-xs">
-                  <th className="text-left font-semibold px-4 py-2.5">Colaborador</th>
-                  <th className="text-center font-semibold px-2 py-2.5">Dias</th>
-                  <th className="text-center font-semibold px-2 py-2.5 hidden md:table-cell">Faltas</th>
-                  <th className="text-center font-semibold px-2 py-2.5 hidden md:table-cell">Folgas</th>
-                  <th className="text-center font-semibold px-2 py-2.5 hidden md:table-cell">Extras</th>
-                  <th className="text-center font-semibold px-2 py-2.5 hidden sm:table-cell">Horas</th>
-                  <th className="text-center font-semibold px-2 py-2.5 hidden lg:table-cell">Último</th>
-                  <th className="text-center font-semibold px-4 py-2.5">Recebe</th>
+                <tr>
+                  <th>Colaborador</th>
+                  <th className="num">Dias</th>
+                  <th className="num">Faltas</th>
+                  <th className="num">Folgas</th>
+                  <th className="num">Extras</th>
+                  <th className="num">Horas</th>
+                  <th className="hidden lg:table-cell">Último</th>
+                  <th>Recebe</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-ink-100">
+              <tbody>
                 {visiveis.map(x => (
-                  <tr key={x.l.id} className={`cursor-pointer hover:bg-ink-50/70 ${!x.preencheu ? 'bg-red-50/50' : ''}`} onClick={() => abrir(x.l.employee_id)}>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${corDoAvatar(x.pessoa)}`}>{getInitials(x.pessoa)}</span>
-                        <div className="min-w-0">
-                          <p className="font-medium text-ink-900 truncate">{x.pessoa}</p>
-                          <p className="text-[11px] text-ink-500 truncate">{x.cliente} · {contratoTexto(x.l)}</p>
-                          {!x.preencheu && <p className="text-[11px] font-semibold text-red-600">Não preencheu a folha no mês</p>}
-                          {x.feriadosSemRegistro.length > 0 && <p className="text-[11px] text-sky-700">Não trabalhou no feriado {x.feriadosSemRegistro.map(d => formatDate(d).slice(0, 5)).join(', ')} · só informação</p>}
-                          {(x.resumo.semRelatorio > 0 || x.resumo.semSaida > 0) && (
-                            <p className="text-[11px] text-amber-700 flex items-center gap-1"><AlertTriangle size={11} />
-                              {[x.resumo.semSaida ? `${x.resumo.semSaida} sem saída` : '', x.resumo.semRelatorio ? `${x.resumo.semRelatorio} sem relatório` : ''].filter(Boolean).join(' · ')}</p>
-                          )}
-                        </div>
+                  <tr key={x.l.id} className={`cursor-pointer ${!x.preencheu ? 'row-late' : ''}`} onClick={() => abrir(x.l.employee_id)}>
+                    <td data-label="">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink-900 truncate">{x.pessoa}</p>
+                        <p className="text-xs font-normal text-ink-500 truncate">{x.cliente} · {contratoTexto(x.l)}</p>
+                        {!x.preencheu && <p className="text-xs font-semibold text-red-700">Não preencheu a folha no mês</p>}
+                        {x.feriadosSemRegistro.length > 0 && <p className="text-xs font-normal text-ink-600">Não trabalhou no feriado {x.feriadosSemRegistro.map(d => formatDate(d).slice(0, 5)).join(', ')} · só informação</p>}
+                        {(x.resumo.semRelatorio > 0 || x.resumo.semSaida > 0) && (
+                          <p className="text-xs font-medium text-amber-700 flex items-center gap-1"><AlertTriangle size={12} strokeWidth={1.75} />
+                            {[x.resumo.semSaida ? `${x.resumo.semSaida} sem saída` : '', x.resumo.semRelatorio ? `${x.resumo.semRelatorio} sem relatório` : ''].filter(Boolean).join(' · ')}</p>
+                        )}
                       </div>
                     </td>
-                    <td className="px-2 py-2.5 text-center font-semibold tnum text-ink-900">{x.resumo.diasTrabalhados || '—'}</td>
-                    <td className={`px-2 py-2.5 text-center tnum hidden md:table-cell ${x.resumo.faltas ? 'text-red-600 font-semibold' : 'text-ink-300'}`}>{x.resumo.faltas || '—'}</td>
-                    <td className={`px-2 py-2.5 text-center tnum hidden md:table-cell ${x.resumo.folgas ? 'text-ink-800' : 'text-ink-300'}`}>{x.resumo.folgas || '—'}</td>
-                    <td className={`px-2 py-2.5 text-center tnum hidden md:table-cell ${x.resumo.extras ? 'text-primary-700 font-semibold' : 'text-ink-300'}`}>{x.resumo.extras || '—'}</td>
-                    <td className="px-2 py-2.5 text-center tnum hidden sm:table-cell text-ink-700">{x.resumo.minutos ? horasTexto(x.resumo.minutos) : '—'}</td>
-                    <td className="px-2 py-2.5 text-center hidden lg:table-cell text-ink-600">{x.resumo.ultimo ? formatDate(x.resumo.ultimo).slice(0, 5) : '—'}</td>
-                    <td className="px-4 py-2.5 text-center">
-                      <p className={`font-semibold ${x.datas.length ? 'text-ink-900' : 'text-amber-700'}`}>{textoDia(x.datas)}</p>
-                      <p className="text-[11px] text-ink-500 whitespace-nowrap">{x.datas.length ? textoPagamento(x.datas) : 'sem dia no vínculo'}</p>
+                    <td data-label="Dias" className="num font-semibold text-ink-900">{x.resumo.diasTrabalhados || '—'}</td>
+                    <td data-label="Faltas" className={`num ${x.resumo.faltas ? 'text-red-700 font-semibold' : 'text-ink-300'}`}>{x.resumo.faltas || '—'}</td>
+                    <td data-label="Folgas" className={`num ${x.resumo.folgas ? 'text-ink-800' : 'text-ink-300'}`}>{x.resumo.folgas || '—'}</td>
+                    <td data-label="Extras" className={`num ${x.resumo.extras ? 'text-ink-900 font-semibold' : 'text-ink-300'}`}>{x.resumo.extras || '—'}</td>
+                    <td data-label="Horas" className="num text-ink-700">{x.resumo.minutos ? horasTexto(x.resumo.minutos) : '—'}</td>
+                    <td data-label="Último" className="md:hidden lg:table-cell text-ink-600"><span className="stamp stamp-plain">{x.resumo.ultimo ? formatDate(x.resumo.ultimo).slice(0, 5) : '—'}</span></td>
+                    <td data-label="Recebe">
+                      <div>
+                        <p className={`font-semibold ${x.datas.length ? 'text-ink-900' : 'text-amber-700'}`}>{textoDia(x.datas)}</p>
+                        <p className="text-xs text-ink-500 whitespace-nowrap">{x.datas.length ? textoPagamento(x.datas) : 'sem dia no vínculo'}</p>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -561,7 +565,7 @@ function PlanilhaPonto({ mes, nomeMes, ini, fim, regs, vinculos, agenda, avisos,
           </div>
         </div>
       )}
-      <p className="text-[11px] text-ink-500">Toque numa pessoa para abrir a Jornada dela no mês. Consultoria por visita: dias 1 a 15 recebem no dia 20; dias 16 em diante, no dia 8 do mês seguinte. Fixo: no dia do contrato.</p>
+      <p className="text-xs text-ink-500 px-1">Toque numa pessoa para abrir a Jornada dela no mês. Consultoria por visita: dias 1 a 15 recebem no dia 20; dias 16 em diante, no dia 8 do mês seguinte. Fixo: no dia do contrato.</p>
     </div>
   )
 }

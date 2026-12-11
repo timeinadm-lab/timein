@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Calendar, List, Edit, Trash2, CalendarClock, Check, Video, MapPin } from 'lucide-react'
+import { Plus, Calendar, List, Edit, Trash2, CalendarClock, Check, Video, MapPin, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatDate, formatLocalDateTime, parseLocal, isMeetingLink, mapsUrl, compromissoNoDia } from '../../lib/utils'
@@ -9,26 +9,17 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMont
 import { ptBR } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { PageHeader, Pill } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 
-const MODAL_COLORS: Record<string, string> = {
-  Online: 'bg-blue-100 text-blue-700',
-  Presencial: 'bg-green-100 text-green-700',
-  Telefone: 'bg-gray-100 text-gray-700',
-}
-const STATUS_COLORS: Record<string, string> = {
-  Agendada: 'bg-amber-100 text-amber-700',
-  Realizada: 'bg-green-100 text-green-700',
-  Cancelada: 'bg-gray-100 text-gray-700',
-  Falta: 'bg-red-100 text-red-700',
-}
-const CATEGORY_COLORS: Record<string, string> = {
-  Reunião: 'bg-blue-100 text-blue-700',
-  Compromisso: 'bg-purple-100 text-purple-700',
-  Visita: 'bg-primary-100 text-primary-700',
-  Treinamento: 'bg-purple-100 text-purple-700',
-  Ligação: 'bg-cyan-100 text-cyan-700',
-  Entrevista: 'bg-indigo-100 text-indigo-700',
-  Outro: 'bg-gray-100 text-gray-600',
+// Repaginação 12/2026: situação com o ponto do sistema (âmbar agendada, verde
+// realizada, vermelho falta, cinza cancelada). Categoria e modalidade viram
+// texto simples: antes cada uma tinha uma cor própria que não significava nada.
+const TOM_STATUS: Record<string, Tom> = {
+  Agendada: 'attention',
+  Realizada: 'done',
+  Cancelada: 'muted',
+  Falta: 'late',
 }
 
 export default function InterviewAgenda() {
@@ -145,17 +136,15 @@ export default function InterviewAgenda() {
   // Vários colaboradores por compromisso (migração 066)
   const nomeColab = (eid: string) => (colaboradores || []).find(c => c.id === eid)?.full_name
 
+  const tituloAba = aba === 'reunioes' ? 'Reuniões' : aba === 'compromissos' ? 'Compromissos' : aba === 'entrevistas' ? 'Entrevistas' : 'Todos os compromissos'
+  const btnAcao = 'btn-ghost btn-sm max-sm:h-10'
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Gestão</p>
-          <h1 className="page-title">
-            {aba === 'reunioes' ? 'Reuniões' : aba === 'compromissos' ? 'Compromissos' : aba === 'entrevistas' ? 'Entrevistas' : 'Todos os compromissos'}
-          </h1>
-        </div>
-        <button onClick={() => navigate('/agenda/nova')} className="btn-primary text-sm"><Plus size={16} />Marcar</button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={tituloAba}
+        actions={<button onClick={() => navigate('/agenda/nova')} className="btn-primary"><Plus size={16} strokeWidth={1.75} />Marcar</button>}
+      />
 
       {/* Reunião e Compromisso são coisas diferentes: uma é encontro com pauta,
           a outra é "onde a pessoa vai estar". "Tudo" pega o resto. */}
@@ -168,22 +157,22 @@ export default function InterviewAgenda() {
         ))}
       </div>
 
-      <div className="card p-4 flex gap-3 flex-wrap items-center">
-        <div className="flex bg-gray-100 rounded-lg p-0.5">
-          <button onClick={() => setView('list')} className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'list' ? 'bg-white shadow-sm' : 'text-gray-500'}`}>
-            <List size={14} className="inline mr-1" />Lista
+      <div className="toolbar justify-start">
+        <div className="segmented max-sm:[&>button]:h-10" role="group" aria-label="Ver como">
+          <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>
+            <List size={14} strokeWidth={1.75} />Lista
           </button>
-          <button onClick={() => setView('calendar')} className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${view === 'calendar' ? 'bg-white shadow-sm' : 'text-gray-500'}`}>
-            <Calendar size={14} className="inline mr-1" />Calendário
+          <button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>
+            <Calendar size={14} strokeWidth={1.75} />Calendário
           </button>
         </div>
-        <select className="input w-44" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+        <select className="input w-44" aria-label="Situação" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
           <option value="">Qualquer situação</option>
           <option>Agendada</option><option>Realizada</option><option>Cancelada</option><option>Falta</option>
         </select>
         {role === 'chefe' && (
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={filterMine} onChange={e => setFilterMine(e.target.checked)} className="rounded" />
+          <label className="flex items-center gap-2 min-h-[40px] text-sm text-ink-700 cursor-pointer select-none">
+            <input type="checkbox" checked={filterMine} onChange={e => setFilterMine(e.target.checked)} className="h-4 w-4 rounded border-ink-300 text-primary-700" />
             Só meus compromissos
           </label>
         )}
@@ -191,52 +180,52 @@ export default function InterviewAgenda() {
 
       {/* A AGENDAR — itens sem data ainda. Fica no topo pra ninguém esquecer. */}
       {pending.length > 0 && (
-        <div className="card p-4 border-amber-200 bg-amber-50/40 space-y-2">
-          <div className="flex items-center gap-2">
-            <CalendarClock size={16} className="text-amber-600" />
-            <h3 className="font-semibold text-amber-800 text-sm">A agendar <span className="font-normal text-amber-600">— {pending.length} sem data definida</span></h3>
+        <section className="card overflow-hidden">
+          <div className="card-head bg-amber-50">
+            <h2 className="section-title"><CalendarClock size={16} strokeWidth={1.75} className="text-amber-700" />A agendar</h2>
+            <Pill tom="attention">{pending.length} sem data definida</Pill>
           </div>
-          {pending.map(i => (
-            <div key={i.id} className="rounded-xl bg-white border border-amber-100 p-3">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
+          <ul className="divide-y divide-line-soft">
+            {pending.map(i => (
+              <li key={i.id} className="px-4 md:px-5 py-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {(i as { category?: string }).category && <span className={`badge ${CATEGORY_COLORS[(i as { category?: string }).category!] || 'bg-gray-100 text-gray-600'}`}>{(i as { category?: string }).category}</span>}
-                    <p className="font-medium text-sm">{i.title || 'Compromisso'}</p>
-                  </div>
-                  {!!(i as { participant_ids?: string[] }).participant_ids?.length && <p className="text-xs text-gray-400">Participantes: {(i as { participant_ids?: string[] }).participant_ids!.map(profileName).join(', ')}</p>}
-                  {i.notes && <p className="text-xs text-gray-500 mt-0.5">{i.notes}</p>}
+                  <p className="text-sm font-semibold text-ink-900">
+                    {i.title || 'Compromisso'}
+                    {(i as { category?: string }).category && <span className="ml-2 badge bg-ink-100 text-ink-600 align-middle">{(i as { category?: string }).category}</span>}
+                  </p>
+                  {!!(i as { participant_ids?: string[] }).participant_ids?.length && <p className="text-xs text-ink-500 mt-0.5">Participantes: {(i as { participant_ids?: string[] }).participant_ids!.map(profileName).join(', ')}</p>}
+                  {i.notes && <p className="text-xs text-ink-500 mt-0.5">{i.notes}</p>}
                 </div>
-                <div className="flex gap-1 items-center">
+                <div className="flex flex-wrap gap-1 items-center sm:justify-end shrink-0">
                   {schedulingId === i.id ? (
                     <>
-                      <input type="datetime-local" className="input w-auto text-xs py-1.5" value={scheduleValue} onChange={e => setScheduleValue(e.target.value)} />
-                      <button disabled={!scheduleValue || setDate.isPending} onClick={() => setDate.mutate({ id: i.id, dt: scheduleValue })} className="btn-primary text-xs px-2 py-1.5"><Check size={13} /></button>
-                      <button onClick={() => { setSchedulingId(null); setScheduleValue('') }} className="btn-ghost text-xs px-2 py-1.5">✕</button>
+                      <input type="datetime-local" className="input w-auto text-sm" aria-label="Data e hora" value={scheduleValue} onChange={e => setScheduleValue(e.target.value)} />
+                      <button disabled={!scheduleValue || setDate.isPending} onClick={() => setDate.mutate({ id: i.id, dt: scheduleValue })} className="btn-primary w-10 px-0" aria-label="Salvar data"><Check size={16} strokeWidth={1.75} /></button>
+                      <button onClick={() => { setSchedulingId(null); setScheduleValue('') }} className="btn-icon" aria-label="Cancelar"><X size={16} strokeWidth={1.75} /></button>
                     </>
                   ) : (
                     <>
-                      <button onClick={() => { setSchedulingId(i.id); setScheduleValue('') }} className="btn-secondary text-xs">Definir data</button>
-                      <button onClick={() => navigate(`/agenda/${i.id}/editar`)} className="btn-ghost p-2 text-ink-400" aria-label="Editar" title="Editar"><Edit size={14} /></button>
-                      <button onClick={async () => { if (await confirmar({ titulo: 'Excluir esta entrevista?', perigo: true })) deleteInterview.mutate(i.id) }} className="btn-ghost p-2 text-red-400"><Trash2 size={14} /></button>
+                      <button onClick={() => { setSchedulingId(i.id); setScheduleValue('') }} className="btn-secondary btn-sm max-sm:h-10">Definir data</button>
+                      <button onClick={() => navigate(`/agenda/${i.id}/editar`)} className="btn-icon" aria-label="Editar" title="Editar"><Edit size={16} strokeWidth={1.75} /></button>
+                      <button onClick={async () => { if (await confirmar({ titulo: 'Excluir esta entrevista?', perigo: true })) deleteInterview.mutate(i.id) }} className="btn-icon hover:!text-red-600" aria-label="Excluir" title="Excluir"><Trash2 size={16} strokeWidth={1.75} /></button>
                     </>
                   )}
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {view === 'calendar' && (
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <button onClick={() => setCurrentMonth(m => subMonths(m, 1))} className="btn-ghost px-2">‹</button>
-            <h2 className="font-semibold capitalize">{format(currentMonth, 'MMMM yyyy', { locale: ptBR })}</h2>
-            <button onClick={() => setCurrentMonth(m => addMonths(m, 1))} className="btn-ghost px-2">›</button>
+        <section className="card p-4 md:p-5">
+          <div className="flex items-center justify-between mb-3">
+            <button onClick={() => setCurrentMonth(m => subMonths(m, 1))} className="btn-icon" aria-label="Mês anterior"><ChevronLeft size={18} strokeWidth={1.75} /></button>
+            <h2 className="section-title capitalize">{format(currentMonth, 'MMMM yyyy', { locale: ptBR })}</h2>
+            <button onClick={() => setCurrentMonth(m => addMonths(m, 1))} className="btn-icon" aria-label="Próximo mês"><ChevronRight size={18} strokeWidth={1.75} /></button>
           </div>
-          <div className="grid grid-cols-7 gap-1 text-center text-xs text-gray-500 mb-2">
-            {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(d => <div key={d} className="py-1 font-medium">{d}</div>)}
+          <div className="grid grid-cols-7 gap-1 text-center mb-1">
+            {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(d => <div key={d} className="lbl py-1">{d}</div>)}
           </div>
           <div className="grid grid-cols-7 gap-1">
             {/* First row offset */}
@@ -248,133 +237,138 @@ export default function InterviewAgenda() {
                 <button
                   key={day.toISOString()}
                   onClick={() => setSelectedDay(isSelected ? null : day)}
-                  className={`aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-colors ${isSelected ? 'bg-primary-600 text-white' : di.length > 0 ? 'bg-primary-50 text-primary-700 font-medium hover:bg-primary-100' : 'hover:bg-gray-50 text-gray-700'}`}
+                  aria-pressed={!!isSelected}
+                  aria-label={`${formatDate(day)}${di.length ? ` · ${di.length} compromisso${di.length > 1 ? 's' : ''}` : ''}`}
+                  className={`aspect-square max-h-14 w-full rounded-lg flex flex-col items-center justify-center text-[13px] tnum transition-colors ${isSelected ? 'bg-primary-700 text-white font-semibold' : di.length > 0 ? 'bg-primary-50 text-ink-900 font-semibold hover:bg-primary-100' : 'hover:bg-ink-50 text-ink-700'}`}
                 >
                   <span>{day.getDate()}</span>
-                  {di.length > 0 && <span className={`w-1.5 h-1.5 rounded-full mt-0.5 ${isSelected ? 'bg-white' : 'bg-primary-500'}`} />}
+                  {di.length > 0 && <span className={`w-1.5 h-1.5 rounded-full mt-0.5 ${isSelected ? 'bg-white' : 'bg-primary-700'}`} />}
                 </button>
               )
             })}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Interview list */}
-      <div className="space-y-2">
+      {/* Lista de compromissos */}
+      <div className="space-y-3">
         {selectedDay && (
-          <div className="flex items-center gap-2">
-            <h3 className="font-medium">Compromissos de {formatDate(selectedDay)}</h3>
-            <button onClick={() => setSelectedDay(null)} className="text-xs text-gray-400 hover:text-gray-600">Limpar</button>
+          <div className="flex items-center gap-3">
+            <h3 className="section-title">Compromissos de {formatDate(selectedDay)}</h3>
+            <button onClick={() => setSelectedDay(null)} className="link-action">Limpar</button>
           </div>
         )}
-        {displayInterviews?.length === 0 && (
-          <div className="card p-8 text-center text-gray-400">Nenhum compromisso encontrado</div>
-        )}
-        {displayInterviews?.map(i => {
-          const d = parseLocal(i.scheduled_at)
-          const isHoje = d && (d.toDateString() === new Date().toDateString() || noDia(i, new Date()))
-          const emp = (i as { employee?: { id: string; full_name: string } }).employee
-          const cand = (i as { candidate?: { id: string; full_name: string } }).candidate
-          const vaga = (i as { vacancy?: { title: string } }).vacancy
-          const pids = (i as { participant_ids?: string[] }).participant_ids
-          const cat = (i as { category?: string }).category
-          // Detalhes secundários juntos numa linha só, em vez de 5 linhas empilhadas
-          const detalhes = [
-            ...(((i as { employee_ids?: string[] }).employee_ids?.length
-              ? (i as { employee_ids: string[] }).employee_ids.map(eid => ({ id: eid, full_name: nomeColab(eid) || (eid === emp?.id ? emp?.full_name : undefined) }))
-              : emp ? [emp] : []
-            ).filter(c => c.full_name).map(c => ({ label: 'Colaborador', value: c.full_name!, path: c.id ? `/colaboradores/${c.id}` : null }))),
-            cand?.full_name && { label: 'Candidato', value: cand.full_name, path: cand.id ? `/candidatos/${cand.id}` : null },
-            vaga?.title && { label: 'Vaga', value: vaga.title, path: null },
-          ].filter(Boolean) as { label: string; value: string; path: string | null }[]
+        {displayInterviews && (
+        <div className="card overflow-hidden">
+          {displayInterviews.length === 0 && (
+            <div className="empty-state"><p className="empty-text">Nenhum compromisso encontrado</p></div>
+          )}
+          <ul className="divide-y divide-line-soft">
+            {displayInterviews?.map(i => {
+              const d = parseLocal(i.scheduled_at)
+              const isHoje = d && (d.toDateString() === new Date().toDateString() || noDia(i, new Date()))
+              const emp = (i as { employee?: { id: string; full_name: string } }).employee
+              const cand = (i as { candidate?: { id: string; full_name: string } }).candidate
+              const vaga = (i as { vacancy?: { title: string } }).vacancy
+              const pids = (i as { participant_ids?: string[] }).participant_ids
+              const cat = (i as { category?: string }).category
+              // Detalhes secundários juntos numa linha só, em vez de 5 linhas empilhadas
+              const detalhes = [
+                ...(((i as { employee_ids?: string[] }).employee_ids?.length
+                  ? (i as { employee_ids: string[] }).employee_ids.map(eid => ({ id: eid, full_name: nomeColab(eid) || (eid === emp?.id ? emp?.full_name : undefined) }))
+                  : emp ? [emp] : []
+                ).filter(c => c.full_name).map(c => ({ label: 'Colaborador', value: c.full_name!, path: c.id ? `/colaboradores/${c.id}` : null }))),
+                cand?.full_name && { label: 'Candidato', value: cand.full_name, path: cand.id ? `/candidatos/${cand.id}` : null },
+                vaga?.title && { label: 'Vaga', value: vaga.title, path: null },
+              ].filter(Boolean) as { label: string; value: string; path: string | null }[]
 
-          return (
-          <div key={i.id} className={`card px-4 py-3 ${isHoje ? 'border-l-4 border-l-primary-700' : ''}`}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex-1 min-w-0 space-y-2">
-                {/* Título + o que é */}
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-semibold text-ink-900">{i.title || cand?.full_name || 'Compromisso'}</p>
-                    {cat && cat !== i.title && <span className="badge bg-ink-100 text-ink-600">{cat}</span>}
-                    <span className={`badge ${STATUS_COLORS[i.status] || 'bg-gray-100'}`}>{i.status}</span>
+              return (
+              <li key={i.id} className={`px-4 md:px-5 py-3.5 ${isHoje ? 'bg-[#EAF2ED]' : ''}`}>
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="flex-1 min-w-0 space-y-2">
+                    {/* Título + o que é */}
+                    <div>
+                      <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+                        <p className="font-semibold text-ink-900">{i.title || cand?.full_name || 'Compromisso'}</p>
+                        {cat && cat !== i.title && <span className="badge bg-ink-100 text-ink-600">{cat}</span>}
+                        <Pill tom={TOM_STATUS[i.status]}>{i.status}</Pill>
+                      </div>
+                      {/* Compromisso não tem duração nem modalidade — mostrar os
+                          valores de preenchimento do banco inventava informação. */}
+                      <p className="text-sm text-ink-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                        {isHoje && <Pill tom="today" className="mr-1">Hoje</Pill>}
+                        <span className="stamp">
+                          {formatLocalDateTime(i.scheduled_at)}
+                          {i.end_date && ` → ${formatDate(i.end_date)}`}
+                        </span>
+                        {!i.end_date && cat !== 'Compromisso' && <span>· {i.duration_min}min</span>}
+                        {cat !== 'Compromisso' && <span>· {i.modality}</span>}
+                      </p>
+                    </div>
+
+                    {/* Onde é — clicável: link abre a reunião, endereço abre o mapa */}
+                    {i.link_or_address && (
+                      isMeetingLink(i.link_or_address) ? (
+                        <a href={i.link_or_address} target="_blank" rel="noopener noreferrer"
+                          className="btn-primary btn-sm max-sm:h-10">
+                          <Video size={14} strokeWidth={1.75} /> Entrar na reunião
+                        </a>
+                      ) : (
+                        <a href={mapsUrl(i.link_or_address)} target="_blank" rel="noopener noreferrer"
+                          className="link-action !whitespace-normal inline-flex items-start gap-1.5">
+                          <MapPin size={14} strokeWidth={1.75} className="flex-shrink-0 mt-0.5" /> {i.link_or_address}
+                        </a>
+                      )
+                    )}
+
+                    {/* Vínculos numa linha só */}
+                    {detalhes.length > 0 && (
+                      <p className="text-xs text-ink-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                        {detalhes.map(dt => (
+                          <span key={dt.label}>
+                            {dt.label}:{' '}
+                            {dt.path
+                              ? <button type="button" className="text-ink-700 hover:text-primary-700 hover:underline" onClick={() => navigate(dt.path!)}>{dt.value}</button>
+                              : <span className="text-ink-700">{dt.value}</span>}
+                          </span>
+                        ))}
+                      </p>
+                    )}
+
+                    {i.notes && <p className="text-xs text-ink-600 bg-ink-50 border border-line-soft rounded-lg px-2.5 py-1.5">{i.notes}</p>}
+                    {!!pids?.length && (
+                      <p className="text-xs text-ink-500">
+                        Com: <span className="text-ink-700">{pids.map(profileName).join(', ')}</span>
+                      </p>
+                    )}
                   </div>
-                  {/* Compromisso não tem duração nem modalidade — mostrar os
-                      valores de preenchimento do banco inventava informação. */}
-                  <p className="text-sm text-ink-500 mt-0.5">
-                    {isHoje && <span className="font-semibold text-primary-700">Hoje · </span>}
-                    {formatLocalDateTime(i.scheduled_at)}
-                    {i.end_date
-                      ? ` → ${formatDate(i.end_date)}`
-                      : cat !== 'Compromisso' && ` · ${i.duration_min}min`}
-                    {cat !== 'Compromisso' && (
+                  <div className="flex gap-0.5 items-center flex-wrap sm:justify-end shrink-0 -ml-2 sm:ml-0">
+                    {i.status === 'Agendada' && (
                       <>
-                        <span className="text-ink-300"> · </span>
-                        <span className={`${MODAL_COLORS[i.modality]?.includes('blue') ? 'text-blue-600' : 'text-ink-500'}`}>{i.modality}</span>
+                        <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Realizada', candidateId: i.candidate?.id })} className={`${btnAcao} !text-primary-700`} title="Marcar que aconteceu">Aconteceu</button>
+                        <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Cancelada', candidateId: i.candidate?.id })} className={btnAcao} title="Marcar como cancelada">Cancelada</button>
+                        <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Falta', candidateId: i.candidate?.id })} className={btnAcao} title="A pessoa não apareceu">Faltou</button>
                       </>
                     )}
-                  </p>
+                    <button onClick={() => navigate(`/agenda/${i.id}/editar`)} className="btn-icon" aria-label="Editar" title="Editar"><Edit size={16} strokeWidth={1.75} /></button>
+                    <button onClick={async () => {
+                      const serie = (i as { serie_id?: string | null }).serie_id
+                      if (serie && i.scheduled_at) {
+                        const doSerie = (interviews || []).filter(x => (x as { serie_id?: string | null }).serie_id === serie && (x.scheduled_at || '') >= i.scheduled_at!).length
+                        if (doSerie > 1 && await confirmar({ titulo: 'Esta reunião se repete', texto: `Excluir também as próximas ${doSerie - 1} da série?`, confirmar: 'Esta e as próximas', cancelar: 'Só esta', perigo: true })) {
+                          deleteInterview.mutate({ id: i.id, serie, desde: i.scheduled_at }); return
+                        }
+                      }
+                      if (await confirmar({ titulo: 'Excluir compromisso?', perigo: true })) deleteInterview.mutate(i.id)
+                    }} className="btn-icon hover:!text-red-600" aria-label="Excluir" title="Excluir"><Trash2 size={16} strokeWidth={1.75} /></button>
+                  </div>
                 </div>
-
-                {/* Onde é — clicável: link abre a reunião, endereço abre o mapa */}
-                {i.link_or_address && (
-                  isMeetingLink(i.link_or_address) ? (
-                    <a href={i.link_or_address} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary-600 text-white text-sm font-semibold hover:bg-primary-700 active:scale-95 transition-all">
-                      <Video size={14} /> Entrar na reunião
-                    </a>
-                  ) : (
-                    <a href={mapsUrl(i.link_or_address)} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-sm text-primary-700 hover:underline">
-                      <MapPin size={14} className="flex-shrink-0" /> {i.link_or_address}
-                    </a>
-                  )
-                )}
-
-                {/* Vínculos numa linha só */}
-                {detalhes.length > 0 && (
-                  <p className="text-xs text-ink-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                    {detalhes.map(dt => (
-                      <span key={dt.label}>
-                        {dt.label}:{' '}
-                        <span className={dt.path ? 'text-ink-600 cursor-pointer hover:text-primary-600 hover:underline' : 'text-ink-600'}
-                          onClick={() => dt.path && navigate(dt.path)}>{dt.value}</span>
-                      </span>
-                    ))}
-                  </p>
-                )}
-
-                {i.notes && <p className="text-xs text-ink-500 bg-ink-50 rounded-lg px-2 py-1.5">{i.notes}</p>}
-                {!!pids?.length && (
-                  <p className="text-xs text-ink-400">
-                    <span className="text-ink-300">Com:</span> {pids.map(profileName).join(', ')}
-                  </p>
-                )}
-              </div>
-              <div className="flex gap-0.5 items-center flex-wrap justify-end shrink-0">
-                {i.status === 'Agendada' && (
-                  <>
-                    <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Realizada', candidateId: i.candidate?.id })} className="btn-ghost text-xs px-2 py-1.5 !min-h-0 text-primary-800" title="Marcar que aconteceu">Aconteceu</button>
-                    <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Cancelada', candidateId: i.candidate?.id })} className="btn-ghost text-xs px-2 py-1.5 !min-h-0" title="Marcar como cancelada">Cancelada</button>
-                    <button onClick={() => updateStatus.mutate({ id: i.id, status: 'Falta', candidateId: i.candidate?.id })} className="btn-ghost text-xs px-2 py-1.5 !min-h-0" title="A pessoa não apareceu">Faltou</button>
-                  </>
-                )}
-                <button onClick={() => navigate(`/agenda/${i.id}/editar`)} className="btn-ghost p-2 text-ink-400" aria-label="Editar" title="Editar"><Edit size={14} /></button>
-                <button onClick={async () => {
-                  const serie = (i as { serie_id?: string | null }).serie_id
-                  if (serie && i.scheduled_at) {
-                    const doSerie = (interviews || []).filter(x => (x as { serie_id?: string | null }).serie_id === serie && (x.scheduled_at || '') >= i.scheduled_at!).length
-                    if (doSerie > 1 && await confirmar({ titulo: 'Esta reunião se repete', texto: `Excluir também as próximas ${doSerie - 1} da série?`, confirmar: 'Esta e as próximas', cancelar: 'Só esta', perigo: true })) {
-                      deleteInterview.mutate({ id: i.id, serie, desde: i.scheduled_at }); return
-                    }
-                  }
-                  if (await confirmar({ titulo: 'Excluir compromisso?', perigo: true })) deleteInterview.mutate(i.id)
-                }} className="btn-ghost p-2 text-ink-400 hover:text-red-600" aria-label="Excluir" title="Excluir"><Trash2 size={14} /></button>
-              </div>
-            </div>
-          </div>
-          )
-        })}
+              </li>
+              )
+            })}
+          </ul>
+        </div>
+        )}
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 // não grava nada — quem marca a entrada na hora em que chegou ficava sem horário.
 // Por isso, ao abrir vazio, o campo já recebe a hora atual (e dá para girar e mudar).
 // Celular sem relógio nativo, ou relógio que não abre: vira campo de digitar (0830 → 08:30).
+// Repaginação 12/2026: a hora sai em fonte de carimbo (como no cartão de ponto).
 export const temRelogioNativo = (() => {
   try { const i = document.createElement('input'); i.setAttribute('type', 'time'); return i.type === 'time' } catch { return false }
 })()
@@ -25,8 +26,8 @@ export function CampoHora({ rotulo, valor, onChange, digitar }: { rotulo: string
   if (digitar || !temRelogioNativo) {
     const invalido = texto.length === 5 && !horaValida(texto)
     return (
-      <label className={`relative flex-1 min-w-0 block rounded-xl border bg-white px-4 py-3 ${invalido ? 'border-red-400' : valor ? 'border-ink-200' : 'border-dashed border-ink-300'}`}>
-        <span className="block text-xs text-ink-500">{rotulo}</span>
+      <label className={`relative flex-1 min-w-0 block rounded-lg border bg-white px-4 py-3 transition-colors focus-within:border-primary-700 ${invalido ? 'border-red-400' : valor ? 'border-line' : 'border-dashed border-ink-300'}`}>
+        <span className="block text-[12.5px] font-medium text-ink-500">{rotulo}</span>
         <input type="text" inputMode="numeric" autoComplete="off" placeholder="--:--" maxLength={5} value={texto} aria-label={rotulo}
           onChange={e => {
             const t = mascaraHora(e.target.value)
@@ -34,15 +35,15 @@ export function CampoHora({ rotulo, valor, onChange, digitar }: { rotulo: string
             if (horaValida(t)) onChange(t)
             else if (!t) onChange('')
           }}
-          className="block w-full bg-transparent p-0 border-0 outline-none text-[1.75rem] leading-tight font-semibold tnum text-ink-900 placeholder:text-ink-300" />
-        {invalido && <span className="block text-[11px] text-red-600">Hora inválida</span>}
+          className="block w-full bg-transparent p-0 mt-0.5 border-0 outline-none font-mono text-[1.625rem] leading-tight font-medium tracking-tight text-ink-900 placeholder:text-ink-300" />
+        {invalido && <span className="block text-[12px] text-red-600">Hora inválida</span>}
       </label>
     )
   }
   return (
-    <label className={`relative flex-1 min-w-0 overflow-hidden block rounded-xl border bg-white px-4 py-3 cursor-pointer transition-colors ${valor ? 'border-ink-200' : 'border-dashed border-ink-300'}`}>
-      <span className="block text-xs text-ink-500">{rotulo}</span>
-      <span className={`block text-[1.75rem] leading-tight font-semibold tnum ${valor ? 'text-ink-900' : 'text-ink-300'}`}>{valor || '--:--'}</span>
+    <label className={`relative flex-1 min-w-0 overflow-hidden block rounded-lg border bg-white px-4 py-3 cursor-pointer transition-colors hover:border-line-strong focus-within:border-primary-700 ${valor ? 'border-line' : 'border-dashed border-ink-300'}`}>
+      <span className="block text-[12.5px] font-medium text-ink-500">{rotulo}</span>
+      <span className={`block mt-0.5 font-mono text-[1.625rem] leading-tight font-medium tracking-tight ${valor ? 'text-ink-900' : 'text-ink-300'}`}>{valor || '--:--'}</span>
       <input type="time" value={valor} onChange={e => onChange(e.target.value)} aria-label={rotulo}
         onFocus={() => { if (!valor) onChange(horaAgora()) }}
         className="absolute inset-0 w-full h-full min-w-0 appearance-none opacity-0 cursor-pointer text-[16px]" />

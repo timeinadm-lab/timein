@@ -89,14 +89,14 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
 
   const inner = (
     // Verde-escuro da marca: dá identidade a todas as telas sem colorir o conteúdo
-    <div className={`flex flex-col h-full bg-primary-900 text-primary-100 transition-all duration-300 ${collapsed ? 'w-16' : 'w-60'}`}>
+    <div className={`flex flex-col h-full bg-primary-800 text-primary-100 transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-60'}`}>
       {/* Logo */}
       <div className={`flex items-center gap-2.5 px-4 pt-5 pb-4 ${collapsed ? 'justify-center px-0' : ''}`}>
         <img src="/logo.svg" alt="TIN" className="w-8 h-8 rounded-lg flex-shrink-0" />
         {!collapsed && (
           <div className="leading-none">
-            <span className="text-xl font-semibold tracking-tight text-white block leading-none">TIN</span>
-            <span className="text-[10px] text-primary-300">Time IN</span>
+            <span className="text-lg font-bold tracking-tight text-white block leading-none" style={{ fontStretch: '85%' }}>TIN</span>
+            <span className="text-[11px] text-primary-300">Time IN · RH</span>
           </div>
         )}
       </div>
@@ -106,7 +106,7 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
         {grupos.map((g, gi) => (
           <div key={g.titulo || gi} className={gi > 0 ? 'mt-4' : ''}>
             {g.titulo && !collapsed && (
-              <p className="px-3 mb-1 text-[11px] font-medium text-primary-400">{g.titulo}</p>
+              <p className="lbl px-3 mb-1.5 !text-primary-300">{g.titulo}</p>
             )}
             {g.titulo && collapsed && <div className="mx-3 mb-2 border-t border-white/10" />}
             <div className="space-y-0.5">
@@ -118,10 +118,10 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
                   onClick={onMobileClose}
                   title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
-                    `flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                    `flex items-center gap-3 px-3 h-9 rounded-lg text-[13.5px] transition-colors ${
                       isActive
-                        ? 'bg-white/[0.12] text-white font-medium'
-                        : 'text-primary-100/75 hover:bg-white/[0.06] hover:text-white'
+                        ? 'bg-white/[0.13] text-white font-semibold'
+                        : 'text-primary-100/80 hover:bg-white/[0.07] hover:text-white'
                     } ${collapsed ? 'justify-center' : ''}`
                   }
                 >
@@ -186,7 +186,7 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
           <div className="absolute inset-0 bg-ink-900/50 animate-fade-in" onClick={onMobileClose} />
           <div className="relative h-full w-64 max-w-[85vw] flex-shrink-0 shadow-lift">
             <div className="absolute top-4 right-3 z-50">
-              <button onClick={onMobileClose} className="p-2 rounded-lg bg-white/10 text-white active:scale-95" aria-label="Fechar menu">
+              <button onClick={onMobileClose} className="p-2 rounded-lg bg-white/10 text-white" aria-label="Fechar menu">
                 <X size={18} />
               </button>
             </div>

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import RelatoriosVisita from '../../components/relatorio/RelatoriosVisita'
+import { PageHeader } from '../../components/ui/kit'
 import type { ApiRelatorios } from '../../components/relatorio/RelatoriosVisita'
 import { normalizarRelatorio } from '../../lib/relatorioVisita'
 import type { LinhaRelatorio } from '../../lib/relatorioVisita'
@@ -86,11 +87,8 @@ export default function RelatoriosVisitaPage() {
   }), [user?.id, profile?.id, profile?.employee_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="page-title">Relatórios de visita</h1>
-        <p className="text-sm text-ink-500 mt-1">Os relatórios feitos no portal e os do escritório. O PDF sai com a nossa logo e a do cliente.</p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader title="Relatórios de visita" subtitle="Os do portal e os do escritório · o PDF sai com a nossa logo e a do cliente." />
       <RelatoriosVisita api={api} clientes={clientes} chave="escritorio" />
     </div>
   )

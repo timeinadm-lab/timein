@@ -1,10 +1,12 @@
 import { useState, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Edit, Plus, Trash2, CheckCircle, Clock, XCircle, Download, Upload, ExternalLink, AlertTriangle, Star, X, FileText, Timer } from 'lucide-react'
+import { ArrowLeft, Edit, Plus, Trash2, CheckCircle, Download, Upload, ExternalLink, AlertTriangle, Star, X, FileText, Timer, ChevronDown } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { formatDate, formatCurrency, getInitials, serviceTypeLabel, hojeISO, corDoAvatar, pagaPorDiaria, ehTemporario, rotuloDoVinculo, pendenciasDoVinculo, salarioConsultoria } from '../../lib/utils'
-import { vinculoEncerrado, vinculoAtivo, diasAteFim } from '../../lib/vinculo'
+import { vinculoEncerrado, vinculoAtivo, diasAteFim, pendenciaDeContrato } from '../../lib/vinculo'
+import type { AvisoContrato } from '../../lib/vinculo'
 import type { VinculoCadastro } from '../../lib/utils'
 import { minutosLiquidos } from '../../lib/jornada'
 import { sugerirParcelas, problemasDasParcelas, parcelasDoVinculo, ordenarParcelas, mensalDasParcelas } from '../../lib/contrato'
@@ -13,6 +15,8 @@ import { FaixaObservacoes, AbaObservacoes, useObservacoes } from './ObservacoesC
 import { SignedLink, SignedImage } from '../../components/ui/SignedFile'
 import DeletePinModal from '../../components/ui/DeletePinModal'
 import { SkeletonDetail } from '../../components/ui/Skeleton'
+import { Fatos, Fato, Secao, Cartao, Pill, Stamp, Segmentos } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 import { useAuth } from '../../contexts/AuthContext'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
@@ -31,10 +35,21 @@ type Tab = 'visao' | 'ficha' | 'vinculos' | 'pagamentos' | 'agenda' | 'visitas' 
 const DOC_STATUS_OPTIONS = ['Entregue', 'Pendente', 'Não se aplica'] as const
 type DocStatus = typeof DOC_STATUS_OPTIONS[number]
 
-const DOC_ICON = {
-  'Entregue': <CheckCircle size={16} className="text-green-500" />,
-  'Pendente': <Clock size={16} className="text-amber-500" />,
-  'Não se aplica': <XCircle size={16} className="text-gray-400" />,
+// Situação do documento: pontinho (verde = entregue, âmbar = pendente, cinza = não se aplica)
+const DOC_DOT: Record<DocStatus, string> = {
+  'Entregue': 'dot-done',
+  'Pendente': 'dot-attention',
+  'Não se aplica': 'dot-muted',
+}
+
+/** Par rótulo → valor da ficha (grade de 2 colunas no computador, 1 no celular) */
+function Par({ rotulo, children, largo }: { rotulo: string; children: ReactNode; largo?: boolean }) {
+  return (
+    <div className={`min-w-0 ${largo ? 'sm:col-span-2' : ''}`}>
+      <dt className="lbl">{rotulo}</dt>
+      <dd className="mt-0.5 text-sm text-ink-900 break-words">{children}</dd>
+    </div>
+  )
 }
 
 type CoverageUnit = { unit_id: string; unit_name: string; visit_rate: string }
@@ -439,7 +454,7 @@ export default function EmployeeDetail() {
     if (doDia.some(v => v.is_unavailable)) return 'nao'
     return a.planned_date < hojeISO() ? 'nao' : 'agendada'
   }
-  const COR_SITUACAO = { realizada: 'bg-green-600', agendada: 'bg-amber-500', nao: 'bg-red-600', folga: 'bg-ink-400' } as const
+  const COR_SITUACAO = { realizada: 'dot-done', agendada: 'dot-attention', nao: 'dot-late', folga: 'dot-muted' } as const
   const editarAgenda = (a: ItemAgenda) => {
     setEditAgendaId(a.id)
     setAgendaForm({
@@ -1624,77 +1639,132 @@ export default function EmployeeDetail() {
   const totalCount = payChecks?.length ?? 0
   const totalAmount = payChecks?.filter(c => c.paid).reduce((s, c) => s + (c.payment_date?.amount ?? 0), 0) ?? 0
 
-  return (
-    <div className="max-w-4xl mx-auto space-y-4">
-      <button onClick={() => navigate(-1)} className="btn-ghost px-2 -ml-2 text-sm"><ArrowLeft size={16} />Voltar</button>
+  // ── Faixa de destaques do topo (repaginação 12/2026) ──
+  // Só o que a ficha já sabe: onde atua hoje, o dia de pagamento combinado
+  // (o mesmo do cartão do vínculo), a admissão e o que está pendente.
+  const ativosTopo = (links || []).filter(l => vinculoAtivo(l, hojeStr))
+  const clientesTopo = [...new Set(ativosTopo.map(l => (l.client as { name?: string } | undefined)?.name).filter(Boolean) as string[])]
+  const tiposTopo = [...new Set(ativosTopo.map(l => rotuloDoVinculo(l)))]
+  const diasPagtoTopo = [...new Set(ativosTopo.flatMap(l => {
+    const ehConsultL = l.service_type === 'Consultoria'
+      || (l.service_type === 'Volante' && (l as { coverage_type?: string }).coverage_type === 'Consultoria')
+    if (ehConsultL && (l as { pay_mode?: string }).pay_mode !== 'salario_fixo') return [8, 20]
+    return (l.payment_dates || []).map(d => Number(d.day_of_month))
+  }))].filter(n => n > 0).sort((a, b) => a - b)
+  const datasCombinadasTopo = ativosTopo.some(l => parcelasDoVinculo(l as Parameters<typeof parcelasDoVinculo>[0], 15).length > 0)
+  const juntarE = (xs: (string | number)[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs[xs.length - 1]}`
+  const docsPendentesTopo = (docs || []).filter(d => d.status === 'Pendente').length
+  const contratosPendentesTopo = (links || []).filter(l => pendenciaDeContrato(
+    { ...(l as unknown as AvisoContrato), employee: { status: (employee as { status?: string }).status } }, hojeStr)).length
+  const salarioNoGrupoTopo = (links || []).some(o => salarioConsultoria(o as VinculoCadastro) && Number(o.monthly_amount) > 0 && vinculoAtivo(o, hojeStr))
+  const vinculosIncompletosTopo = (links || []).filter(l => !ehTemporario(l) && !vinculoEncerrado(l, hojeStr)
+    && pendenciasDoVinculo(l as VinculoCadastro, {
+      unidadesComValor: (((l.client as { client_units?: { visit_rate?: number | null }[] } | undefined)?.client_units) || []).some(u => Number(u.visit_rate) > 0),
+      salarioNoGrupo: salarioNoGrupoTopo,
+    }).length > 0).length
+  const totalPendTopo = docsPendentesTopo + contratosPendentesTopo + vinculosIncompletosTopo
+  const partesPendTopo = [
+    contratosPendentesTopo > 0 && `${contratosPendentesTopo} contrato${contratosPendentesTopo > 1 ? 's' : ''} sem anexo`,
+    vinculosIncompletosTopo > 0 && `${vinculosIncompletosTopo} vínculo${vinculosIncompletosTopo > 1 ? 's' : ''} incompleto${vinculosIncompletosTopo > 1 ? 's' : ''}`,
+    docsPendentesTopo > 0 && `${docsPendentesTopo} documento${docsPendentesTopo > 1 ? 's' : ''}`,
+  ].filter(Boolean) as string[]
+  const favorito = !!(employee as { is_favorite?: boolean }).is_favorite
+  const tomStatus: Tom = employee.status === 'Ativo' ? 'today' : employee.status === 'Inativo' ? 'muted' : 'attention'
+  const avatarTopo = (
+    <div className={`w-14 h-14 rounded-full flex items-center justify-center font-semibold text-lg flex-shrink-0 ${corDoAvatar(employee.full_name)}`}>
+      {getInitials(employee.full_name)}
+    </div>
+  )
 
-      {/* Hero do perfil */}
-      <div className="card p-4 md:p-5">
-        <div className="flex items-start gap-4">
-          {employee.photo_url ? (
-            <SignedImage value={employee.photo_url} bucket="fotos de funcionários" alt={employee.full_name} className="w-16 h-16 rounded-full object-cover flex-shrink-0"
-              fallback={<div className={`w-16 h-16 rounded-full flex items-center justify-center font-semibold text-xl flex-shrink-0 ${corDoAvatar(employee.full_name)}`}>{getInitials(employee.full_name)}</div>} />
-          ) : (
-            <div className={`w-16 h-16 rounded-full flex items-center justify-center font-semibold text-xl flex-shrink-0 ${corDoAvatar(employee.full_name)}`}>
-              {getInitials(employee.full_name)}
-            </div>
-          )}
-          <div className="flex-1 min-w-0">
-            <h1 className="page-title-sm truncate">{employee.full_name}</h1>
-            <p className="text-sm text-ink-500">{employee.role || 'Sem cargo'}</p>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {/* Status editável: clica no badge e escolhe Ativo / Ocioso / Inativo */}
-              <div className="relative">
-                <button onClick={() => setStatusMenuOpen(o => !o)}
-                  className={`badge cursor-pointer hover:ring-2 hover:ring-primary-200 transition-all ${employee.status === 'Ativo' ? 'bg-primary-100 text-primary-700' : employee.status === 'Inativo' ? 'bg-gray-100 text-gray-500' : 'bg-amber-100 text-amber-700'}`}
-                  title="Clique para alterar o status">
-                  {employee.status} <Edit size={11} className="opacity-60" />
-                </button>
-                {statusMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-20" onClick={() => setStatusMenuOpen(false)} />
-                    <div className="absolute z-30 mt-1 left-0 bg-white rounded-xl shadow-lift border border-ink-100 p-1 w-44">
-                      {([['Ativo', 'Ativo', 'Trabalha na empresa'], ['Ocioso', 'Ocioso', 'Ativo, sem vínculo agora'], ['Inativo', 'Inativo', 'Desligado']] as const).map(([s, label, hint]) => (
-                        <button key={s} disabled={updateStatus.isPending}
-                          onClick={() => updateStatus.mutate(s)}
-                          className={`w-full text-left px-3 py-2 rounded-lg hover:bg-ink-50 transition-colors ${employee.status === s ? 'bg-ink-50' : ''}`}>
-                          <span className={`text-sm ${employee.status === s ? 'font-bold text-ink-900' : 'text-ink-700'}`}>{label}</span>
-                          <span className="block text-[11px] text-ink-400">{hint}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
+  return (
+    <div className="max-w-4xl mx-auto space-y-5">
+      {/* Topo da ficha: foto, nome, cargo e situação à esquerda; ações à direita */}
+      <header className="page-head">
+        <div className="min-w-0 flex-1">
+          <button onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2.5 mb-2"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>
+          <div className="flex items-center gap-4 min-w-0">
+            {employee.photo_url ? (
+              <SignedImage value={employee.photo_url} bucket="fotos de funcionários" alt={employee.full_name} className="w-14 h-14 rounded-full object-cover flex-shrink-0"
+                fallback={avatarTopo} />
+            ) : avatarTopo}
+            <div className="min-w-0">
+              <h1 className="page-title truncate">{employee.full_name}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] leading-5 text-ink-500">
+                <span>{employee.role || 'Sem cargo'}</span>
+                {employee.crn_number && <span className="tnum">CRN {[employee.crn_number, employee.crn_region].filter(Boolean).join('/')}</span>}
+                {/* Status editável: clica na situação e escolhe Ativo / Ocioso / Inativo */}
+                <div className="relative">
+                  <button onClick={() => setStatusMenuOpen(o => !o)}
+                    className="inline-flex items-center gap-1 rounded-md -mx-1.5 px-1.5 py-0.5 hover:bg-ink-100 transition-colors"
+                    aria-haspopup="menu" aria-expanded={statusMenuOpen} title="Alterar a situação">
+                    <Pill tom={tomStatus}>{employee.status}</Pill>
+                    <ChevronDown size={14} strokeWidth={1.75} className="text-ink-400" />
+                  </button>
+                  {statusMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-20" onClick={() => setStatusMenuOpen(false)} />
+                      <div className="absolute z-30 mt-1 left-0 bg-white rounded-xl shadow-lift border border-line p-1 w-48" role="menu">
+                        {([['Ativo', 'Ativo', 'Trabalha na empresa'], ['Ocioso', 'Ocioso', 'Ativo, sem vínculo agora'], ['Inativo', 'Inativo', 'Desligado']] as const).map(([s, label, hint]) => (
+                          <button key={s} disabled={updateStatus.isPending} role="menuitem"
+                            onClick={() => updateStatus.mutate(s)}
+                            className={`w-full text-left px-3 py-2 rounded-lg hover:bg-ink-50 transition-colors ${employee.status === s ? 'bg-ink-50' : ''}`}>
+                            <span className={`text-sm ${employee.status === s ? 'font-semibold text-ink-900' : 'text-ink-700'}`}>{label}</span>
+                            <span className="block text-xs text-ink-500">{hint}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
-              {employee.crn_number && <span className="badge bg-ink-100 text-ink-700">CRN {[employee.crn_number, employee.crn_region].filter(Boolean).join('/')}</span>}
-              {[...new Set((links || []).map(l => rotuloDoVinculo(l)))].map(st => (
-                <span key={st} className="badge bg-ink-100 text-ink-700">{st}</span>
-              ))}
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-6 md:flex gap-2 mt-4 pt-4 border-t border-ink-100">
+        <div className="page-actions">
           {/* Jornada do mês: tudo o que ela registra no portal, pagamentos e reembolsos */}
-          <button onClick={() => navigate(`/jornada?pessoa=${id}`)} className="btn-primary text-sm col-span-2 md:flex-none"><Timer size={16} /><span>Jornada</span></button>
+          <button onClick={() => navigate(`/jornada?pessoa=${id}`)} className="btn-primary"><Timer size={16} strokeWidth={1.75} />Jornada</button>
           <button disabled={gerandoPdf} onClick={async () => {
             setGerandoPdf(true)
             try {
               const { baixarFichaColaborador } = await import('../../lib/fichaColaboradorPdf')
               await baixarFichaColaborador(id!, profile?.full_name)
             } catch (e) { toast.error('Não consegui gerar o PDF: ' + (e as Error).message) } finally { setGerandoPdf(false) }
-          }} className="btn-secondary text-sm min-w-0 px-0 md:px-4 md:flex-none"><Download size={16} /><span className="hidden sm:inline">{gerandoPdf ? 'Gerando…' : 'PDF'}</span></button>
-          <button onClick={() => navigate(`/colaboradores/${id}/editar`)} className="btn-secondary text-sm min-w-0 px-0 md:px-4 md:flex-none"><Edit size={16} /><span className="hidden sm:inline">Editar</span></button>
-          <button
-            onClick={() => toggleFavorite.mutate(!(employee as { is_favorite?: boolean }).is_favorite)}
-            className={`btn-ghost text-sm min-w-0 px-0 md:px-3 md:flex-none md:ml-auto ${(employee as { is_favorite?: boolean }).is_favorite ? 'text-amber-500' : 'text-ink-400'}`}
-            aria-label={(employee as { is_favorite?: boolean }).is_favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-            title={(employee as { is_favorite?: boolean }).is_favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-          >
-            <Star size={16} fill={(employee as { is_favorite?: boolean }).is_favorite ? 'currentColor' : 'none'} />
+          }} className="btn-secondary" aria-label="Baixar a ficha em PDF" title="Baixar a ficha em PDF">
+            <Download size={16} strokeWidth={1.75} /><span className="hidden sm:inline">{gerandoPdf ? 'Gerando…' : 'PDF'}</span>
           </button>
-          <button onClick={() => setConfirmDelete(true)} className="btn-ghost text-sm min-w-0 px-0 md:px-3 md:flex-none text-ink-400 hover:text-red-600 hover:bg-red-50" title="Excluir colaborador" aria-label="Excluir colaborador"><Trash2 size={16} /></button>
+          <button onClick={() => navigate(`/colaboradores/${id}/editar`)} className="btn-secondary" aria-label="Editar cadastro" title="Editar cadastro">
+            <Edit size={16} strokeWidth={1.75} /><span className="hidden sm:inline">Editar</span>
+          </button>
+          <button
+            onClick={() => toggleFavorite.mutate(!favorito)}
+            className={`btn-icon ${favorito ? '!text-ink-900' : ''}`}
+            aria-label={favorito ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+            aria-pressed={favorito}
+            title={favorito ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+          >
+            <Star size={18} strokeWidth={1.75} fill={favorito ? 'currentColor' : 'none'} />
+          </button>
+          <button onClick={() => setConfirmDelete(true)} className="btn-icon hover:!text-red-700" title="Excluir colaborador" aria-label="Excluir colaborador"><Trash2 size={18} strokeWidth={1.75} /></button>
         </div>
-      </div>
+      </header>
+
+      {/* Destaques: só o que importa, numa faixa. Zero não aparece. */}
+      <Fatos>
+        <Fato rotulo="Onde atua"
+          valor={!links ? '…' : clientesTopo.length === 0 ? 'Nenhum cliente' : clientesTopo.length === 1 ? clientesTopo[0] : `${clientesTopo.length} clientes`}
+          dica={clientesTopo.length > 1 ? clientesTopo.join(', ') : tiposTopo.join(' · ') || undefined}
+          tom={links && clientesTopo.length === 0 ? 'muted' : undefined}
+          onClick={() => setTab('vinculos')} />
+        {diasPagtoTopo.length > 0 && (
+          <Fato rotulo="Pagamento" valor={`Dia${diasPagtoTopo.length > 1 ? 's' : ''} ${juntarE(diasPagtoTopo)}`}
+            dica={datasCombinadasTopo ? 'datas combinadas' : undefined} />
+        )}
+        {employee.admission_date && <Fato rotulo="Admissão" valor={formatDate(employee.admission_date)} />}
+        {totalPendTopo > 0 && (
+          <Fato rotulo="Pendências" valor={totalPendTopo} tom="attention" dica={partesPendTopo.join(' · ')}
+            onClick={() => setTab(contratosPendentesTopo + vinculosIncompletosTopo > 0 ? 'vinculos' : 'ficha')} />
+        )}
+      </Fatos>
 
       {/* Confirm delete modal — exige PIN */}
       {encerrandoLink && (
@@ -1741,23 +1811,22 @@ export default function EmployeeDetail() {
           ['agenda', 'Agenda', ['agenda', 'visitas']],
           ['portal', 'Portal', ['portal']],
           ['historico', 'Histórico', ['historico']],
-          ['observacoes', `Observações${observacoes?.length ? ` (${observacoes.length})` : ''}`, ['observacoes']],
+          ['observacoes', 'Observações', ['observacoes']],
         ] as [Tab, string, Tab[]][]).filter(([t]) => t !== 'pagamentos' || vePagamentos).map(([t, rotulo, grupo]) => (
           <button key={t} onClick={() => setTab(t)}
             role="tab" aria-selected={grupo.includes(tab)}
             className={`tab ${grupo.includes(tab) ? 'tab-on' : ''}`}>
             {rotulo}
+            {t === 'observacoes' && observacoes?.length ? <span className="seg-count">{observacoes.length}</span> : null}
           </button>
         ))}
       </div>
 
       {/* Sub-abas dos grupos */}
       {(tab === 'agenda' || tab === 'visitas') && (
-        <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit">
-          {[['agenda', 'Agenda'], ['visitas', 'Visitas feitas']].map(([k, r]) => (
-            <button key={k} onClick={() => setTab(k as Tab)} className={`px-3 h-9 rounded-lg text-sm font-medium ${tab === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{r}</button>
-          ))}
-        </div>
+        <Segmentos rotulo="Agenda ou visitas feitas" valor={tab}
+          opcoes={[{ valor: 'agenda', rotulo: 'Agenda' }, { valor: 'visitas', rotulo: 'Visitas feitas' }]}
+          onChange={v => setTab(v)} />
       )}
 
       {tab === 'observacoes' && <AbaObservacoes employeeId={id!} />}
@@ -1768,75 +1837,75 @@ export default function EmployeeDetail() {
       )}
 
       {/* FICHA */}
-      {tab === 'ficha' && (
-        <div className="space-y-4">
+      {tab === 'ficha' && (() => {
+        const emp = employee as { rg?: string; phone?: string; emergency_phone?: string; address_street?: string; address_number?: string; address_neighborhood?: string; address_city?: string; address_zip?: string }
+        const pendentesDocs = (docs || []).filter(d => d.status === 'Pendente').length
+        return (
+        <div className="space-y-5">
           {/* Identificação */}
-          <div className="card p-5">
-            <p className="text-xs font-semibold text-gray-400 mb-3">Identificação</p>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-xs text-gray-400">CPF</span><p className="font-mono">{employee.cpf || <span className="text-amber-400 text-xs">Pendente</span>}</p></div>
-              <div><span className="text-xs text-gray-400">RG</span><p className="font-mono">{(employee as { rg?: string }).rg || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">Data de Nascimento</span><p>{formatDate(employee.birth_date)}</p></div>
-              <div><span className="text-xs text-gray-400">Admissão</span><p>{formatDate(employee.admission_date)}</p></div>
+          <Cartao titulo="Identificação">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <Par rotulo="CPF">{employee.cpf ? <span className="tnum">{employee.cpf}</span> : <Pill tom="attention">Pendente</Pill>}</Par>
+              <Par rotulo="RG"><span className="tnum">{emp.rg || '-'}</span></Par>
+              <Par rotulo="Data de nascimento"><span className="tnum">{formatDate(employee.birth_date)}</span></Par>
+              <Par rotulo="Admissão"><span className="tnum">{formatDate(employee.admission_date)}</span></Par>
               {employee.status === 'Inativo' && employee.dismissal_date && <>
-                <div><span className="text-xs text-gray-400">Data de Saída</span><p>{formatDate(employee.dismissal_date)}</p></div>
-                <div><span className="text-xs text-gray-400">Motivo</span><p>{employee.dismissal_reason || '-'}</p></div>
+                <Par rotulo="Data de saída"><span className="tnum">{formatDate(employee.dismissal_date)}</span></Par>
+                <Par rotulo="Motivo">{employee.dismissal_reason || '-'}</Par>
               </>}
-            </div>
-          </div>
+            </dl>
+          </Cartao>
 
           {/* Contato */}
-          <div className="card p-5">
-            <p className="text-xs font-semibold text-gray-400 mb-3">Contato</p>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-xs text-gray-400">Telefone</span><p>{(employee as { phone?: string }).phone || '-'}</p></div>
-              <div>
-                <span className="text-xs text-gray-400">WhatsApp</span>
+          <Cartao titulo="Contato">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <Par rotulo="Telefone"><span className="tnum">{emp.phone || '-'}</span></Par>
+              <Par rotulo="WhatsApp">
                 {employee.whatsapp ? (
                   <a
                     href={`https://wa.me/55${employee.whatsapp.replace(/\D/g, '')}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 text-green-600 hover:text-green-700 hover:underline font-medium"
+                    className="inline-flex items-center gap-1.5 font-medium text-primary-700 hover:underline tnum"
                   >
-                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current flex-shrink-0"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="w-3.5 h-3.5 fill-current flex-shrink-0"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
                     {employee.whatsapp}
                   </a>
-                ) : <p>-</p>}
-              </div>
-              <div className="col-span-2"><span className="text-xs text-gray-400">E-mail</span><p>{employee.email || '-'}</p></div>
-              <div className="col-span-2"><span className="text-xs text-gray-400">Contato de Emergência</span><p className={!(employee as { emergency_phone?: string }).emergency_phone ? 'text-amber-500 text-xs' : ''}>{(employee as { emergency_phone?: string }).emergency_phone || 'Não informado'}</p></div>
-            </div>
-          </div>
+                ) : '-'}
+              </Par>
+              <Par rotulo="E-mail" largo>{employee.email || '-'}</Par>
+              <Par rotulo="Contato de emergência" largo>
+                {emp.emergency_phone ? <span className="tnum">{emp.emergency_phone}</span> : <Pill tom="attention">Não informado</Pill>}
+              </Par>
+            </dl>
+          </Cartao>
 
           {/* Endereço */}
-          <div className="card p-5">
-            <p className="text-xs font-semibold text-gray-400 mb-3">Endereço</p>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="col-span-2">
-                <span className="text-xs text-gray-400">Rua / Logradouro</span>
-                <p>{[(employee as { address_street?: string }).address_street, (employee as { address_number?: string }).address_number].filter(Boolean).join(', ') || (employee.address as string) || '-'}</p>
-              </div>
-              <div><span className="text-xs text-gray-400">Bairro</span><p>{(employee as { address_neighborhood?: string }).address_neighborhood || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">Cidade</span><p>{(employee as { address_city?: string }).address_city || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">CEP</span><p className="font-mono">{(employee as { address_zip?: string }).address_zip || '-'}</p></div>
-            </div>
-          </div>
+          <Cartao titulo="Endereço">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <Par rotulo="Rua / logradouro" largo>
+                {[emp.address_street, emp.address_number].filter(Boolean).join(', ') || (employee.address as string) || '-'}
+              </Par>
+              <Par rotulo="Bairro">{emp.address_neighborhood || '-'}</Par>
+              <Par rotulo="Cidade">{emp.address_city || '-'}</Par>
+              <Par rotulo="CEP"><span className="tnum">{emp.address_zip || '-'}</span></Par>
+            </dl>
+          </Cartao>
 
-          {/* Dados Bancários */}
-          <div className="card p-5">
-            <p className="text-xs font-semibold text-gray-400 mb-3">Dados Bancários</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div><span className="text-xs text-gray-400">Banco</span><p>{employee.bank_name || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">Agência</span><p className="font-mono">{employee.bank_agency || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">Conta Corrente</span><p className="font-mono">{employee.bank_account || '-'}</p></div>
-              <div><span className="text-xs text-gray-400">Chave PIX</span><p className="font-mono text-xs break-all">{employee.pix || '-'}</p></div>
-            </div>
-          </div>
+          {/* Dados bancários */}
+          <Cartao titulo="Dados bancários">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <Par rotulo="Banco">{employee.bank_name || '-'}</Par>
+              <Par rotulo="Agência"><span className="tnum">{employee.bank_agency || '-'}</span></Par>
+              <Par rotulo="Conta corrente"><span className="tnum">{employee.bank_account || '-'}</span></Par>
+              <Par rotulo="Chave PIX"><span className="tnum break-all">{employee.pix || '-'}</span></Par>
+            </dl>
+          </Cartao>
 
-          {/* Documents */}
-          <div className="card p-5">
-            <h3 className="font-medium mb-3">Documentos</h3>
+          {/* Documentos: checklist de entrega (os arquivos ficam na aba Documentos).
+              Fica aberto quando há pendência — é o que pede ação. */}
+          <Secao titulo="Documentos" aberta={pendentesDocs > 0}
+            resumo={pendentesDocs > 0 ? `${pendentesDocs} pendente${pendentesDocs > 1 ? 's' : ''}` : docs?.length ? `${docs.length}` : undefined}>
             {/* Hidden file input for doc uploads */}
             <input
               ref={docFileRef}
@@ -1849,79 +1918,85 @@ export default function EmployeeDetail() {
                 e.target.value = ''
               }}
             />
-            <div className="space-y-2">
-              {docs?.map(d => (
-                <div key={d.id} className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {DOC_ICON[d.status as DocStatus]}
-                    <span className="text-sm truncate">{d.name}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {(d as { file_url?: string }).file_url ? (
-                      <SignedLink value={(d as { file_url?: string }).file_url} bucket="arquivos" className="p-1 text-blue-600 hover:bg-blue-50 rounded">
-                        <ExternalLink size={14} />
-                      </SignedLink>
-                    ) : null}
-                    <button
-                      className="p-1 text-gray-400 hover:text-primary-600 hover:bg-gray-100 rounded"
-                      title="Enviar arquivo"
-                      disabled={uploadingDocId === d.id}
-                      onClick={() => { setPendingDocUpload(d.id); docFileRef.current?.click() }}
-                    >
-                      {uploadingDocId === d.id ? <span className="text-xs">...</span> : <Upload size={14} />}
-                    </button>
-                    <select
-                      className="text-xs border rounded px-1.5 py-1"
-                      value={d.status}
-                      onChange={e => updateDoc.mutate({ docId: d.id, status: e.target.value as DocStatus })}
-                    >
-                      {DOC_STATUS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2 mt-3">
-              <input className="input w-full sm:flex-1 sm:w-auto text-sm" placeholder="Nome do documento..." value={newDocName} onChange={e => setNewDocName(e.target.value)} />
-              <div>
-                <input className="input text-sm w-40" type="date" title="Validade — deixe vazio se não vence"
+            {(docs?.length ?? 0) > 0 && (
+              <ul className="-mt-2 divide-y divide-line-soft">
+                {docs?.map(d => (
+                  <li key={d.id} className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`dot ${DOC_DOT[d.status as DocStatus] || 'dot-muted'}`} aria-hidden="true" />
+                      <span className="text-sm text-ink-900 truncate">{d.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {(d as { file_url?: string }).file_url ? (
+                        <SignedLink value={(d as { file_url?: string }).file_url} bucket="arquivos" className="btn-icon">
+                          <ExternalLink size={16} strokeWidth={1.75} /><span className="sr-only">Abrir {d.name}</span>
+                        </SignedLink>
+                      ) : null}
+                      <button
+                        className="btn-icon"
+                        title="Enviar arquivo"
+                        aria-label={`Enviar arquivo de ${d.name}`}
+                        disabled={uploadingDocId === d.id}
+                        onClick={() => { setPendingDocUpload(d.id); docFileRef.current?.click() }}
+                      >
+                        {uploadingDocId === d.id ? <span className="text-xs">…</span> : <Upload size={16} strokeWidth={1.75} />}
+                      </button>
+                      <select
+                        className="input w-auto py-1.5 pl-2.5 pr-8 text-[13px]"
+                        aria-label={`Situação de ${d.name}`}
+                        value={d.status}
+                        onChange={e => updateDoc.mutate({ docId: d.id, status: e.target.value as DocStatus })}
+                      >
+                        {DOC_STATUS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap items-start gap-2 mt-3">
+              <input className="input w-full sm:flex-1 sm:w-auto" placeholder="Nome do documento" aria-label="Nome do documento" value={newDocName} onChange={e => setNewDocName(e.target.value)} />
+              <div className="w-full sm:w-auto">
+                <input className="input sm:w-40" type="date" aria-label="Validade" title="Validade — deixe vazio se não vence"
                   value={newDocExpires} onChange={e => setNewDocExpires(e.target.value)} />
-                <p className="text-[10px] text-ink-400 mt-0.5">Validade (vazio = não vence)</p>
+                <span className="hint">Validade (vazio = não vence)</span>
               </div>
-              <button className="btn-secondary text-sm self-start" onClick={() => addDoc.mutate()} disabled={!newDocName}>Adicionar</button>
+              <button className="btn-secondary" onClick={() => addDoc.mutate()} disabled={!newDocName}><Plus size={16} strokeWidth={1.75} />Adicionar</button>
             </div>
-          </div>
+          </Secao>
         </div>
-      )}
+        )
+      })()}
 
       {/* VINCULOS — vincular a um cliente direto, sem passar pelo funil da vaga */}
       {tab === 'vinculos' && (
-        <div className="card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-medium">Vincular a um cliente</h3>
-              <p className="text-xs text-ink-400">Escolha o cliente e combine valores, escala e dias de pagamento.</p>
-            </div>
-            <button className="btn-primary text-sm" onClick={() => setShowCoverageForm(v => !v)}>+ Vincular</button>
+        <div className="space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="section-title">Vínculos</h2>
+            <button className="btn-primary" aria-expanded={showCoverageForm} onClick={() => setShowCoverageForm(v => !v)}>
+              <Plus size={16} strokeWidth={1.75} />Vincular
+            </button>
           </div>
 
           {showCoverageForm && (
-            <div id="form-vincular" className="bg-ink-50 border border-ink-200 rounded-xl p-4 space-y-3 scroll-mt-4">
-              <p className="text-sm font-semibold text-ink-900">
+            <div id="form-vincular" className="card p-4 md:p-5 space-y-4 scroll-mt-4">
+              <h3 className="section-title">
                 {coverageForm.coverage_type === 'Consultoria' && coverageForm.consult_salario && grupoFixo.length > 0
                   ? 'Adicionar cliente ao consultor fixo' : 'Novo vínculo'}
-              </p>
+              </h3>
               {(vincularVagaId || abrirVinculo) && (
-                <p className="text-xs text-amber-700 bg-amber-100 rounded-lg px-3 py-2 leading-snug">
-                  Contratação concluída — falta o combinado de trabalho. Escolha o cliente e defina
-                  aqui os valores, a escala e os dias de pagamento.
-                  <strong> Enquanto não salvar, a pessoa não aparece na folha.</strong>
+                <p className="notice">
+                  <span>
+                    Contratação concluída — falta o combinado de trabalho. Escolha o cliente e defina
+                    aqui os valores, a escala e os dias de pagamento.
+                    <strong> Enquanto não salvar, a pessoa não aparece na folha.</strong>
+                  </span>
                 </p>
               )}
 
               {/* Fica ou é temporário — decide se o portal esconde o vínculo
                   depois da data fim (temporário) ou mantém pra sempre (fixo). */}
-              <div className="rounded-xl border border-ink-200 bg-white p-3">
+              <div className="rounded-lg border border-line p-3">
                 <label className="label ">Esse vínculo é o quê? *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {([
@@ -1929,9 +2004,9 @@ export default function EmployeeDetail() {
                     { v: 'temporario', t: 'Temporário / cobertura', d: 'Com data para acabar. Fixo paga os dias trabalhados × diária; consultoria paga por visita.' },
                   ] as const).map(o => (
                     <button key={o.v} type="button" onClick={() => setCoverageForm(p => ({ ...p, vinculo_tipo: o.v, parcelas: o.v === "permanente" ? p.parcelas : null }))}
-                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.vinculo_tipo === o.v ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                      <p className="text-sm font-semibold text-gray-800">{o.t}</p>
-                      <p className="text-xs text-gray-500 leading-snug mt-0.5">{o.d}</p>
+                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.vinculo_tipo === o.v ? 'border-primary-600 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
+                      <p className="text-sm font-semibold text-ink-800">{o.t}</p>
+                      <p className="text-xs text-ink-500 leading-snug mt-0.5">{o.d}</p>
                     </button>
                   ))}
                 </div>
@@ -1939,7 +2014,7 @@ export default function EmployeeDetail() {
 
               {/* Quem monta a agenda — escolha obrigatória, define se ela pode
                   marcar dias por conta própria (e receber por eles). */}
-              <div className="rounded-xl border border-ink-200 bg-white p-3">
+              <div className="rounded-lg border border-line p-3">
                 <label className="label ">Quem monta os dias? *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {([
@@ -1947,14 +2022,14 @@ export default function EmployeeDetail() {
                     { v: 'colaborador', t: 'Ela monta', d: 'Ela escolhe os próprios dias no portal, dentro do período combinado.' },
                   ] as const).map(o => (
                     <button key={o.v} type="button" onClick={() => setCoverageForm(p => ({ ...p, agenda_mode: o.v }))}
-                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.agenda_mode === o.v ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                      <p className="text-sm font-semibold text-gray-800">{o.t}</p>
-                      <p className="text-xs text-gray-500 leading-snug mt-0.5">{o.d}</p>
+                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.agenda_mode === o.v ? 'border-primary-600 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
+                      <p className="text-sm font-semibold text-ink-800">{o.t}</p>
+                      <p className="text-xs text-ink-500 leading-snug mt-0.5">{o.d}</p>
                     </button>
                   ))}
                 </div>
                 {!coverageForm.agenda_mode && (
-                  <p className="text-xs text-amber-600 mt-1.5">
+                  <p className="text-xs text-amber-700 mt-1.5">
                     Escolha antes de salvar — é isso que decide se ela pode marcar dias sozinha e receber por eles.
                   </p>
                 )}
@@ -1966,7 +2041,7 @@ export default function EmployeeDetail() {
                 <div className="flex gap-2">
                   {(['Fixo', 'Consultoria'] as const).map(t => (
                     <button key={t} type="button"
-                      className={`flex-1 py-2 text-sm rounded-lg border font-medium transition-colors ${coverageForm.coverage_type === t ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-gray-600 border-gray-300 hover:border-primary-300'}`}
+                      className={`flex-1 py-2 text-sm rounded-lg border font-medium transition-colors ${coverageForm.coverage_type === t ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-ink-600 border-ink-300 hover:border-primary-300'}`}
                       onClick={() => setCoverageForm(p => ({ ...p, coverage_type: t, unit_id: '', unit_ids: [], parcelas: t === 'Fixo' ? p.parcelas : null }))}>
                       {t}
                     </button>
@@ -1982,7 +2057,7 @@ export default function EmployeeDetail() {
                       ] as const).map(([v, t, d]) => (
                         <button key={String(v)} type="button"
                           onClick={() => setCoverageForm(p => ({ ...p, consult_salario: v }))}
-                          className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.consult_salario === v ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.consult_salario === v ? 'border-primary-600 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
                           <p className="text-sm font-medium text-ink-900">{t}</p>
                           <p className="text-xs text-ink-500">{d}</p>
                         </button>
@@ -2008,16 +2083,16 @@ export default function EmployeeDetail() {
                   mas a validação exige unidade com valor. Sem este aviso a pessoa via
                   "falta escolher uma unidade" sem nenhum lugar para escolher — beco sem saída. */}
               {coverageForm.client_id && coverageClientUnits && coverageClientUnits.length === 0 && (
-                <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3">
-                  <p className="text-sm font-semibold text-amber-900">Este cliente não tem unidades cadastradas</p>
-                  <p className="text-xs text-amber-700 mt-0.5 leading-snug">
+                <div className="notice flex-col !gap-1">
+                  <p className="font-semibold">Este cliente não tem unidades cadastradas</p>
+                  <p className="text-xs leading-snug">
                     {coverageForm.coverage_type === 'Consultoria'
                       ? 'Na consultoria o pagamento sai do valor da vistoria de cada unidade — sem unidade não há como calcular.'
                       : 'A unidade é onde a pessoa vai trabalhar — é obrigatória.'}
                     {' '}Cadastre em <strong>Clientes → abrir o cliente → Unidades</strong> e volte aqui.
                   </p>
                   <button type="button" onClick={() => navigate('/clientes')}
-                    className="btn-secondary text-xs mt-2">Ir para Clientes →</button>
+                    className="btn-secondary btn-sm mt-1">Ir para Clientes</button>
                 </div>
               )}
 
@@ -2026,7 +2101,7 @@ export default function EmployeeDetail() {
                 <div>
                   <label className="label">{coverageForm.coverage_type === 'Fixo' ? 'Unidade (opcional)' : 'Valor diferente só para esta pessoa (opcional)'}</label>
                   {coverageForm.coverage_type !== 'Fixo' && (
-                    <p className="text-xs text-gray-500 mb-1.5">Ela escolhe a unidade no portal e vale o valor cadastrado no cliente. Marque aqui só se esta pessoa recebe um valor diferente.</p>
+                    <p className="text-xs text-ink-500 mb-1.5">Ela escolhe a unidade no portal e vale o valor cadastrado no cliente. Marque aqui só se esta pessoa recebe um valor diferente.</p>
                   )}
                   {coverageForm.coverage_type === 'Fixo' ? (
                     <select className="input" value={coverageForm.unit_id}
@@ -2035,7 +2110,7 @@ export default function EmployeeDetail() {
                       {coverageClientUnits.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
                   ) : (
-                    <div className="space-y-2 border border-gray-200 rounded-lg p-2">
+                    <div className="space-y-2 border border-line rounded-lg p-2">
                       {coverageClientUnits.map(u => {
                         const cu = coverageForm.coverage_units.find(x => x.unit_id === u.id)
                         const checked = !!cu
@@ -2050,7 +2125,7 @@ export default function EmployeeDetail() {
                                   setCoverageForm(p => ({ ...p, coverage_units: p.coverage_units.filter(x => x.unit_id !== u.id) }))
                                 }
                               }} />
-                            <span className="text-sm text-gray-700 flex-1">{u.name}{Number(u.visit_rate) > 0 && <span className="text-gray-400"> · cliente: R$ {Number(u.visit_rate).toFixed(2).replace('.', ',')}</span>}</span>
+                            <span className="text-sm text-ink-700 flex-1">{u.name}{Number(u.visit_rate) > 0 && <span className="text-ink-500"> · cliente: R$ {Number(u.visit_rate).toFixed(2).replace('.', ',')}</span>}</span>
                             {checked && (
                               <input type="number" step="0.01" placeholder="R$ valor/visita"
                                 className="input py-1 text-sm w-36"
@@ -2094,7 +2169,7 @@ export default function EmployeeDetail() {
                   valor cheio da unidade. Antes isso ficava escondido atrás de um
                   "(opcional)" — quem deixava em branco não sabia o que estava abrindo mão. */}
               {coverageForm.coverage_type === 'Consultoria' && (
-                <div className="rounded-xl border border-ink-200 bg-white p-3">
+                <div className="rounded-lg border border-line p-3">
                   <label className="label ">{coverageForm.consult_salario ? 'Tem horas combinadas por visita? *' : 'A visita tem tempo mínimo? *'}</label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {(coverageForm.consult_salario ? [
@@ -2108,9 +2183,9 @@ export default function EmployeeDetail() {
                     ] as const).map(o => (
                       <button key={o.v} type="button"
                         onClick={() => setCoverageForm(p => ({ ...p, horas_obrigatorias: o.v, weekly_hours_quota: o.v !== 'sim' ? '' : p.weekly_hours_quota, horas_mes: o.v !== 'mes' ? '' : p.horas_mes }))}
-                        className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.horas_obrigatorias === o.v ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                        <p className="text-sm font-semibold text-gray-800">{o.t}</p>
-                        <p className="text-xs text-gray-500 leading-snug mt-0.5">{o.d}</p>
+                        className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.horas_obrigatorias === o.v ? 'border-primary-600 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
+                        <p className="text-sm font-semibold text-ink-800">{o.t}</p>
+                        <p className="text-xs text-ink-500 leading-snug mt-0.5">{o.d}</p>
                       </button>
                     ))}
                   </div>
@@ -2129,9 +2204,11 @@ export default function EmployeeDetail() {
                         value={coverageForm.weekly_hours_quota}
                         onChange={e => setCoverageForm(p => ({ ...p, weekly_hours_quota: e.target.value }))} />
                       {Number(coverageForm.weekly_hours_quota) > 0 && !coverageForm.consult_salario && (
-                        <p className="text-xs text-amber-700 bg-amber-100 rounded px-2 py-1 mt-1 leading-snug">
-                          Ela só recebe 100% da visita se cumprir as {coverageForm.weekly_hours_quota}h.
-                          Ficando menos, o sistema paga na proporção e pede confirmação dela antes de lançar.
+                        <p className="notice mt-2 text-xs">
+                          <span>
+                            Ela só recebe 100% da visita se cumprir as {coverageForm.weekly_hours_quota}h.
+                            Ficando menos, o sistema paga na proporção e pede confirmação dela antes de lançar.
+                          </span>
                         </p>
                       )}
                     </div>
@@ -2174,7 +2251,7 @@ export default function EmployeeDetail() {
                       <div className="flex gap-1.5 flex-wrap">
                         {['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map((d, i) => (
                           <button key={i} type="button"
-                            className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-colors ${coverageForm.days_off.includes(i) ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-gray-600 border-gray-300'}`}
+                            className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-colors ${coverageForm.days_off.includes(i) ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-ink-600 border-ink-300'}`}
                             onClick={() => setCoverageForm(p => ({ ...p, days_off: p.days_off.includes(i) ? p.days_off.filter(d => d !== i) : [...p.days_off, i] }))}>
                             {d}
                           </button>
@@ -2195,7 +2272,7 @@ export default function EmployeeDetail() {
               {/* Datas */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Data início <span className="text-gray-400 font-normal">(vazio = começa hoje)</span></label>
+                  <label className="label">Data início <span className="text-ink-500 font-normal">(vazio = começa hoje)</span></label>
                   <input className="input" type="date" value={coverageForm.start_date} onChange={e => setCoverageForm(p => ({ ...p, start_date: e.target.value }))} />
                   {/* Fixo permanente não precisa: os dias de trabalho vêm da escala a partir do início.
                       Consultoria é agendável: só marca se já houver dia combinado. */}
@@ -2210,7 +2287,7 @@ export default function EmployeeDetail() {
                 </div>
                 <div>
                   <label className="label">
-                    Data fim <span className="text-gray-400 font-normal">(vazio = por tempo indeterminado)</span>
+                    Data fim <span className="text-ink-500 font-normal">(vazio = por tempo indeterminado)</span>
                   </label>
                   <input className="input" type="date" min={coverageForm.start_date || undefined} value={coverageForm.end_date}
                     // Sem data fim não existe "datas combinadas": volta para todo mês
@@ -2240,9 +2317,9 @@ export default function EmployeeDetail() {
                       <p className="text-[11px] text-ink-500 mt-1">Fixo de consultoria: o salário é um só para todos os clientes dela. Preencha em um vínculo; nos outros, deixe em branco. Na folha tudo vira uma linha só.</p>
                     )}
                     {diariaFromMensal(coverageForm.monthly_amount) != null && (
-                      <p className="text-xs text-amber-700 bg-amber-100 rounded px-2 py-1 mt-1">
-                        Diária: <strong>{formatCurrency(diariaFromMensal(coverageForm.monthly_amount)!)}</strong>
-                        <span className="text-amber-500 font-normal"> (mensal ÷ 30) — usada em dia extra</span>
+                      <p className="hint">
+                        Diária: <strong className="text-ink-900 tnum">{formatCurrency(diariaFromMensal(coverageForm.monthly_amount)!)}</strong>
+                        <span> (mensal ÷ 30) — usada em dia extra</span>
                       </p>
                     )}
                   </div>
@@ -2272,13 +2349,13 @@ export default function EmployeeDetail() {
                       dia={Number(coverageForm.pay_days[0]) || 15}
                       onChange={v => setCoverageForm(p => ({ ...p, parcelas: v }))} />
                   ) : <>
-                  <label className="label">Dia(s) de pagamento * <span className="text-gray-400 font-normal">— pode marcar dois</span></label>
+                  <label className="label">Dia(s) de pagamento * <span className="text-ink-500 font-normal">— pode marcar dois</span></label>
                   <div className="flex gap-1.5">
                     {(['8', '15', '20'] as const).map(d => {
                       const on = coverageForm.pay_days.includes(d)
                       return (
                         <button key={d} type="button"
-                          className={`flex-1 py-2 text-sm rounded-lg border font-medium transition-colors ${on ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-gray-600 border-gray-300 hover:border-primary-300'}`}
+                          className={`flex-1 py-2 text-sm rounded-lg border font-medium transition-colors ${on ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-ink-600 border-ink-300 hover:border-primary-300'}`}
                           onClick={() => setCoverageForm(p => ({
                             ...p,
                             pay_days: on ? p.pay_days.filter(x => x !== d) : [...p.pay_days, d],
@@ -2289,7 +2366,7 @@ export default function EmployeeDetail() {
                     })}
                   </div>
                   {coverageForm.pay_days.length >= 2 && (
-                    <p className="text-xs text-amber-700 bg-amber-100 rounded px-2 py-1 mt-1 leading-snug">
+                    <p className="hint">
                       Quinzenal: o que ela fizer entre os dias {[...coverageForm.pay_days].map(Number).sort((a, b) => a - b).join(' e ')} cai no pagamento seguinte.
                     </p>
                   )}
@@ -2309,17 +2386,17 @@ export default function EmployeeDetail() {
 
               {/* Contrato assinado. Vale igual para freela e permanente. Enquanto
                   não for anexado, o portal da pessoa não abre. */}
-              {!(coverageForm.coverage_type === 'Consultoria' && coverageForm.consult_salario && grupoFixo.length > 0) && <div className="rounded-xl border border-ink-200 bg-white p-3">
+              {!(coverageForm.coverage_type === 'Consultoria' && coverageForm.consult_salario && grupoFixo.length > 0) && <div className="rounded-lg border border-line p-3">
                 <label className="label ">Exige contrato assinado? *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {([
                     { v: 'sim', t: 'Sim, exige', d: 'O portal dela só abre depois que o contrato assinado for anexado.' },
-                    { v: 'nao', t: '○ Não precisa', d: 'Ela já pode usar o portal e registrar ponto.' },
+                    { v: 'nao', t: 'Não precisa', d: 'Ela já pode usar o portal e registrar ponto.' },
                   ] as const).map(o => (
                     <button key={o.v} type="button" onClick={() => setCoverageForm(p => ({ ...p, contrato: o.v }))}
-                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.contrato === o.v ? 'border-primary-600 bg-primary-50' : 'border-gray-200 hover:border-gray-300'}`}>
-                      <p className="text-sm font-semibold text-gray-800">{o.t}</p>
-                      <p className="text-xs text-gray-500 leading-snug mt-0.5">{o.d}</p>
+                      className={`text-left p-2.5 rounded-lg border-2 transition-colors ${coverageForm.contrato === o.v ? 'border-primary-600 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
+                      <p className="text-sm font-semibold text-ink-800">{o.t}</p>
+                      <p className="text-xs text-ink-500 leading-snug mt-0.5">{o.d}</p>
                     </button>
                   ))}
                 </div>
@@ -2330,12 +2407,12 @@ export default function EmployeeDetail() {
                       {(['24', '48', '72', '168'] as const).map(h => (
                         <button key={h} type="button"
                           onClick={() => setCoverageForm(p => ({ ...p, contrato_horas: h }))}
-                          className={`px-3 py-2 text-sm rounded-lg border font-medium transition-colors ${coverageForm.contrato_horas === h ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-gray-600 border-gray-300 hover:border-primary-300'}`}>
+                          className={`px-3 py-2 text-sm rounded-lg border font-medium transition-colors ${coverageForm.contrato_horas === h ? 'bg-primary-700 text-white border-primary-700' : 'bg-white text-ink-600 border-ink-300 hover:border-primary-300'}`}>
                           {h === '168' ? '1 semana' : `${h}h`}
                         </button>
                       ))}
                     </div>
-                    <p className="text-xs text-amber-700 bg-amber-100 rounded px-2 py-1 mt-1.5 leading-snug">
+                    <p className="hint">
                       Passado o prazo sem o contrato anexado, aparece como pendência crítica no painel.
                     </p>
                   </div>
@@ -2434,108 +2511,16 @@ export default function EmployeeDetail() {
           )}
 
           {links && links.length === 0 && !showCoverageForm && (
-            <p className="text-sm text-gray-400 text-center py-4">
-              Ainda não está em nenhum cliente. Use <strong>+ Vincular</strong> — permanente ou temporário.
-            </p>
+            <div className="card empty-state">
+              <p className="empty-title">Ainda não está em nenhum cliente</p>
+              <p className="empty-text">Use <strong>Vincular</strong> — permanente ou temporário.</p>
+            </div>
           )}
-
-          {/* O botão de anexar contrato só existia na lista de Clientes Vinculados,
-              que exclui freela. Como o freela também pode exigir contrato — e sem
-              ele o portal fica bloqueado — a pessoa ficava travada sem nenhum lugar
-              para resolver. O input de arquivo é o mesmo, declarado logo abaixo. */}
-          <div className="space-y-3">
-            {(links || []).filter(l => ehTemporario(l)).map(l => {
-              const startDate = (l as { start_date?: string }).start_date
-              const endDate = (l as { contract_end_date?: string }).contract_end_date
-              const dailyRate = (l as { daily_rate?: number }).daily_rate
-              const coverageType = (l as { coverage_type?: string }).coverage_type
-              const contratoExigido = (l as { contract_required?: boolean }).contract_required
-              const contratoArquivo = (l as { contract_file_url?: string }).contract_file_url
-              const linkUnits = (l as { link_units?: { unit_id: string; unit_name: string }[] }).link_units || []
-              const isExtending = extendLinkId === l.id
-              const expired = vinculoEncerrado(l, hojeStr)
-              return (
-                <div key={l.id} className={`border rounded-xl p-4 space-y-2 ${expired ? 'border-red-200 bg-red-50' : 'border-ink-200 bg-white'}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-medium text-sm">{(l as { client?: { name: string } }).client?.name || '—'}</p>
-                        {coverageType && (
-                          <span className={`badge text-xs ${coverageType === 'Fixo' ? 'bg-blue-100 text-blue-700' : 'bg-ink-100 text-ink-700'}`}>{coverageType}</span>
-                        )}
-                      </div>
-                      {linkUnits.length > 0 && (
-                        <p className="text-xs text-gray-500 mt-0.5">{linkUnits.map(u => u.unit_name).join(', ')}</p>
-                      )}
-                      <div className="flex flex-wrap gap-1.5 mt-1">
-                        {startDate && <span className="badge bg-white text-gray-600">Início: {formatDate(startDate)}</span>}
-                        {endDate && <span className={`badge ${expired ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                          {expired ? `Encerrado: ${formatDate(endDate)}` : `Até: ${formatDate(endDate)}`}
-                        </span>}
-                        {role === 'chefe' && dailyRate && <span className="badge bg-white text-gray-600">R$ {Number(dailyRate).toFixed(2)}/dia</span>}
-                      </div>
-                    </div>
-                    <div className="flex gap-1">
-                      <button className="text-xs text-primary-600 hover:underline px-2 py-1" onClick={() => { setExtendLinkId(isExtending ? null : l.id); setNewEndDate(endDate || '') }}>
-                        {isExtending ? 'Cancelar' : 'Estender'}
-                      </button>
-                      <button className="text-xs text-red-500 hover:text-red-700 px-2 py-1"
-                        title="Encerrar contrato — registra o último dia, o motivo e o distrato. Nada é apagado."
-                        onClick={() => setEncerrandoLink(l as VinculoParaEncerrar)}>
-                        {(l as { ended_at?: string }).ended_at ? 'Encerramento' : 'Encerrar'}
-                      </button>
-                    </div>
-                  </div>
-                  {isExtending && (
-                    <div className="flex items-center gap-2 pt-2 border-t border-ink-200">
-                      <label className="text-xs text-gray-600 font-medium">Nova data fim:</label>
-                      <input type="date" className="input py-1 text-sm flex-1" value={newEndDate} onChange={e => setNewEndDate(e.target.value)} />
-                      <button className="btn-primary text-xs py-1 px-3" disabled={!newEndDate || extendCoverage.isPending} onClick={() => extendCoverage.mutate({ linkId: l.id, endDate: newEndDate })}>Salvar</button>
-                    </div>
-                  )}
-
-                  {/* Contrato do freela — sem isto o portal dela fica bloqueado */}
-                  {contratoExigido && (
-                    contratoArquivo ? (
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-ink-200">
-                        <span className="text-xs text-green-700 font-medium flex items-center gap-1">
-                          <CheckCircle size={13} /> Contrato assinado anexado
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <SignedLink value={contratoArquivo} bucket="arquivos" className="text-xs text-primary-600 hover:underline">
-                            Ver contrato
-                          </SignedLink>
-                          <button onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}
-                            className="btn-secondary text-xs" disabled={uploadingLinkId === l.id}>
-                            <Upload size={12} /> {uploadingLinkId === l.id ? 'Enviando...' : 'Trocar'}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-amber-300 bg-amber-50 -mx-4 -mb-4 px-4 py-2.5 rounded-b-xl mt-2">
-                        <span className="text-xs text-amber-800 leading-snug">
-                          <strong>Falta o contrato assinado.</strong> O portal dela está bloqueado até você anexar.
-                        </span>
-                        <button onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}
-                          className="btn-primary text-xs shrink-0 bg-amber-600 hover:bg-amber-700" disabled={uploadingLinkId === l.id}>
-                          <Upload size={12} /> {uploadingLinkId === l.id ? 'Enviando...' : 'Anexar contrato'}
-                        </button>
-                      </div>
-                    )
-                  )}
-                </div>
-              )
-            })}
-          </div>
         </div>
       )}
 
       {tab === 'vinculos' && (
-        <div className="card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-medium">Clientes Vinculados</h3>
-          </div>
-
+        <div className="space-y-3">
           <input ref={linkFileRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
             onChange={async e => {
               const file = e.target.files?.[0]
@@ -2584,14 +2569,18 @@ export default function EmployeeDetail() {
                 salarioNoGrupo: (links || []).some(o => salarioConsultoria(o as VinculoCadastro) && Number(o.monthly_amount) > 0 && vinculoAtivo(o, hojeStr)),
               })
               return (
-                <div key={l.id} className={`border rounded-lg p-4 ${noFixo ? 'bg-white ' : ''}${encerrado ? 'border-ink-200 bg-ink-50/60' : contractRed ? 'border-red-300 bg-red-50 ring-1 ring-red-200' : contractYellow ? 'border-amber-300 bg-amber-50 ring-1 ring-amber-200' : expired ? 'border-red-200 bg-red-50' : expiringSoon ? 'border-amber-200 bg-amber-50' : 'border-gray-100'}`}>
+                // Situação re-tinge o cartão inteiro: vermelho = atrasado, âmbar = atenção, cinza = encerrado
+                <div key={l.id} className={`${noFixo ? 'rounded-lg p-3' : 'card p-4 md:p-5'} ${encerrado ? 'bg-ink-50/60' : contractRed || expired ? 'border-red-200 bg-red-50/60' : contractYellow || expiringSoon ? 'border-amber-200 bg-amber-50/50' : ''}`}>
                   {pendCadastro.length > 0 && (
-                    <div className="mb-3 rounded-lg bg-amber-50 border border-amber-300 px-3 py-2">
-                      <p className="text-xs font-semibold text-amber-900">Falta completar este vínculo</p>
-                      <ul className="text-xs text-amber-800 mt-0.5 list-disc list-inside">
-                        {pendCadastro.map((m, i) => <li key={i}>{m}</li>)}
-                      </ul>
-                      <p className="text-[11px] text-amber-700 mt-1">Clique em <strong>Editar</strong> aqui embaixo para completar.</p>
+                    <div className="notice mb-4">
+                      <AlertTriangle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-semibold">Falta completar este vínculo</p>
+                        <ul className="text-[13px] mt-0.5 list-disc list-inside">
+                          {pendCadastro.map((m, i) => <li key={i}>{m}</li>)}
+                        </ul>
+                        <p className="text-xs mt-1">Clique em <strong>Editar</strong> aqui embaixo para completar.</p>
+                      </div>
                     </div>
                   )}
                   <div className="flex items-start justify-between">
@@ -2612,15 +2601,15 @@ export default function EmployeeDetail() {
                             : x.work_schedule_type === 'cliente'
                               ? ['Escala do cliente · salário inteiro', horario].filter(Boolean).join(' · ')
                               : [x.work_schedule_type, horario].filter(Boolean).join(' · ')
-                        const statusContrato = encerrado ? { t: contractEnd ? `Encerrado em ${formatDate(contractEnd)}` : 'Encerrado', c: 'bg-ink-200 text-ink-700' }
-                          : daysLeft !== null ? { t: daysLeft < 0 ? `Vencido há ${Math.abs(daysLeft)}d` : daysLeft === 0 ? 'Vence hoje' : `Vence em ${daysLeft}d`, c: daysLeft < 0 ? 'bg-red-100 text-red-700' : expiringSoon ? 'bg-amber-100 text-amber-700' : 'bg-green-50 text-green-700' }
-                          : !noFixo && (l.service_type === 'Fixo' || l.service_type === 'Consultoria') ? { t: 'Sem data de fim', c: 'bg-ink-100 text-ink-500' } : null
+                        const statusContrato: { t: string; tom?: Tom } | null = encerrado ? { t: contractEnd ? `Encerrado em ${formatDate(contractEnd)}` : 'Encerrado', tom: 'muted' }
+                          : daysLeft !== null ? { t: daysLeft < 0 ? `Vencido há ${Math.abs(daysLeft)}d` : daysLeft === 0 ? 'Vence hoje' : `Vence em ${daysLeft}d`, tom: daysLeft < 0 ? 'late' : expiringSoon ? 'attention' : undefined }
+                          : !noFixo && (l.service_type === 'Fixo' || l.service_type === 'Consultoria') ? { t: 'Sem data de fim', tom: 'muted' } : null
                         return (
                           <>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p className="font-semibold text-ink-900">{(l as { client?: { name: string } }).client?.name}</p>
-                              <span className={`badge ${ehConsult ? 'bg-ink-100 text-ink-700' : 'bg-blue-100 text-blue-700'}`}>{rotuloDoVinculo(l)}</span>
-                              {statusContrato && <span className={`badge text-xs ${statusContrato.c}`}>{statusContrato.t}</span>}
+                            <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
+                              <p className="text-[15px] leading-[22px] font-semibold text-ink-900">{(l as { client?: { name: string } }).client?.name}</p>
+                              <span className="text-[13px] text-ink-500">{rotuloDoVinculo(l)}</span>
+                              {statusContrato && <Pill tom={statusContrato.tom}>{statusContrato.t}</Pill>}
                               {!encerrado && (
                                 <button type="button"
                                   title={l.so_acesso ? 'Só acesso: registra quando for, sem obrigação. Clique para voltar a vínculo normal.' : 'Marcar como só acesso: ela registra quando for cobrir, sem obrigação, sem falta e sem pendência'}
@@ -2630,12 +2619,12 @@ export default function EmployeeDetail() {
                                     toast.success(l.so_acesso ? 'Voltou a vínculo normal' : 'Marcado como só acesso')
                                     qc.invalidateQueries({ queryKey: ['employee-links', id] })
                                   }}
-                                  className={`badge text-xs ${l.so_acesso ? 'bg-violet-100 text-violet-700' : 'bg-white border border-dashed border-ink-300 text-ink-500 hover:text-ink-800'}`}>
+                                  className={`badge text-xs border ${l.so_acesso ? 'border-ink-300 bg-ink-100 text-ink-800' : 'border-dashed border-ink-300 bg-white text-ink-500 hover:text-ink-800'}`}>
                                   {l.so_acesso ? 'Só acesso' : '+ só acesso'}
                                 </button>
                               )}
                             </div>
-                            <div className={`mt-3 grid grid-cols-2 ${noFixo ? '' : 'lg:grid-cols-4'} gap-2 ${encerrado ? 'opacity-60' : ''}`}>
+                            <dl className={`mt-4 grid grid-cols-1 sm:grid-cols-2 ${noFixo ? '' : 'lg:grid-cols-4'} gap-x-6 gap-y-4 ${encerrado ? 'opacity-60' : ''}`}>
                               {!noFixo && (
                                 (() => {
                                   // Datas combinadas: o que vale é o total das datas. O monthly_amount aqui é só o
@@ -2668,7 +2657,7 @@ export default function EmployeeDetail() {
                               )}
                               <InfoVinculo rotulo={ehConsult ? 'Visitas' : 'Escala'} valor={rotina || 'Não informado'}
                                 sub={x.start_date ? `início ${formatDate(x.start_date)}` : undefined} />
-                            </div>
+                            </dl>
                           </>
                         )
                       })()}
@@ -2677,8 +2666,8 @@ export default function EmployeeDetail() {
                       {encerrado && (() => {
                         const enc = l as VinculoParaEncerrar
                         return (
-                          <div className="mt-3 rounded-lg bg-white border border-ink-200 px-3 py-2.5 space-y-1">
-                            <p className="text-xs text-ink-700">
+                          <div className="mt-4 rounded-lg bg-white border border-line px-4 py-3 space-y-1">
+                            <p className="text-[13px] text-ink-700">
                               <strong>{contractEnd ? `Contrato encerrado em ${formatDate(contractEnd)}` : 'Contrato encerrado'}</strong>
                               {enc.end_initiated_by && <> · {QUEM_ENCERROU[enc.end_initiated_by] || enc.end_initiated_by}</>}
                             </p>
@@ -2689,14 +2678,14 @@ export default function EmployeeDetail() {
                             <p className="text-xs text-ink-500">
                               Nada foi apagado. O acerto aparece em Pagamentos no mês do encerramento; sai da folha a partir de <strong>{saiDaFolhaEm}</strong>.
                             </p>
-                            <div className="flex items-center gap-3 flex-wrap pt-0.5">
+                            <div className="flex items-center gap-x-4 gap-y-1 flex-wrap pt-1">
                               {enc.end_document_url
-                                ? <SignedLink value={enc.end_document_url} bucket="arquivos" className="text-xs text-primary-700 font-medium hover:underline">Ver distrato</SignedLink>
+                                ? <SignedLink value={enc.end_document_url} bucket="arquivos" className="link-action">Ver distrato</SignedLink>
                                 : null}
-                              <button className="text-xs text-primary-700 font-medium hover:underline" onClick={() => setEncerrandoLink(enc)}>
+                              <button className="link-action" onClick={() => setEncerrandoLink(enc)}>
                                 {enc.ended_at ? 'Editar encerramento' : 'Registrar motivo e distrato'}
                               </button>
-                              <button className="text-xs text-ink-500 hover:underline" onClick={() => desfazerEncerramento.mutate(enc.id)}>
+                              <button className="text-[13px] text-ink-500 hover:underline underline-offset-2" onClick={() => desfazerEncerramento.mutate(enc.id)}>
                                 Desfazer encerramento
                               </button>
                             </div>
@@ -2707,68 +2696,70 @@ export default function EmployeeDetail() {
                       {/* Rodapé único: contrato, vencimento e ações. Antes o contrato aparecia
                           duas vezes (etiqueta + quadro grande), o vencimento também, e o
                           encerrado ainda pedia "contrato urgente". */}
-                      <div className="flex gap-x-3 gap-y-2 mt-3 pt-3 border-t border-ink-100 flex-wrap items-center text-xs">
+                      <div className={`flex gap-x-4 gap-y-2 ${noFixo ? 'mt-3 pt-3' : 'mt-4 pt-4'} border-t border-line-soft flex-wrap items-center text-[13px]`}>
                         {!noFixo && !encerrado && (l.service_type === 'Fixo' || l.service_type === 'Consultoria') && (
-                          <button type="button" className="text-primary-700 hover:underline font-medium" onClick={() => navigate(`/contratos/novo?vinculo=${l.id}`)}>
+                          <button type="button" className="link-action" onClick={() => navigate(`/contratos/novo?vinculo=${l.id}`)}>
                             Gerar contrato
                           </button>
                         )}
                         {!noFixo && !encerrado && (l.service_type === 'Fixo' || l.service_type === 'Consultoria') && (contractFile ? (
-                          <span className="inline-flex items-center gap-1.5 text-green-700 font-medium">
-                            <CheckCircle size={13} /> Contrato assinado
-                            <SignedLink value={contractFile} bucket="arquivos" className="text-primary-700 hover:underline font-normal">ver</SignedLink>
-                            <button className="text-ink-500 hover:underline font-normal" disabled={uploadingLinkId === l.id}
+                          <span className="inline-flex items-center gap-2.5">
+                            <Pill tom="done">Contrato assinado</Pill>
+                            <SignedLink value={contractFile} bucket="arquivos" className="link-action">ver</SignedLink>
+                            <button className="text-[13px] text-ink-500 hover:underline underline-offset-2" disabled={uploadingLinkId === l.id}
                               onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}>
                               {uploadingLinkId === l.id ? 'enviando…' : 'trocar'}
                             </button>
                           </span>
                         ) : (
-                          <button className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-white ${contractRed ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+                          // Vermelho só quando já passou do prazo (48h); antes disso é a ação principal do cartão
+                          <button className={`${contractRed ? 'btn-danger' : 'btn-primary'} btn-sm`}
                             title="Anexe o PDF do contrato assinado. Sem ele o portal dela fica bloqueado."
                             disabled={uploadingLinkId === l.id}
                             onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}>
-                            <Upload size={12} />
+                            <Upload size={14} strokeWidth={1.75} />
                             {uploadingLinkId === l.id ? 'Enviando…' : `Anexar contrato assinado${contractPendingHours ? ` · há ${contractPendingHours >= 48 ? `${Math.floor(contractPendingHours / 24)} dias` : `${contractPendingHours}h`}` : ''}`}
                           </button>
                         ))}
                         {encerrado && contractFile && !noFixo && (
-                          <SignedLink value={contractFile} bucket="arquivos" className="text-primary-700 hover:underline">Ver contrato</SignedLink>
+                          <SignedLink value={contractFile} bucket="arquivos" className="link-action">Ver contrato</SignedLink>
                         )}
                         {!noFixo && !encerrado && (editContractDate?.linkId === l.id ? (
                           <span className="inline-flex items-center gap-1.5">
-                            <input type="date" className="input text-xs py-0.5 px-2 h-7" value={editContractDate.date}
+                            <input type="date" className="input w-auto py-1" aria-label="Data de vencimento" value={editContractDate.date}
                               onChange={e => setEditContractDate({ linkId: l.id, date: e.target.value })} />
-                            <button className="btn-primary text-xs py-0.5 px-2 h-7" onClick={() => saveContractEndDate(l.id, editContractDate.date)}>OK</button>
-                            <button className="btn-secondary text-xs py-0.5 px-2 h-7" onClick={() => setEditContractDate(null)}>×</button>
+                            <button className="btn-primary btn-sm" onClick={() => saveContractEndDate(l.id, editContractDate.date)}>OK</button>
+                            <button className="btn-icon" aria-label="Cancelar" title="Cancelar" onClick={() => setEditContractDate(null)}><X size={16} strokeWidth={1.75} /></button>
                           </span>
                         ) : (
-                          <button className="text-primary-700 hover:underline" onClick={() => setEditContractDate({ linkId: l.id, date: contractEnd || '' })}>
+                          <button className="link-action" onClick={() => setEditContractDate({ linkId: l.id, date: contractEnd || '' })}>
                             {contractEnd ? `Vencimento ${formatDate(contractEnd)} · alterar` : '+ Definir vencimento'}
                           </button>
                         ))}
                         <div className="ml-auto flex items-center gap-1.5">
                           {confirmRemoveLinkId === l.id ? (
                             <>
-                              <span className="text-ink-600">Apagar este vínculo?</span>
-                              <button className="bg-red-600 text-white px-2 py-1 rounded font-medium hover:bg-red-700" onClick={() => removeLink.mutate(l.id)}>Apagar</button>
-                              <button className="text-ink-500 hover:underline px-1" onClick={() => setConfirmRemoveLinkId(null)}>Cancelar</button>
+                              <span className="text-ink-700">Apagar este vínculo?</span>
+                              <button className="btn-danger btn-sm" onClick={() => removeLink.mutate(l.id)}>Apagar</button>
+                              <button className="btn-ghost btn-sm" onClick={() => setConfirmRemoveLinkId(null)}>Cancelar</button>
                             </>
                           ) : (
                             <>
-                              <button className="btn-secondary text-xs py-1.5 px-2.5" onClick={() => abrirEdicaoDoVinculo(l)}>
-                                <Edit size={13} />Editar
+                              <button className="btn-secondary btn-sm" onClick={() => abrirEdicaoDoVinculo(l)}>
+                                <Edit size={14} strokeWidth={1.75} />Editar
                               </button>
                               {!encerrado && (
-                                <button className="font-medium text-red-600 hover:bg-red-50 px-2 py-1.5 rounded"
+                                <button className="btn-ghost btn-sm hover:!text-red-700"
                                   title="Registra o último dia, o motivo e o distrato. Nada é apagado."
                                   onClick={() => setEncerrandoLink(l as VinculoParaEncerrar)}>
                                   Encerrar
                                 </button>
                               )}
-                              <button className="text-ink-300 hover:text-red-600 p-1.5"
+                              <button className="btn-icon hover:!text-red-700"
                                 title="Apagar vínculo criado por engano (só funciona se não tiver visita nem pagamento)"
+                                aria-label="Apagar vínculo"
                                 onClick={() => setConfirmRemoveLinkId(l.id)}>
-                                <Trash2 size={14} />
+                                <Trash2 size={16} strokeWidth={1.75} />
                               </button>
                             </>
                           )}
@@ -2799,8 +2790,8 @@ export default function EmployeeDetail() {
                         const fixoTotal = !isConsult ? (Number(editLinkValues.monthly_amount) || 0) + (editLinkValues.ajuda_periodo === 'mes' ? Number(editLinkValues.cost_assistance) || 0 : 0) : 0
 
                         return (
-                          <div className={`mt-3 p-3 rounded-lg space-y-3 border ${isConsult ? 'bg-white border-ink-200' : 'bg-white border-ink-200'}`}>
-                            <p className={`text-xs font-semibold ${isConsult ? 'text-amber-700' : 'text-blue-700'}`}>
+                          <div className="mt-4 p-4 rounded-lg space-y-4 border border-line bg-ink-50/40">
+                            <p className="text-sm font-semibold text-ink-900">
                               {consultSalario ? 'Consultor fixo — horário e horas' : isConsult ? 'Consultoria — Unidades & Valores' : 'Editar valores'}
                             </p>
 
@@ -2828,10 +2819,12 @@ export default function EmployeeDetail() {
                                 ))}
                               </div>
                               {editLinkValues.serviceType !== grupoDoVinculo(l) && (
-                                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
-                                  Mudando de <strong>{NOME_GRUPO[grupoDoVinculo(l)]}</strong> para <strong>{NOME_GRUPO[editLinkValues.serviceType] || editLinkValues.serviceType}</strong>.
-                                  Muda como esta pessoa é paga e em qual grupo ela aparece na folha.
-                                  O histórico de visitas e pagamentos é preservado.
+                                <p className="notice mt-2 text-xs">
+                                  <span>
+                                    Mudando de <strong>{NOME_GRUPO[grupoDoVinculo(l)]}</strong> para <strong>{NOME_GRUPO[editLinkValues.serviceType] || editLinkValues.serviceType}</strong>.
+                                    Muda como esta pessoa é paga e em qual grupo ela aparece na folha.
+                                    O histórico de visitas e pagamentos é preservado.
+                                  </span>
                                 </p>
                               )}
                             </div>
@@ -2871,7 +2864,7 @@ export default function EmployeeDetail() {
                                       {([['visita', 'Por visita'], ['mes', 'Total no mês']] as const).map(([v, t]) => (
                                         <button key={v} type="button"
                                           onClick={() => setEditLinkValues(p => p ? { ...p, horas_modo: v } : p)}
-                                          className={`px-3 py-1.5 rounded-lg border text-sm ${editLinkValues.horas_modo === v ? 'border-primary-600 bg-primary-50 text-primary-800 font-medium' : 'border-gray-200 bg-white text-gray-600'}`}>
+                                          className={`px-3 py-1.5 rounded-lg border text-sm ${editLinkValues.horas_modo === v ? 'border-primary-600 bg-primary-50 text-primary-800 font-medium' : 'border-line bg-white text-ink-600'}`}>
                                           {t}
                                         </button>
                                       ))}
@@ -2883,12 +2876,12 @@ export default function EmployeeDetail() {
                                       <input className="input text-sm" type="number" step="0.5" placeholder="Ex: 48"
                                         value={editLinkValues.horas_mes}
                                         onChange={e => setEditLinkValues(p => p ? { ...p, horas_mes: e.target.value } : p)} />
-                                      <p className="text-[11px] text-gray-500 mt-1">Não importa quantas horas tem cada visita; no mês ela precisa fechar esse total.</p>
+                                      <p className="text-[11px] text-ink-500 mt-1">Não importa quantas horas tem cada visita; no mês ela precisa fechar esse total.</p>
                                     </div>
                                   ) : (<>
                                   <div>
                                     <label className="label text-xs">
-                                      Horas por visita <span className="text-gray-400 font-normal">(opcional)</span>
+                                      Horas por visita <span className="text-ink-500 font-normal">(opcional)</span>
                                     </label>
                                     <input className="input text-sm" type="number" placeholder="Ex: 4"
                                       value={editLinkValues.weekly_hours}
@@ -2899,7 +2892,7 @@ export default function EmployeeDetail() {
                                   {!emAberto && (
                                     <div>
                                       <label className="label text-xs">Horas/mês — automático</label>
-                                      <div className="input text-sm bg-white/60 text-gray-600 flex items-center">
+                                      <div className="input text-sm bg-white/60 text-ink-600 flex items-center">
                                         {editLinkValues.weekly_hours ? `${Number(editLinkValues.weekly_hours) * freqMultiplier * visitasSemana}h` : '—'}
                                       </div>
                                     </div>
@@ -2907,7 +2900,7 @@ export default function EmployeeDetail() {
                                   </>)}
                                 </div>
                                 {emAberto && !consultSalario && (
-                                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                  <p className="text-xs text-ink-600 bg-white border border-line rounded-lg px-2.5 py-1.5">
                                     Sem frequência fixa: não há cota de horas nem previsão no mês.
                                     Cada visita registrada é paga pelo valor da unidade.
                                   </p>
@@ -2921,7 +2914,7 @@ export default function EmployeeDetail() {
                                     const row = editLinkValues.units.find(u => u.unit_id === unit.id)
                                     const isActive = !!row
                                     return (
-                                      <div key={unit.id} className={`rounded-lg border px-3 py-2 flex items-center gap-3 ${isActive ? 'border-primary-600 bg-white' : 'border-gray-200 bg-gray-50'}`}>
+                                      <div key={unit.id} className={`rounded-lg border px-3 py-2 flex items-center gap-3 ${isActive ? 'border-primary-600 bg-white' : 'border-line bg-ink-50'}`}>
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -2931,14 +2924,15 @@ export default function EmployeeDetail() {
                                               setEditLinkValues(p => p ? { ...p, units: [...p.units, { unit_id: unit.id, unit_name: unit.name, visit_rate: '' }] } : p)
                                             }
                                           }}
-                                          className={`text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0 ${isActive ? 'bg-red-100 text-red-600 hover:bg-red-200' : 'bg-ink-100 text-ink-700 hover:bg-amber-200'}`}
+                                          aria-label={isActive ? `Tirar ${unit.name}` : `Incluir ${unit.name}`}
+                                          className={`w-7 h-7 inline-flex items-center justify-center text-sm rounded-full font-medium flex-shrink-0 ${isActive ? 'bg-ink-100 text-ink-700 hover:bg-ink-200' : 'bg-primary-50 text-primary-700 hover:bg-primary-100'}`}
                                         >
                                           {isActive ? '−' : '+'}
                                         </button>
-                                        <span className="flex-1 text-sm font-medium text-gray-800">{unit.name}</span>
+                                        <span className="flex-1 text-sm font-medium text-ink-800">{unit.name}</span>
                                         {isActive && (
                                           <div className="flex items-center gap-1.5">
-                                            <span className="text-xs text-gray-500">Vistoria R$</span>
+                                            <span className="text-xs text-ink-500">Vistoria R$</span>
                                             <input className="input text-sm w-24" type="number" placeholder="0,00"
                                               value={row!.visit_rate}
                                               onChange={e => setEditLinkValues(p => p ? { ...p, units: p.units.map(u => u.unit_id === unit.id ? { ...u, visit_rate: e.target.value } : u) } : p)}
@@ -2949,13 +2943,13 @@ export default function EmployeeDetail() {
                                     )
                                   })}
                                   {(editClientUnits || []).length === 0 && (
-                                    <p className="text-xs text-amber-500 italic">Este cliente não tem unidades cadastradas. Cadastre em Clientes → Unidades.</p>
+                                    <p className="text-xs text-amber-700">Este cliente não tem unidades cadastradas. Cadastre em Clientes → Unidades.</p>
                                   )}
                                 </div>}
 
                                 {/* Combinado de pagamento = horas no mês (definidas acima). Visitas em si são livres. */}
-                                <div className="border-t border-ink-200 pt-2 space-y-2">
-                                  <p className="text-xs text-amber-600">
+                                <div className="border-t border-line pt-3 space-y-2">
+                                  <p className="text-xs text-ink-600">
                                     {consultSalario
                                       ? 'Consultor fixo: as horas são só o combinado com o cliente — o pagamento é o salário.'
                                       : editLinkValues.weekly_hours
@@ -2963,7 +2957,7 @@ export default function EmployeeDetail() {
                                       : 'Sem combinado de horas — toda visita registrada é paga pela fórmula.'}
                                   </p>
                                   <div>
-                                    <label className="label text-xs">Visitas por semana <span className="text-gray-400 font-normal">— {editLinkValues.visit_frequency === 'Semanal' ? 'entra nas horas do mês' : 'só na frequência semanal'}</span></label>
+                                    <label className="label text-xs">Visitas por semana <span className="text-ink-500 font-normal">— {editLinkValues.visit_frequency === 'Semanal' ? 'entra nas horas do mês' : 'só na frequência semanal'}</span></label>
                                     <input className="input text-sm" type="number" min={1} placeholder="Livre"
                                       value={editLinkValues.visits_per_week}
                                       onChange={e => setEditLinkValues(p => p ? { ...p, visits_per_week: e.target.value } : p)} />
@@ -2971,9 +2965,9 @@ export default function EmployeeDetail() {
                                 </div>
 
                                 {consultTotal > 0 && !consultSalario && (
-                                  <div className="bg-amber-100 rounded-lg px-3 py-2 text-sm font-semibold text-ink-900">
+                                  <div className="bg-white border border-line rounded-lg px-3 py-2 text-sm font-semibold text-ink-900 tnum">
                                     Estimativa mensal: R$ {consultTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                                    <span className="text-xs font-normal text-amber-600 ml-1">(média das unidades R$ {avgRate.toFixed(2)} × {freqMultiplier * visitasSemana}x/mês — o pagamento real é pelas horas da folha de ponto)</span>
+                                    <span className="text-xs font-normal text-ink-500 ml-1">(média das unidades R$ {avgRate.toFixed(2)} × {freqMultiplier * visitasSemana}x/mês — o pagamento real é pelas horas da folha de ponto)</span>
                                   </div>
                                 )}
                               </>
@@ -2990,7 +2984,7 @@ export default function EmployeeDetail() {
                                     onPeriodo={v => setEditLinkValues(p => p ? { ...p, ajuda_periodo: v } : p)} />
                                 </div>
                                 {fixoTotal > 0 && editLinkValues.ajuda_periodo === 'mes' && !editLinkValues.parcelas && (
-                                  <div className="col-span-2 text-xs text-blue-700 font-medium">
+                                  <div className="col-span-2 text-xs text-ink-700 font-medium tnum">
                                     Total: {formatCurrency(fixoTotal)}/mês (salário + ajuda)
                                   </div>
                                 )}
@@ -3041,7 +3035,7 @@ export default function EmployeeDetail() {
                                           return (
                                             <button key={idx} type="button" disabled={dis}
                                               onClick={() => setEditLinkValues(p => p ? { ...p, days_off: sel ? p.days_off.filter(x => x !== idx) : [...p.days_off, idx] } : p)}
-                                              className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${sel ? 'bg-blue-600 text-white border-blue-600' : dis ? 'bg-gray-50 text-gray-300 border-gray-200' : 'bg-white text-gray-700 border-gray-300'}`}>
+                                              className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${sel ? 'bg-primary-700 text-white border-primary-700' : dis ? 'bg-ink-50 text-ink-300 border-line' : 'bg-white text-ink-700 border-ink-300'}`}>
                                               {name}
                                             </button>
                                           )
@@ -3063,18 +3057,18 @@ export default function EmployeeDetail() {
                                       type="checkbox"
                                       checked={editLinkValues.pay_full_salary}
                                       onChange={e => setEditLinkValues(p => p ? { ...p, pay_full_salary: e.target.checked } : p)}
-                                      className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                                      className="h-4 w-4 rounded border-ink-300 text-primary-600 focus:ring-primary-500"
                                     />
-                                    <span className="text-sm text-gray-700">Pagar salário inteiro</span>
+                                    <span className="text-sm text-ink-700">Pagar salário inteiro</span>
                                   </label>
-                                  <p className="text-xs text-gray-400 mt-0.5 ml-6">Ignora cálculo proporcional do ciclo de pagamento.</p>
+                                  <p className="text-xs text-ink-500 mt-0.5 ml-6">Ignora cálculo proporcional do ciclo de pagamento.</p>
                                 </div>
                                 <div className="col-span-2">
                                   <label className="label text-xs">Dias esperados de trabalho no mês</label>
                                   <input className="input text-sm" type="number" min={1} max={31} placeholder="Automático pela escala (ex: 22)"
                                     value={editLinkValues.expected_days_month}
                                     onChange={e => setEditLinkValues(p => p ? { ...p, expected_days_month: e.target.value } : p)} />
-                                  <p className="text-xs text-gray-400 mt-0.5">Valor-dia = salário ÷ este número. Vazio = calculado pela escala (5x2, 6x1, 12x36). Útil para 12x36 conforme o dia de início.</p>
+                                  <p className="text-xs text-ink-500 mt-0.5">Valor-dia = salário ÷ este número. Vazio = calculado pela escala (5x2, 6x1, 12x36). Útil para 12x36 conforme o dia de início.</p>
                                 </div>
                               </div>
                             )}
@@ -3094,11 +3088,11 @@ export default function EmployeeDetail() {
                               <label className="label text-xs">Data de início neste cliente</label>
                               <input className="input text-sm" type="date" value={editLinkValues.start_date}
                                 onChange={e => setEditLinkValues(p => p ? { ...p, start_date: e.target.value } : p)} />
-                              <p className="text-xs text-gray-400 mt-0.5">{isConsult ? 'Visitas e ajuda semanal contam a partir deste dia.' : 'Usado para calcular ciclo proporcional no pagamento.'}</p>
+                              <p className="text-xs text-ink-500 mt-0.5">{isConsult ? 'Visitas e ajuda semanal contam a partir deste dia.' : 'Usado para calcular ciclo proporcional no pagamento.'}</p>
                             </div>
 
                             {/* Datas de pagamento — dia 8, 15 e 20 */}
-                            <div className="border-t pt-2 space-y-2">
+                            <div className="border-t border-line pt-3 space-y-2">
                               <div className="flex items-center justify-between">
                                 <label className="label text-xs mb-0">{isConsult && !consultSalario ? 'Dias de pagamento' : 'Como recebe'}</label>
                                 {!editLinkValues.parcelas && (() => {
@@ -3106,12 +3100,12 @@ export default function EmployeeDetail() {
                                   // Por visita não divide nada: cada quinzena paga as visitas feitas nela
                                   const total = isConsult && !consultSalario ? 0 : Number(editLinkValues.monthly_amount) || 0
                                   return n > 0 && total > 0 ? (
-                                    <span className="text-xs text-gray-500">{n === 1 ? 'valor inteiro' : `R$ ${(total / n).toFixed(2)} em cada`}</span>
+                                    <span className="text-xs text-ink-500">{n === 1 ? 'valor inteiro' : `R$ ${(total / n).toFixed(2)} em cada`}</span>
                                   ) : null
                                 })()}
                               </div>
                               {isConsult && !consultSalario ? (
-                                <div className="bg-ink-50 rounded-lg px-3 py-2 text-xs text-amber-700">
+                                <div className="bg-white border border-line rounded-lg px-3 py-2 text-xs text-ink-600">
                                   Consultoria: pagamento quinzenal nos dias <strong>8</strong> e <strong>20</strong> (automático).
                                 </div>
                               ) : editLinkValues.parcelas ? (
@@ -3151,16 +3145,16 @@ export default function EmployeeDetail() {
                                 </>
                               )}
                               {!isConsult && !editLinkValues.parcelas && editLinkValues.payDays.length === 0 && (
-                                <p className="text-xs text-amber-600">Selecione pelo menos um dia de pagamento.</p>
+                                <p className="text-xs text-amber-700">Selecione pelo menos um dia de pagamento.</p>
                               )}
                               {!editLinkValues.parcelas && <p className="text-[11px] text-ink-500">{isConsult ? 'Um dia (8, 15 ou 20) ou os dois: 8 e 20.' : 'Fixo recebe uma vez por mês: um dia só (8, 15 ou 20).'}</p>}
                             </div>
 
                             <div className="flex gap-2">
-                              <button className="btn-primary text-xs" onClick={() => updateLinkValues.mutate(editLinkValues)} disabled={updateLinkValues.isPending}>
+                              <button className="btn-primary btn-sm" onClick={() => updateLinkValues.mutate(editLinkValues)} disabled={updateLinkValues.isPending}>
                                 {updateLinkValues.isPending ? 'Salvando...' : 'Salvar'}
                               </button>
-                              <button className="btn-secondary text-xs" onClick={() => setEditLinkValues(null)}>Cancelar</button>
+                              <button className="btn-secondary btn-sm" onClick={() => setEditLinkValues(null)}>Cancelar</button>
                             </div>
                           </div>
                         )
@@ -3183,26 +3177,27 @@ export default function EmployeeDetail() {
                   {grupoFixo.length > 0 && (
                     // Consultor fixo: UM vínculo (contrato, salário, dia de pagamento e
                     // horário padrão) com os clientes dentro, em lista compacta
-                    <div className="rounded-xl border-2 border-primary-200 bg-primary-50/40 p-3 sm:p-4 space-y-3">
-                      <div>
-                        <p className="font-semibold text-ink-900">Consultor fixo</p>
-                        <p className="text-xs text-ink-500 mt-0.5">{grupoFixo.length} cliente{grupoFixo.length > 1 ? 's' : ''} · salário fixo todo mês, pela agenda</p>
+                    <section className="card">
+                      <div className="card-head">
+                        <h3 className="section-title">Consultor fixo</h3>
+                        <span className="text-[13px] text-ink-500">{grupoFixo.length} cliente{grupoFixo.length > 1 ? 's' : ''} · salário fixo todo mês, pela agenda</span>
                       </div>
+                      <div className="p-4 md:p-5 space-y-4">
 
                       <input ref={contratoFixoRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
                         onChange={e => { const file = e.target.files?.[0]; if (file) anexarContratoDoFixo(file); e.target.value = '' }} />
 
-                      <div className="rounded-lg bg-white border border-ink-200 divide-y divide-ink-100">
+                      <div className="rounded-lg border border-line divide-y divide-line-soft">
                         {role === 'chefe' && (
                           <div className="px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                            <span className="text-xs text-ink-500">Salário</span>
+                            <span className="text-[13px] text-ink-500">Salário</span>
                             {editandoSalarioFixo !== null ? (
                               <div className="flex items-center gap-1.5">
                                 <input className="input text-sm w-28 py-1" type="number" step="0.01" autoFocus value={editandoSalarioFixo}
                                   onChange={e => setEditandoSalarioFixo(e.target.value)} placeholder="R$" />
                                 <button className="btn-primary text-xs py-1" disabled={salvarSalarioDoFixo.isPending}
                                   onClick={() => salvarSalarioDoFixo.mutate(Number(editandoSalarioFixo))}>Salvar</button>
-                                <button className="text-xs text-ink-500 px-1" onClick={() => setEditandoSalarioFixo(null)}>✕</button>
+                                <button className="btn-icon" aria-label="Cancelar" title="Cancelar" onClick={() => setEditandoSalarioFixo(null)}><X size={16} strokeWidth={1.75} /></button>
                               </div>
                             ) : (
                               <button className="flex items-baseline gap-2" onClick={() => setEditandoSalarioFixo(salarioDoFixo > 0 ? String(salarioDoFixo) : '')}>
@@ -3215,7 +3210,7 @@ export default function EmployeeDetail() {
 
                         {role === 'chefe' && (
                           <div className="px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                            <span className="text-xs text-ink-500">Ajuda de custo</span>
+                            <span className="text-[13px] text-ink-500">Ajuda de custo</span>
                             {editandoAjudaFixo !== null ? (
                               <div className="flex items-center gap-1.5 flex-wrap justify-end">
                                 <div className="inline-flex rounded-lg border border-ink-200 p-0.5 text-xs">
@@ -3228,7 +3223,7 @@ export default function EmployeeDetail() {
                                   onChange={e => setEditandoAjudaFixo(e.target.value)} placeholder={periodoEditAjuda === 'semana' ? 'R$ por semana' : 'R$ por mês'} />
                                 <button className="btn-primary text-xs py-1" disabled={salvarAjudaDoFixo.isPending}
                                   onClick={() => salvarAjudaDoFixo.mutate({ valor: Number(editandoAjudaFixo) || 0, periodo: periodoEditAjuda })}>Salvar</button>
-                                <button className="text-xs text-ink-500 px-1" onClick={() => setEditandoAjudaFixo(null)}>✕</button>
+                                <button className="btn-icon" aria-label="Cancelar" title="Cancelar" onClick={() => setEditandoAjudaFixo(null)}><X size={16} strokeWidth={1.75} /></button>
                                 <p className="basis-full text-right text-[11px] text-ink-500">
                                   {periodoEditAjuda === 'semana' ? 'Paga toda segunda-feira, em Pagamentos → Ajuda de custo. Não entra na folha.' : 'Paga junto com o salário, na folha do mês.'}
                                 </p>
@@ -3243,13 +3238,13 @@ export default function EmployeeDetail() {
                         )}
 
                         <div className="px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs text-ink-500">Início do contrato</span>
+                          <span className="text-[13px] text-ink-500">Início do contrato</span>
                           {editandoInicioFixo !== null ? (
                             <div className="flex items-center gap-1.5">
                               <input className="input text-sm py-1" type="date" value={editandoInicioFixo} onChange={e => setEditandoInicioFixo(e.target.value)} />
                               <button className="btn-primary text-xs py-1" disabled={salvarInicioDoFixo.isPending}
                                 onClick={() => salvarInicioDoFixo.mutate(editandoInicioFixo)}>Salvar</button>
-                              <button className="text-xs text-ink-500 px-1" onClick={() => setEditandoInicioFixo(null)}>✕</button>
+                              <button className="btn-icon" aria-label="Cancelar" title="Cancelar" onClick={() => setEditandoInicioFixo(null)}><X size={16} strokeWidth={1.75} /></button>
                             </div>
                           ) : (
                             <button className="flex items-baseline gap-2" onClick={() => setEditandoInicioFixo(inicioDoFixo)}>
@@ -3260,7 +3255,7 @@ export default function EmployeeDetail() {
                         </div>
 
                         <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                          <span className="text-xs text-ink-500">Pagamento</span>
+                          <span className="text-[13px] text-ink-500">Pagamento</span>
                           <select className="input text-sm py-1 w-auto" value={diaPagtoFixo ? String(diaPagtoFixo) : ''}
                             disabled={salvarDiaPagtoFixo.isPending}
                             onChange={e => e.target.value && salvarDiaPagtoFixo.mutate(Number(e.target.value))}>
@@ -3271,7 +3266,7 @@ export default function EmployeeDetail() {
 
                         <div className="px-3 py-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs text-ink-500">Horário padrão</span>
+                            <span className="text-[13px] text-ink-500">Horário padrão</span>
                             {editandoHorarioFixo === null && (
                               <button className="flex items-baseline gap-2"
                                 onClick={() => setEditandoHorarioFixo({ inicio: horarioPadraoFixo?.inicio || '', fim: horarioPadraoFixo?.fim || '', intervalo: horarioPadraoFixo?.intervalo ? String(horarioPadraoFixo.intervalo) : '' })}>
@@ -3299,19 +3294,18 @@ export default function EmployeeDetail() {
                         </div>
 
                         <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                          <span className="text-xs text-ink-500">Contrato</span>
+                          <span className="text-[13px] text-ink-500">Contrato</span>
                           {contratoDoFixo ? (
                             <div className="flex items-center gap-3">
-                              <SignedLink value={contratoDoFixo} bucket="arquivos" className="text-sm text-green-700 font-medium hover:underline flex items-center gap-1">
-                                <CheckCircle size={14} /> Anexado
-                              </SignedLink>
-                              <button className="text-xs text-primary-700" disabled={enviandoContratoFixo} onClick={() => contratoFixoRef.current?.click()}>
+                              <Pill tom="done">Anexado</Pill>
+                              <SignedLink value={contratoDoFixo} bucket="arquivos" className="link-action">ver</SignedLink>
+                              <button className="text-[13px] text-ink-500 hover:underline underline-offset-2" disabled={enviandoContratoFixo} onClick={() => contratoFixoRef.current?.click()}>
                                 {enviandoContratoFixo ? 'Enviando…' : 'trocar'}
                               </button>
                             </div>
                           ) : (
-                            <button className="text-sm font-medium text-amber-700 flex items-center gap-1" disabled={enviandoContratoFixo} onClick={() => contratoFixoRef.current?.click()}>
-                              <Upload size={13} /> {enviandoContratoFixo ? 'Enviando…' : 'Anexar contrato'}
+                            <button className="btn-primary btn-sm" disabled={enviandoContratoFixo} onClick={() => contratoFixoRef.current?.click()}>
+                              <Upload size={14} strokeWidth={1.75} /> {enviandoContratoFixo ? 'Enviando…' : 'Anexar contrato'}
                             </button>
                           )}
                         </div>
@@ -3329,7 +3323,7 @@ export default function EmployeeDetail() {
                       )}
 
                       <div>
-                        <p className="text-xs font-medium text-ink-500 mb-1.5">Clientes</p>
+                        <p className="lbl mb-1.5">Clientes</p>
                         <div className="space-y-1.5">
                           {lista.filter(l => idsFixo.has(l.id)).map(l => {
                             const h = horarioDoCliente(l)
@@ -3341,13 +3335,13 @@ export default function EmployeeDetail() {
                               !horas && Number((l as { monthly_hours_quota?: number }).monthly_hours_quota) > 0 ? `${String((l as { monthly_hours_quota?: number }).monthly_hours_quota).replace('.', ',')}h/mês` : null,
                               proprio ? `horário próprio ${h!.inicio}–${h!.fim}` : null].filter(Boolean).join(' · ')
                             return (
-                              <div key={l.id} className="rounded-lg bg-white border border-ink-200">
+                              <div key={l.id} className="rounded-lg bg-white border border-line">
                                 <div className="flex items-center gap-2 px-3 py-2">
                                   <div className="min-w-0 flex-1">
                                     <p className="text-sm font-medium text-ink-900 truncate">{(l as { client?: { name?: string } }).client?.name}</p>
                                     <p className="text-xs text-ink-500 truncate">{info || 'Sem horas definidas'}</p>
                                   </div>
-                                  <button className="text-xs font-medium text-primary-700 px-2 py-1.5 shrink-0"
+                                  <button className="btn-ghost btn-sm shrink-0"
                                     onClick={() => {
                                       if (aberto) { setClienteAbertoNoFixo(null); setEditLinkValues(null) }
                                       else { setClienteAbertoNoFixo(l.id); abrirEdicaoDoVinculo(l) }
@@ -3355,7 +3349,7 @@ export default function EmployeeDetail() {
                                     {aberto ? 'Fechar' : 'Editar'}
                                   </button>
                                 </div>
-                                {aberto && <div className="border-t border-ink-100 p-1.5">{cardDoVinculo(l, true)}</div>}
+                                {aberto && <div className="border-t border-line-soft">{cardDoVinculo(l, true)}</div>}
                               </div>
                             )
                           })}
@@ -3363,8 +3357,8 @@ export default function EmployeeDetail() {
                       </div>
 
                       {novoClienteFixo ? (
-                        <div className="rounded-lg bg-white border-2 border-primary-300 p-3 space-y-3">
-                          <p className="text-sm font-medium text-ink-900">Adicionar cliente</p>
+                        <div className="rounded-lg border border-line bg-ink-50/40 p-4 space-y-3">
+                          <p className="text-sm font-semibold text-ink-900">Adicionar cliente</p>
                           <div>
                             <label className="label text-xs">Cliente *</label>
                             <select className="input" value={novoClienteFixo.client_id}
@@ -3410,52 +3404,130 @@ export default function EmployeeDetail() {
                           </div>
                         </div>
                       ) : (
-                        <button className="btn-secondary text-sm w-full" onClick={adicionarClienteAoFixo}>+ Adicionar cliente</button>
+                        <button className="btn-secondary w-full" onClick={adicionarClienteAoFixo}><Plus size={16} strokeWidth={1.75} />Adicionar cliente</button>
                       )}
-                      <p className="text-[11px] text-ink-500 leading-relaxed">
+                      <p className="hint">
                         Ela recebe o salário todo mês. Em <strong>Pagamentos</strong> aparece quantas consultorias da agenda ela fez —
                         se faltou alguma, você decide se desconta. Encerrar um cliente não muda o salário.
                       </p>
-                    </div>
+                      </div>
+                    </section>
                   )}
                   {lista.filter(l => !idsFixo.has(l.id)).map(l => cardDoVinculo(l))}
                 </>
               )
             })()}
-            {links?.length === 0 && <p className="text-sm text-gray-400">Nenhum vínculo cadastrado</p>}
           </div>
+          {/* O botão de anexar contrato só existia na lista de Clientes Vinculados,
+              que exclui freela. Como o freela também pode exigir contrato — e sem
+              ele o portal fica bloqueado — a pessoa ficava travada sem nenhum lugar
+              para resolver. O input de arquivo é o mesmo, declarado acima.
+              (12/2026: temporários vêm depois dos vínculos que ficam, com rótulo próprio) */}
+          {(links || []).some(l => ehTemporario(l)) && (
+          <div className="space-y-3 pt-2">
+            <h3 className="lbl">Temporários e coberturas</h3>
+            {(links || []).filter(l => ehTemporario(l)).map(l => {
+              const startDate = (l as { start_date?: string }).start_date
+              const endDate = (l as { contract_end_date?: string }).contract_end_date
+              const dailyRate = (l as { daily_rate?: number }).daily_rate
+              const coverageType = (l as { coverage_type?: string }).coverage_type
+              const contratoExigido = (l as { contract_required?: boolean }).contract_required
+              const contratoArquivo = (l as { contract_file_url?: string }).contract_file_url
+              const linkUnits = (l as { link_units?: { unit_id: string; unit_name: string }[] }).link_units || []
+              const isExtending = extendLinkId === l.id
+              const expired = vinculoEncerrado(l, hojeStr)
+              return (
+                <div key={l.id} className={`card p-4 md:p-5 space-y-3 ${expired ? 'bg-ink-50/60' : ''}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap">
+                        <p className="text-[15px] leading-[22px] font-semibold text-ink-900">{(l as { client?: { name: string } }).client?.name || '—'}</p>
+                        {coverageType && <span className="text-[13px] text-ink-500">{coverageType}</span>}
+                      </div>
+                      {linkUnits.length > 0 && (
+                        <p className="text-xs text-ink-500 mt-0.5">{linkUnits.map(u => u.unit_name).join(', ')}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-[13px] text-ink-500">
+                        {startDate && <span>Início <Stamp>{formatDate(startDate)}</Stamp></span>}
+                        {endDate && (expired
+                          ? <Pill tom="muted">Encerrado em {formatDate(endDate)}</Pill>
+                          : <span>Até <Stamp>{formatDate(endDate)}</Stamp></span>)}
+                        {role === 'chefe' && dailyRate ? <span>Diária <Stamp>{formatCurrency(Number(dailyRate))}</Stamp></span> : null}
+                      </div>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button className="btn-ghost btn-sm" onClick={() => { setExtendLinkId(isExtending ? null : l.id); setNewEndDate(endDate || '') }}>
+                        {isExtending ? 'Cancelar' : 'Estender'}
+                      </button>
+                      <button className="btn-ghost btn-sm hover:!text-red-700"
+                        title="Encerrar contrato — registra o último dia, o motivo e o distrato. Nada é apagado."
+                        onClick={() => setEncerrandoLink(l as VinculoParaEncerrar)}>
+                        {(l as { ended_at?: string }).ended_at ? 'Encerramento' : 'Encerrar'}
+                      </button>
+                    </div>
+                  </div>
+                  {isExtending && (
+                    <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-line-soft">
+                      <label className="label !mb-0" htmlFor={`fim-${l.id}`}>Nova data fim</label>
+                      <input id={`fim-${l.id}`} type="date" className="input flex-1 min-w-[9rem]" value={newEndDate} onChange={e => setNewEndDate(e.target.value)} />
+                      <button className="btn-primary btn-sm" disabled={!newEndDate || extendCoverage.isPending} onClick={() => extendCoverage.mutate({ linkId: l.id, endDate: newEndDate })}>Salvar</button>
+                    </div>
+                  )}
+
+                  {/* Contrato do freela — sem isto o portal dela fica bloqueado */}
+                  {contratoExigido && (
+                    contratoArquivo ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line-soft">
+                        <Pill tom="done">Contrato assinado anexado</Pill>
+                        <div className="flex items-center gap-3">
+                          <SignedLink value={contratoArquivo} bucket="arquivos" className="link-action">
+                            Ver contrato
+                          </SignedLink>
+                          <button onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}
+                            className="btn-secondary btn-sm" disabled={uploadingLinkId === l.id}>
+                            <Upload size={14} strokeWidth={1.75} /> {uploadingLinkId === l.id ? 'Enviando…' : 'Trocar'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="notice flex-wrap items-center justify-between">
+                        <span className="leading-snug">
+                          <strong>Falta o contrato assinado.</strong> O portal dela está bloqueado até você anexar.
+                        </span>
+                        <button onClick={() => { setUploadingLinkId(l.id); setTimeout(() => linkFileRef.current?.click(), 50) }}
+                          className="btn-primary btn-sm shrink-0" disabled={uploadingLinkId === l.id}>
+                          <Upload size={14} strokeWidth={1.75} /> {uploadingLinkId === l.id ? 'Enviando…' : 'Anexar contrato'}
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          )}
         </div>
       )}
 
       {/* PAGAMENTOS (somente chefe) */}
       {tab === 'pagamentos' && vePagamentos && (
-        <div className="space-y-4">
+        <div className="space-y-5">
         {/* Partes do pagamento: o mês (folha), reembolsos, ajuda de custo e o que já foi lançado */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-ink-100/70">
-            {([['mes', 'Mês'], ['reembolsos', 'Reembolsos'], ['ajuda', 'Ajuda de custo'], ['lancamentos', 'Lançamentos']] as const).map(([k, r]) => (
-              <button key={k} onClick={() => setSubPag(k)} className={`px-3 h-9 rounded-lg text-sm font-medium whitespace-nowrap ${subPag === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{r}</button>
-            ))}
-          </div>
-          {subPag !== 'mes' && subPag !== 'lancamentos' && <input className="input w-40 ml-auto" type="month" value={payMonth} onChange={e => e.target.value && setPayMonth(e.target.value)} />}
+        <div className="toolbar">
+          <Segmentos<typeof subPag> rotulo="Parte do pagamento" valor={subPag} onChange={setSubPag}
+            opcoes={[{ valor: 'mes', rotulo: 'Mês' }, { valor: 'reembolsos', rotulo: 'Reembolsos' }, { valor: 'ajuda', rotulo: 'Ajuda de custo' }, { valor: 'lancamentos', rotulo: 'Lançamentos' }]} />
+          {subPag !== 'mes' && subPag !== 'lancamentos' && <input className="input w-full sm:w-44" type="month" aria-label="Mês" value={payMonth} onChange={e => e.target.value && setPayMonth(e.target.value)} />}
         </div>
         {subPag === 'mes' && <FolhaResumo employeeId={id!} employeeName={(employee as { full_name?: string })?.full_name || ''} links={links || []} payMonth={payMonth} onMonthChange={setPayMonth} />}
-        {subPag === 'ajuda' && <div className="card p-5"><AjudaDaPessoa employeeId={id!} mes={payMonth} /></div>}
-        {subPag === 'lancamentos' && <div className="card p-5"><LancamentosDaPessoa employeeId={id!} /></div>}
-        {subPag === 'reembolsos' && <div className="card p-5 space-y-4">
-
-          {/* ── Gastos / Reembolsos ── */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-medium text-sm">Gastos & Reembolsos</h3>
-                <p className="text-xs text-gray-400">Extras além do salário — reembolsos, ajuda de custo, etc.</p>
-              </div>
-              <button className="btn-secondary text-sm flex items-center gap-1 whitespace-nowrap shrink-0" onClick={() => setShowExpForm(p => !p)}>
-                <Plus size={14} /> Novo Gasto
+        {subPag === 'ajuda' && <div className="card p-4 md:p-5"><AjudaDaPessoa employeeId={id!} mes={payMonth} /></div>}
+        {subPag === 'lancamentos' && <div className="card p-4 md:p-5"><LancamentosDaPessoa employeeId={id!} /></div>}
+        {subPag === 'reembolsos' && (
+          <Cartao titulo="Gastos e reembolsos" semPadding
+            acao={
+              <button className="btn-secondary btn-sm" onClick={() => setShowExpForm(p => !p)}>
+                <Plus size={14} strokeWidth={1.75} /> Novo gasto
               </button>
-            </div>
-
+            }>
             {/* Hidden receipt input */}
             <input
               ref={expReceiptRef}
@@ -3470,11 +3542,11 @@ export default function EmployeeDetail() {
             />
 
             {showExpForm && (
-              <div className="bg-gray-50 rounded-xl p-3 space-y-2">
-                <input className="input text-sm w-full" placeholder="Descrição *" value={expForm.description} onChange={e => setExpForm(p => ({ ...p, description: e.target.value }))} />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input className="input text-sm" type="number" placeholder="Valor R$ *" value={expForm.amount} onChange={e => setExpForm(p => ({ ...p, amount: e.target.value }))} />
-                  <select className="input text-sm" value={expForm.category} onChange={e => setExpForm(p => ({ ...p, category: e.target.value }))}>
+              <div className="m-4 md:m-5 rounded-lg border border-line bg-ink-50/40 p-4 space-y-3">
+                <input className="input w-full" placeholder="Descrição *" aria-label="Descrição" value={expForm.description} onChange={e => setExpForm(p => ({ ...p, description: e.target.value }))} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input className="input" type="number" placeholder="Valor R$ *" aria-label="Valor" value={expForm.amount} onChange={e => setExpForm(p => ({ ...p, amount: e.target.value }))} />
+                  <select className="input" aria-label="Categoria" value={expForm.category} onChange={e => setExpForm(p => ({ ...p, category: e.target.value }))}>
                     <option>Reembolso</option>
                     <option>Ajuda de Custo</option>
                     <option>Vale Transporte</option>
@@ -3484,73 +3556,86 @@ export default function EmployeeDetail() {
                     <option value="Adiantamento">Adiantamento (desconta do pagamento)</option>
                   </select>
                 </div>
-                <input className="input text-sm w-full" placeholder="Observação (opcional)" value={expForm.notes} onChange={e => setExpForm(p => ({ ...p, notes: e.target.value }))} />
+                <input className="input w-full" placeholder="Observação (opcional)" aria-label="Observação" value={expForm.notes} onChange={e => setExpForm(p => ({ ...p, notes: e.target.value }))} />
                 <div className="flex gap-2">
                   <button
-                    className="btn-primary text-sm flex-1"
+                    className="btn-primary"
                     onClick={() => addExpense.mutate()}
                     disabled={addExpense.isPending || !expForm.description || !expForm.amount}
                   >
                     {addExpense.isPending ? 'Salvando...' : 'Registrar'}
                   </button>
-                  <button className="btn-ghost text-sm" onClick={() => setShowExpForm(false)}>Cancelar</button>
+                  <button className="btn-ghost" onClick={() => setShowExpForm(false)}>Cancelar</button>
                 </div>
               </div>
             )}
 
             {expenses && expenses.length > 0 ? (
-              <div className="space-y-2">
-                {expenses.map(exp => (
-                  <div key={exp.id} className="flex items-center justify-between p-3 bg-ink-50 rounded-lg gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{exp.description}</p>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-400">{exp.category}</span>
-                        {exp.notes && <span className="text-xs text-gray-400">· {exp.notes}</span>}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-semibold text-ink-900">R$ {Number(exp.amount).toFixed(2)}</span>
-                      {(exp as { receipt_url?: string }).receipt_url ? (
-                        <SignedLink value={(exp as { receipt_url?: string }).receipt_url} bucket="arquivos">
-                          <ExternalLink size={14} className="text-blue-500" />
-                        </SignedLink>
-                      ) : (
-                        <button
-                          className="text-xs text-primary-600 flex items-center gap-1 underline"
-                          disabled={uploadingExpId === exp.id}
-                          onClick={() => { setPendingExpUpload(exp.id); expReceiptRef.current?.click() }}
-                        >
-                          <Upload size={12} /> {uploadingExpId === exp.id ? '...' : 'comprovante'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div className="text-right text-sm font-semibold text-ink-900 pt-1">
-                  Total gastos: R$ {expenses.reduce((s, e) => s + Number(e.amount), 0).toFixed(2)}
-                </div>
-              </div>
+              <table className="rtable">
+                <thead>
+                  <tr>
+                    <th>Descrição</th>
+                    <th>Categoria</th>
+                    <th className="num">Valor</th>
+                    <th className="actions"><span className="sr-only">Comprovante</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenses.map(exp => (
+                    <tr key={exp.id}>
+                      <td data-label="Descrição">
+                        <span className="font-medium">{exp.description}</span>
+                        {exp.notes && <span className="block text-xs text-ink-500 font-normal">{exp.notes}</span>}
+                      </td>
+                      <td data-label="Categoria" className="text-ink-500">{exp.category}</td>
+                      <td data-label="Valor" className="num"><Stamp>{formatCurrency(Number(exp.amount))}</Stamp></td>
+                      <td data-label="Comprovante" className="actions">
+                        {(exp as { receipt_url?: string }).receipt_url ? (
+                          <SignedLink value={(exp as { receipt_url?: string }).receipt_url} bucket="arquivos" className="link-action inline-flex items-center gap-1">
+                            <ExternalLink size={14} strokeWidth={1.75} />Ver
+                          </SignedLink>
+                        ) : (
+                          <button
+                            className="link-action inline-flex items-center gap-1"
+                            disabled={uploadingExpId === exp.id}
+                            onClick={() => { setPendingExpUpload(exp.id); expReceiptRef.current?.click() }}
+                          >
+                            <Upload size={14} strokeWidth={1.75} /> {uploadingExpId === exp.id ? '…' : 'comprovante'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={2} data-label="">Total gastos</td>
+                    <td className="num" data-label=""><Stamp>{formatCurrency(expenses.reduce((s, e) => s + Number(e.amount), 0))}</Stamp></td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
             ) : (
-              <p className="text-sm text-gray-400">Nenhum gasto registrado em {payMonth}.</p>
+              <div className="empty-state">
+                <p className="empty-text">Nenhum gasto registrado em {payMonth}.</p>
+              </div>
             )}
-          </div>
-        </div>}
+          </Cartao>
+        )}
         </div>
       )}
 
       {/* AGENDA */}
       {tab === 'agenda' && (
-        <div className="card p-5 space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="font-medium">Agenda de visitas</h3>
-            <div className="flex items-center gap-2 flex-wrap">
-              <input type="month" className="input text-sm py-1 w-full sm:w-auto" value={agendaMonth} onChange={e => setAgendaMonth(e.target.value)} />
-              <button onClick={() => setShowAgendaForm(true)} className="btn-secondary text-sm whitespace-nowrap"><Plus size={14} />Marcar dia</button>
-              <button className="btn-secondary text-sm flex items-center gap-1" onClick={imprimirAgenda}
+        <div className="space-y-5">
+          <div className="toolbar">
+            <input type="month" className="input w-full sm:w-44" aria-label="Mês da agenda" value={agendaMonth} onChange={e => setAgendaMonth(e.target.value)} />
+            <div className="flex items-center gap-2">
+              <button className="btn-secondary" onClick={imprimirAgenda}
                 title="Imprime (ou salva em PDF) a agenda em calendário, com o nome de cada visita no dia">
-                <Download size={14} /><span className="whitespace-nowrap">Baixar PDF</span>
+                <Download size={16} strokeWidth={1.75} />Baixar PDF
               </button>
+              <button onClick={() => setShowAgendaForm(true)} className="btn-primary"><Plus size={16} strokeWidth={1.75} />Marcar dia</button>
             </div>
           </div>
 
@@ -3571,8 +3656,8 @@ export default function EmployeeDetail() {
             )
             const temFolga = itens.some(a => situacaoAgenda(a) === 'folga')
             return (
-              <div>
-                <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-ink-400 mb-1">
+              <div className="card p-3 md:p-5">
+                <div className="grid grid-cols-7 gap-1 text-center lbl mb-1.5">
                   {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => <div key={d}>{d}</div>)}
                 </div>
                 <div className="grid grid-cols-7 gap-1">
@@ -3589,8 +3674,8 @@ export default function EmployeeDetail() {
                         title={doDia.length ? doDia.map(a => [a.planned_time?.slice(0, 5), a.client?.name, a.unit?.name].filter(Boolean).join(' · ')).join('\n')
                           : naEscala ? 'Dia da escala — clique para marcar um extra ou anotar algo' : 'Clique para marcar este dia'}
                         className={`min-h-[3.25rem] sm:min-h-[4.75rem] rounded-lg border p-1 text-left cursor-pointer transition-colors hover:bg-ink-50
-                          ${isToday ? 'border-primary-600' : 'border-ink-100'} ${naEscala && !doDia.length ? 'bg-blue-50' : ''}`}>
-                        <span className={`text-[11px] ${isToday ? 'text-primary-700 font-semibold' : naEscala ? 'text-blue-700 font-medium' : 'text-ink-500'}`}>{i + 1}</span>
+                          ${isToday ? 'border-primary-600 bg-[var(--today-bg)]' : 'border-line-soft'} ${naEscala && !doDia.length && !isToday ? 'bg-ink-100/70' : ''}`}>
+                        <span className={`text-[11px] tnum ${isToday ? 'text-primary-700 font-semibold' : naEscala ? 'text-ink-900 font-medium' : 'text-ink-500'}`}>{i + 1}</span>
                         <div className="mt-0.5 space-y-0.5">
                           {doDia.slice(0, 4).map(a => (
                             <button key={a.id} type="button" title={`Editar · ${[a.planned_time?.slice(0, 5), a.client?.name, a.unit?.name].filter(Boolean).join(' · ')}`}
@@ -3609,30 +3694,30 @@ export default function EmployeeDetail() {
                     )
                   })}
                 </div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[11px] text-ink-500">
-                  <span className="flex items-center gap-1.5"><span className="dot bg-amber-500" />Agendada</span>
-                  <span className="flex items-center gap-1.5"><span className="dot bg-green-600" />Realizada</span>
-                  <span className="flex items-center gap-1.5"><span className="dot bg-red-600" />Não realizada / sem registro</span>
-                  {temFolga && <span className="flex items-center gap-1.5"><span className="dot bg-ink-400" />Folga</span>}
-                  {diasEscala.size > 0 && <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-blue-50 border border-blue-200 inline-block" />Dia da escala</span>}
-                  <span className="text-ink-400">Toque num dia para marcar · no nome para editar</span>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-ink-500">
+                  <span className="flex items-center gap-1.5"><span className="dot dot-attention" />Agendada</span>
+                  <span className="flex items-center gap-1.5"><span className="dot dot-done" />Realizada</span>
+                  <span className="flex items-center gap-1.5"><span className="dot dot-late" />Não realizada / sem registro</span>
+                  {temFolga && <span className="flex items-center gap-1.5"><span className="dot dot-muted" />Folga</span>}
+                  {diasEscala.size > 0 && <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-ink-100 border border-line inline-block" />Dia da escala</span>}
+                  <span className="text-ink-500 sm:ml-auto">Toque num dia para marcar · no nome para editar</span>
                 </div>
               </div>
             )
           })()}
 
           {showAgendaForm && (
-            <div className="bg-ink-50 border border-ink-200 rounded-lg p-4 space-y-3">
-              <p className="text-sm font-semibold text-ink-900">
+            <div className="card p-4 md:p-5 space-y-4">
+              <h3 className="section-title">
                 {editAgendaId ? 'Editar dia da agenda' : 'Marcar dia na agenda'}
-              </p>
+              </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Data *</label>
                   <input type="date" className="input" value={agendaForm.planned_date} onChange={e => setAgendaForm(p => ({ ...p, planned_date: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="label">Hora <span className="text-gray-400 font-normal">(opcional)</span></label>
+                  <label className="label">Hora <span className="text-ink-500 font-normal">(opcional)</span></label>
                   <input type="time" className="input" value={agendaForm.planned_time} onChange={e => setAgendaForm(p => ({ ...p, planned_time: e.target.value }))} />
                 </div>
                 <div>
@@ -3657,9 +3742,11 @@ export default function EmployeeDetail() {
                     ).values())
                     if (clientesAgenda.length === 0) {
                       return (
-                        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
-                          Esta pessoa ainda não está vinculada a nenhum cliente. Crie o vínculo em
-                          <strong> Vínculos → + Vincular</strong> e os dias poderão ser marcados aqui.
+                        <div className="notice text-xs">
+                          <span>
+                            Esta pessoa ainda não está vinculada a nenhum cliente. Crie o vínculo em
+                            <strong> Clientes → Vincular</strong> e os dias poderão ser marcados aqui.
+                          </span>
                         </div>
                       )
                     }
@@ -3681,7 +3768,7 @@ export default function EmployeeDetail() {
                   </div>
                 )}
                 <div>
-                  <label className="label">Horas esperadas <span className="text-gray-400 font-normal">(opcional)</span></label>
+                  <label className="label">Horas esperadas <span className="text-ink-500 font-normal">(opcional)</span></label>
                   <input className="input" type="number" min={0.5} step="0.5" placeholder="Ex: 4" value={agendaForm.hours_expected} onChange={e => setAgendaForm(p => ({ ...p, hours_expected: e.target.value }))} />
                 </div>
                 <div className={agendaClientUnits && agendaClientUnits.length > 0 ? 'col-span-2' : 'col-span-2'}>
@@ -3690,82 +3777,86 @@ export default function EmployeeDetail() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <button className="btn-primary text-sm" onClick={() => addAgendaItem.mutate()} disabled={!agendaForm.planned_date || !agendaForm.client_id || addAgendaItem.isPending}>Salvar</button>
-                <button className="btn-secondary text-sm" onClick={() => { setShowAgendaForm(false); setAgendaForm({ client_id: '', unit_id: '', planned_date: '', planned_time: '', notes: '', hours_expected: '' }) }}>Cancelar</button>
+                <button className="btn-primary" onClick={() => addAgendaItem.mutate()} disabled={!agendaForm.planned_date || !agendaForm.client_id || addAgendaItem.isPending}>Salvar</button>
+                <button className="btn-secondary" onClick={() => { setShowAgendaForm(false); setAgendaForm({ client_id: '', unit_id: '', planned_date: '', planned_time: '', notes: '', hours_expected: '' }) }}>Cancelar</button>
               </div>
             </div>
           )}
 
-          <div className="space-y-2">
-            {agendaItems?.length === 0 && <p className="text-sm text-gray-400">Nenhuma data agendada para este mês.</p>}
+          {/* Lista do mês: o calendário já mostra os nomes; aqui ficam os detalhes e o apagar (recolhida) */}
+          <Secao titulo="Dias marcados no mês" semPadding
+            resumo={agendaItems?.length ? `${agendaItems.length} dia${agendaItems.length > 1 ? 's' : ''}` : agendaItems ? 'nenhum' : undefined}>
+            {agendaItems?.length === 0 && <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhuma data agendada para este mês.</p>}
+            <ul className="divide-y divide-line-soft">
             {(agendaItems || []).map((a: { id: string; planned_date: string; planned_time?: string; client?: { name?: string }; unit?: { name?: string }; notes?: string; rescheduled_at?: string; original_date?: string; hours_expected?: number; created_by_admin?: boolean }) => (
-              <div key={a.id} className="flex items-center justify-between p-3 rounded-lg border border-ink-200 bg-white gap-3">
-                <div className="flex items-center gap-3 min-w-0 flex-wrap">
-                  <span className="text-sm font-semibold text-ink-900 whitespace-nowrap">{formatDate(a.planned_date)}{a.planned_time ? ` · ${a.planned_time.slice(0, 5)}` : ''}</span>
-                  <span className="text-sm text-gray-700">{a.client?.name || '-'}</span>
-                  {a.unit?.name && <span className="text-xs text-gray-400">· {a.unit.name}</span>}
-                  {a.hours_expected && <span className="text-xs bg-ink-100 text-ink-700 px-1.5 py-0.5 rounded">{a.hours_expected}h</span>}
-                  {a.notes && <span className="text-xs text-gray-500 italic truncate">"{a.notes}"</span>}
-                  {a.rescheduled_at && <span className="text-xs text-amber-600">Remarcado</span>}
-                  {a.created_by_admin && <span className="text-xs text-blue-500">fixo</span>}
+              <li key={a.id} className="flex items-center justify-between px-4 md:px-5 py-3 gap-3">
+                <div className="flex items-center gap-x-3 gap-y-1 min-w-0 flex-wrap">
+                  <Stamp>{formatDate(a.planned_date)}{a.planned_time ? ` · ${a.planned_time.slice(0, 5)}` : ''}</Stamp>
+                  <span className="text-sm text-ink-900">{a.client?.name || '-'}</span>
+                  {a.unit?.name && <span className="text-xs text-ink-500">{a.unit.name}</span>}
+                  {a.hours_expected && <span className="text-xs text-ink-500 tnum">{a.hours_expected}h</span>}
+                  {a.notes && <span className="text-xs text-ink-500 italic truncate">"{a.notes}"</span>}
+                  {a.rescheduled_at && <Pill tom="attention">Remarcado</Pill>}
+                  {a.created_by_admin && <span className="text-xs text-ink-500">fixo</span>}
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {confirmDelAgenda === a.id ? (
                     <>
                       <button onClick={() => { deleteAgendaItem.mutate(a.id); setConfirmDelAgenda(null) }}
-                        className="text-xs bg-red-600 text-white px-2 py-1 rounded-lg font-medium hover:bg-red-700">
+                        className="btn-danger btn-sm">
                         Confirmar
                       </button>
                       <button onClick={() => setConfirmDelAgenda(null)}
-                        className="text-xs text-gray-400 hover:text-gray-600 px-1">Cancelar</button>
+                        className="btn-ghost btn-sm">Cancelar</button>
                     </>
                   ) : (
                     <>
                       <button
                         onClick={() => editarAgenda(a as ItemAgenda)}
-                        className="text-xs text-primary-600 hover:underline px-2 py-1 font-medium">
+                        className="btn-ghost btn-sm">
                         Editar
                       </button>
                       <button onClick={() => setConfirmDelAgenda(a.id)}
-                        title="Apagar este dia da agenda"
-                        className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded">
-                        <Trash2 size={14} />
+                        title="Apagar este dia da agenda" aria-label="Apagar este dia da agenda"
+                        className="btn-icon hover:!text-red-700">
+                        <Trash2 size={16} strokeWidth={1.75} />
                       </button>
                     </>
                   )}
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+            </ul>
+          </Secao>
 
           {/* Quem monta a agenda — consultoria e freela (freela é onde mais importa:
               se ela monta os próprios dias, recebe pelos dias que ela escolheu) */}
           {(links || []).filter(l => l.service_type === 'Consultoria' || l.service_type === 'Volante' || pagaPorDiaria(l)).length > 0 && (
-            <div className="rounded-xl border border-gray-100 divide-y divide-gray-50">
-              <p className="px-3 py-2 text-xs font-semibold text-ink-500 bg-ink-50/60 rounded-t-xl">Quem monta a agenda</p>
+            <Secao titulo="Quem monta a agenda" semPadding>
+              <ul className="divide-y divide-line-soft">
               {(links || []).filter(l => l.service_type === 'Consultoria' || l.service_type === 'Volante' || pagaPorDiaria(l)).map(l => {
                 const mode = (l as { agenda_mode?: string }).agenda_mode || 'colaborador'
                 return (
-                  <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 flex-wrap">
+                  <li key={l.id} className="flex items-center justify-between gap-3 px-4 md:px-5 py-3 flex-wrap">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800">
+                      <p className="text-sm font-medium text-ink-900">
                         {(l.client as { name?: string })?.name || '—'}
-                        {pagaPorDiaria(l) && <span className="ml-1.5 badge bg-ink-100 text-ink-600 text-[10px]">por diária</span>}
+                        {pagaPorDiaria(l) && <span className="ml-2 text-xs font-normal text-ink-500">por diária</span>}
                       </p>
-                      <p className="text-xs text-gray-400">{mode === 'gestor' ? 'O RH monta a agenda (ela só vê)' : 'O colaborador monta a própria agenda'}</p>
+                      <p className="text-xs text-ink-500">{mode === 'gestor' ? 'O RH monta a agenda (ela só vê)' : 'O colaborador monta a própria agenda'}</p>
                     </div>
-                    <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs shrink-0">
+                    <div className="segmented shrink-0" role="group" aria-label="Quem monta a agenda">
                       {([['colaborador', 'Colaborador'], ['gestor', 'RH monta']] as const).map(([v, t]) => (
-                        <button key={v} onClick={() => setAgendaMode.mutate({ linkId: l.id, mode: v })}
-                          className={`px-2.5 py-1.5 font-medium transition-colors ${mode === v ? 'bg-primary-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                        <button key={v} type="button" aria-pressed={mode === v} onClick={() => setAgendaMode.mutate({ linkId: l.id, mode: v })}>
                           {t}
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </li>
                 )
               })}
-            </div>
+              </ul>
+            </Secao>
           )}
         </div>
       )}
@@ -3794,19 +3885,12 @@ export default function EmployeeDetail() {
         const semRelatorio = realized.filter(v => !v.report_url && reportRequired(v)).length
 
         return (
-          <div className="card p-5 space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <h3 className="font-medium">Visitas Realizadas</h3>
+          <div className="space-y-5">
+            <div className="toolbar">
+              <input type="month" className="input w-full sm:w-44" aria-label="Mês das visitas" value={visMonth} onChange={e => setVisMonth(e.target.value)} />
               <div className="flex items-center gap-2">
-                {/* Quando a pessoa esquece de registrar, o dia some da folha e
-                    ninguém conseguia corrigir — o trabalho ficava sem pagamento. */}
-                <button className="btn-secondary text-sm flex items-center gap-1"
-                  onClick={() => { setShowVisitaRH(true); setVisitaRH({ ...EMPTY_VISITA_RH, visit_date: `${visMonth}-01` }) }}>
-                  <Plus size={14} />Registrar visita
-                </button>
-                <input type="month" className="input text-sm py-1" value={visMonth} onChange={e => setVisMonth(e.target.value)} />
                 <button
-                  className="btn-secondary text-sm flex items-center gap-1"
+                  className="btn-secondary"
                   onClick={() => {
                     const rows = realized.map(v => {
                       const net = minutosLiquidos(v, intervaloDoCliente(v.client_id))
@@ -3816,14 +3900,20 @@ export default function EmployeeDetail() {
                     w.document.write(`<html><head><title>Visitas ${visMonth}</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#f3f4f6;padding:8px;text-align:left;font-size:11px;text-transform:uppercase;border-bottom:2px solid #e5e7eb}td{padding:8px;border-bottom:1px solid #f3f4f6;font-size:12px}tfoot td{font-weight:bold;background:#f9fafb}h2{margin:0 0 4px}p{margin:0 0 12px;color:#6b7280;font-size:13px}</style></head><body><h2>${employee?.full_name} — Visitas ${visMonth}</h2><p>${realized.length} visita(s) · Total: ${fmtH(totalMin)} · R$ ${totalVal.toFixed(2)}</p><table><thead><tr><th>Data</th><th>Cliente</th><th>Unidade</th><th>Entrada</th><th>Saída</th><th>Duração</th><th>Valor</th></tr></thead><tbody>${rows||'<tr><td colspan="7" style="color:#aaa">Nenhuma visita</td></tr>'}</tbody><tfoot><tr><td colspan="5">Total</td><td>${fmtH(totalMin)}</td><td>R$ ${totalVal.toFixed(2)}</td></tr></tfoot></table></body></html>`)
                     w.document.close(); w.print()
                   }}
-                ><Download size={14} />PDF</button>
+                ><Download size={16} strokeWidth={1.75} />PDF</button>
+                {/* Quando a pessoa esquece de registrar, o dia some da folha e
+                    ninguém conseguia corrigir — o trabalho ficava sem pagamento. */}
+                <button className="btn-primary"
+                  onClick={() => { setShowVisitaRH(true); setVisitaRH({ ...EMPTY_VISITA_RH, visit_date: `${visMonth}-01` }) }}>
+                  <Plus size={16} strokeWidth={1.75} />Registrar visita
+                </button>
               </div>
             </div>
 
             {showVisitaRH && (
-              <div className="bg-primary-50 border border-primary-200 rounded-xl p-4 space-y-3">
+              <div className="card p-4 md:p-5 space-y-4">
                 <div>
-                  <p className="text-sm font-semibold text-primary-800">Registrar visita que já aconteceu</p>
+                  <h3 className="section-title">Registrar visita que já aconteceu</h3>
                   <p className="text-xs text-ink-500 mt-0.5">
                     Para quando a pessoa trabalhou mas não lançou no portal. O valor é calculado
                     pelo sistema, do mesmo jeito que seria se ela tivesse registrado.
@@ -3869,83 +3959,96 @@ export default function EmployeeDetail() {
                       onChange={e => setVisitaRH(p => ({ ...p, check_out: e.target.value }))} />
                   </div>
                   <div>
-                    <label className="label">Intervalo — início <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <label className="label">Intervalo — início <span className="text-ink-500 font-normal">(opcional)</span></label>
                     <input className="input" type="time" value={visitaRH.break_start}
                       onChange={e => setVisitaRH(p => ({ ...p, break_start: e.target.value }))} />
                   </div>
                   <div>
-                    <label className="label">Intervalo — fim <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <label className="label">Intervalo — fim <span className="text-ink-500 font-normal">(opcional)</span></label>
                     <input className="input" type="time" value={visitaRH.break_end}
                       onChange={e => setVisitaRH(p => ({ ...p, break_end: e.target.value }))} />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="label">Observação <span className="text-gray-400 font-normal">(opcional)</span></label>
+                    <label className="label">Observação <span className="text-ink-500 font-normal">(opcional)</span></label>
                     <input className="input" placeholder="Ex: evento, não conseguiu registrar no dia"
                       value={visitaRH.obs} onChange={e => setVisitaRH(p => ({ ...p, obs: e.target.value }))} />
                   </div>
                 </div>
 
-                <p className="text-[11px] text-ink-500 bg-white/70 rounded-lg px-2.5 py-1.5">
+                <p className="hint">
                   Fica marcado que o lançamento foi feito pelo RH, com o seu usuário.
                 </p>
 
                 <div className="flex gap-2">
-                  <button className="btn-primary text-sm" disabled={registrarVisitaRH.isPending}
+                  <button className="btn-primary" disabled={registrarVisitaRH.isPending}
                     onClick={() => registrarVisitaRH.mutate()}>
                     {registrarVisitaRH.isPending ? 'Registrando...' : 'Registrar'}
                   </button>
-                  <button className="btn-secondary text-sm" onClick={() => setShowVisitaRH(false)}>Cancelar</button>
+                  <button className="btn-secondary" onClick={() => setShowVisitaRH(false)}>Cancelar</button>
                 </div>
               </div>
             )}
 
+            {/* Destaques do mês (substituem as etiquetas coloridas). Zero não aparece. */}
             {visits.length > 0 && (
-              <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="badge bg-green-100 text-green-700">{realized.length} dia{realized.length !== 1 ? 's' : ''}/visita{realized.length !== 1 ? 's' : ''}</span>
-                {faltas.length > 0 && <span className="badge bg-red-100 text-red-700">{faltas.length} falta{faltas.length > 1 ? 's' : ''}{faltas.some(f => f.atestado_url) ? ` (${faltas.filter(f => f.atestado_url).length} c/ atestado)` : ''}</span>}
-                {feriados.length > 0 && <span className="badge bg-amber-100 text-amber-700">{feriados.length} feriado{feriados.length > 1 ? 's' : ''}</span>}
-                {comRelatorio > 0 && <span className="badge bg-blue-100 text-blue-700">{comRelatorio} relatório{comRelatorio > 1 ? 's' : ''}</span>}
-                {semRelatorio > 0 && <span className="badge bg-red-100 text-red-700">{semRelatorio} sem relatório</span>}
+              <Fatos>
+                <Fato rotulo="Realizadas" valor={`${realized.length} dia${realized.length !== 1 ? 's' : ''}/visita${realized.length !== 1 ? 's' : ''}`}
+                  dica={[realized.length > 0 && `${fmtH(totalMin)} no total`, comRelatorio > 0 && `${comRelatorio} relatório${comRelatorio > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || undefined} />
+                {faltas.length > 0 && (
+                  <Fato rotulo="Faltas" tom="late" valor={faltas.length}
+                    dica={faltas.some(f => f.atestado_url) ? `${faltas.filter(f => f.atestado_url).length} c/ atestado` : undefined} />
+                )}
+                {semRelatorio > 0 && <Fato rotulo="Sem relatório" tom="attention" valor={semRelatorio} />}
+                {feriados.length > 0 && <Fato rotulo="Feriados" valor={feriados.length} />}
+              </Fatos>
+            )}
+
+            <div className="card overflow-hidden">
+            {visits.length === 0 && (
+              <div className="empty-state">
+                <p className="empty-text">Nenhum registro neste mês.</p>
               </div>
             )}
 
-            {visits.length === 0 && <p className="text-sm text-gray-400">Nenhum registro neste mês.</p>}
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            {visits.length > 0 && (
+              <table className="rtable">
                 <thead>
-                  <tr className="border-b border-gray-200">
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Data</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Cliente</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Unidade</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Entrada</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Saída</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Duração</th>
-                    <th className="text-left py-2 px-2 text-xs text-gray-400 font-medium">Valor</th>
-                    <th className="py-2 px-2"></th>
+                  <tr>
+                    <th>Data</th>
+                    <th>Cliente</th>
+                    <th>Unidade</th>
+                    <th>Entrada</th>
+                    <th>Saída</th>
+                    <th className="num">Duração</th>
+                    <th className="num">Valor</th>
+                    <th className="actions"><span className="sr-only">Ações</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {visits.map(v => {
                     if (v.is_unavailable) return (
-                      <tr key={v.id} className="border-b border-gray-50 bg-red-50/40">
-                        <td className="py-2 px-2 text-gray-500">{formatDate(v.visit_date)}</td>
-                        <td className="py-2 px-2" colSpan={7}>
-                          <span className="text-red-600 font-medium">Falta</span>
-                          <span className="text-gray-500"> — {v.unavailability_reason || 'sem motivo'}</span>
-                          {v.atestado_url
-                            ? <SignedLink value={v.atestado_url} bucket="arquivos" className="text-primary-600 underline ml-2 text-xs">ver atestado</SignedLink>
-                            : <span className="text-xs text-red-400 ml-2">sem atestado</span>}
+                      <tr key={v.id} className="row-late">
+                        <td data-label="Data"><span className="tnum">{formatDate(v.visit_date)}</span></td>
+                        <td data-label="Situação" colSpan={7}>
+                          <span>
+                            <Pill tom="late">Falta</Pill>
+                            <span className="text-ink-700"> — {v.unavailability_reason || 'sem motivo'}</span>
+                            {v.atestado_url
+                              ? <SignedLink value={v.atestado_url} bucket="arquivos" className="link-action ml-2">ver atestado</SignedLink>
+                              : <span className="text-xs text-ink-500 ml-2">sem atestado</span>}
+                          </span>
                         </td>
                       </tr>
                     )
                     if (v.is_holiday) return (
-                      <tr key={v.id} className="border-b border-gray-50 bg-amber-50/40">
-                        <td className="py-2 px-2 text-gray-500">{formatDate(v.visit_date)}</td>
-                        <td className="py-2 px-2" colSpan={7}>
-                          <span className="text-amber-700 font-medium">Folga</span>
-                          {(v as { unavailability_reason?: string }).unavailability_reason && <span className="text-amber-700"> · {(v as { unavailability_reason?: string }).unavailability_reason}</span>}
-                          {v.observations && <span className="text-gray-500"> — {v.observations}</span>}
+                      <tr key={v.id} className="row-muted">
+                        <td data-label="Data"><span className="tnum">{formatDate(v.visit_date)}</span></td>
+                        <td data-label="Situação" colSpan={7}>
+                          <span>
+                            <Pill tom="muted">Folga</Pill>
+                            {(v as { unavailability_reason?: string }).unavailability_reason && <span> · {(v as { unavailability_reason?: string }).unavailability_reason}</span>}
+                            {v.observations && <span> — {v.observations}</span>}
+                          </span>
                         </td>
                       </tr>
                     )
@@ -3953,31 +4056,35 @@ export default function EmployeeDetail() {
                     const isEditing = editVisitId === v.id
                     return (
                       <>
-                        <tr key={v.id} className="border-b border-gray-50 hover:bg-gray-50/50">
-                          <td className="py-2 px-2">
-                            {formatDate(v.visit_date)}
-                            {v.is_extra && (
-                              <span className={`badge text-[10px] ml-1 ${v.extra_approval === 'aprovada' ? 'bg-green-100 text-green-700' : v.extra_approval === 'negada' ? 'bg-gray-100 text-gray-500' : 'bg-purple-100 text-purple-700'}`}>
-                                extra{v.extra_approval === 'aprovada' ? ' ✓' : v.extra_approval === 'pendente' ? ' (aguardando)' : ''}
-                              </span>
-                            )}
-                            {v.is_swap && <span className="badge bg-blue-100 text-blue-700 text-[10px] ml-1">troca</span>}
+                        <tr key={v.id}>
+                          <td data-label="Data">
+                            <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="tnum">{formatDate(v.visit_date)}</span>
+                              {v.is_extra && (
+                                v.extra_approval === 'aprovada' ? <Pill tom="done">extra</Pill>
+                                  : v.extra_approval === 'negada' ? <Pill tom="muted">extra</Pill>
+                                  : v.extra_approval === 'pendente' ? <Pill tom="attention">extra (aguardando)</Pill>
+                                  : <Pill tom="info">extra</Pill>
+                              )}
+                              {v.is_swap && <Pill>troca</Pill>}
+                            </span>
                           </td>
-                          <td className="py-2 px-2">{v.client?.name || '-'}</td>
-                          <td className="py-2 px-2 text-gray-500">{v.unit_name || '-'}</td>
-                          <td className="py-2 px-2 font-mono">{v.check_in?.slice(0,5) || '-'}</td>
-                          <td className="py-2 px-2 font-mono">{v.check_out?.slice(0,5) || '-'}</td>
-                          <td className="py-2 px-2">{v.check_in && v.check_out ? fmtH(net) : '-'}</td>
-                          <td className="py-2 px-2">{v.visit_rate ? `R$ ${Number(v.visit_rate).toFixed(2)}` : '-'}</td>
-                          <td className="py-2 px-2">
-                            <div className="flex items-center gap-1 justify-end">
+                          <td data-label="Cliente">{v.client?.name || '-'}</td>
+                          <td data-label="Unidade" className="text-ink-500">{v.unit_name || '-'}</td>
+                          <td data-label="Entrada" className="tnum">{v.check_in?.slice(0,5) || '-'}</td>
+                          <td data-label="Saída" className="tnum">{v.check_out?.slice(0,5) || '-'}</td>
+                          <td data-label="Duração" className="num">{v.check_in && v.check_out ? fmtH(net) : '-'}</td>
+                          <td data-label="Valor" className="num">{v.visit_rate ? <Stamp>{formatCurrency(Number(v.visit_rate))}</Stamp> : '-'}</td>
+                          <td data-label="" className="actions">
+                            <div className="flex items-center gap-2 justify-end">
                               {v.report_url ? (
-                                <SignedLink value={v.report_url} bucket="arquivos" className="text-primary-700 hover:text-primary-900 px-1 text-xs underline">relatório</SignedLink>
+                                <SignedLink value={v.report_url} bucket="arquivos" className="link-action">relatório</SignedLink>
                               ) : reportRequired(v) ? (
-                                <span className="text-xs text-red-500 font-medium px-1" title="Relatório obrigatório ainda não anexado">sem relatório</span>
+                                <span title="Relatório obrigatório ainda não anexado"><Pill tom="attention">sem relatório</Pill></span>
                               ) : null}
                               <button
-                                className="text-gray-300 hover:text-primary-600 p-1"
+                                className="btn-icon"
+                                aria-label="Editar registro"
                                 title="Editar registro"
                                 onClick={() => {
                                   if (isEditing) { setEditVisitId(null); return }
@@ -3985,30 +4092,30 @@ export default function EmployeeDetail() {
                                   setEditVisitForm({ check_in: v.check_in?.slice(0,5) || '', check_out: v.check_out?.slice(0,5) || '', observations: v.observations || '' })
                                 }}
                               >
-                                <Edit size={14} />
+                                <Edit size={16} strokeWidth={1.75} />
                               </button>
                             </div>
                           </td>
                         </tr>
                         {isEditing && (
-                          <tr className="bg-blue-50 border-b border-blue-100">
-                            <td colSpan={8} className="px-3 py-3">
-                              <div className="flex items-center gap-3 flex-wrap">
+                          <tr className="row-today">
+                            <td colSpan={8} data-label="">
+                              <div className="flex items-center gap-3 flex-wrap w-full">
                                 <div className="flex items-center gap-2">
-                                  <label className="text-xs text-gray-500 font-medium">Entrada</label>
-                                  <input type="time" className="input py-1 text-sm w-28" value={editVisitForm.check_in} onChange={e => setEditVisitForm(p => ({ ...p, check_in: e.target.value }))} />
+                                  <label className="label !mb-0" htmlFor={`ent-${v.id}`}>Entrada</label>
+                                  <input id={`ent-${v.id}`} type="time" className="input py-1 w-28" value={editVisitForm.check_in} onChange={e => setEditVisitForm(p => ({ ...p, check_in: e.target.value }))} />
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  <label className="text-xs text-gray-500 font-medium">Saída</label>
-                                  <input type="time" className="input py-1 text-sm w-28" value={editVisitForm.check_out} onChange={e => setEditVisitForm(p => ({ ...p, check_out: e.target.value }))} />
+                                  <label className="label !mb-0" htmlFor={`sai-${v.id}`}>Saída</label>
+                                  <input id={`sai-${v.id}`} type="time" className="input py-1 w-28" value={editVisitForm.check_out} onChange={e => setEditVisitForm(p => ({ ...p, check_out: e.target.value }))} />
                                 </div>
-                                <input type="text" className="input py-1 text-sm flex-1 min-w-36" placeholder="Observação (opcional)" value={editVisitForm.observations} onChange={e => setEditVisitForm(p => ({ ...p, observations: e.target.value }))} />
+                                <input type="text" className="input py-1 flex-1 min-w-36" placeholder="Observação (opcional)" aria-label="Observação" value={editVisitForm.observations} onChange={e => setEditVisitForm(p => ({ ...p, observations: e.target.value }))} />
                                 <button
-                                  className="btn-primary text-sm py-1 px-3"
+                                  className="btn-primary btn-sm"
                                   disabled={updateVisit.isPending}
                                   onClick={() => updateVisit.mutate({ visitId: v.id, ...editVisitForm })}
                                 >Salvar</button>
-                                <button className="text-xs text-gray-400 hover:text-gray-600" onClick={() => setEditVisitId(null)}>Cancelar</button>
+                                <button className="btn-ghost btn-sm" onClick={() => setEditVisitId(null)}>Cancelar</button>
                               </div>
                             </td>
                           </tr>
@@ -4019,15 +4126,16 @@ export default function EmployeeDetail() {
                 </tbody>
                 {realized.length > 0 && (
                   <tfoot>
-                    <tr className="border-t-2 border-gray-200 font-semibold text-gray-700">
-                      <td className="py-2 px-2" colSpan={5}>{realized.length} visita(s) realizadas</td>
-                      <td className="py-2 px-2">{fmtH(totalMin)}</td>
-                      <td className="py-2 px-2">R$ {totalVal.toFixed(2)}</td>
-                      <td className="py-2 px-2"></td>
+                    <tr>
+                      <td colSpan={5} data-label="">{realized.length} visita(s) realizadas</td>
+                      <td className="num" data-label="Duração">{fmtH(totalMin)}</td>
+                      <td className="num" data-label="Valor"><Stamp>{formatCurrency(totalVal)}</Stamp></td>
+                      <td />
                     </tr>
                   </tfoot>
                 )}
               </table>
+            )}
             </div>
           </div>
         )
@@ -4035,13 +4143,9 @@ export default function EmployeeDetail() {
 
       {/* DOCUMENTOS */}
       {tab === 'arquivos' && (
-        <div className="card p-5 space-y-5">
-          <h3 className="font-medium">Documentos do Colaborador</h3>
-          <p className="text-sm text-gray-500 -mt-3">Contratos, fotos, certidões e qualquer outro arquivo vinculado a este colaborador.</p>
-
+        <div className="space-y-5">
           {/* Upload novo documento */}
-          <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-3">
-            <p className="text-sm font-medium text-gray-700">Adicionar documento</p>
+          <Cartao titulo="Adicionar documento">
             <input
               ref={newDocFileRef}
               type="file"
@@ -4049,69 +4153,81 @@ export default function EmployeeDetail() {
               accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.webp"
               onChange={e => setNewDocFile(e.target.files?.[0] ?? null)}
             />
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
-                className="input flex-1 text-sm"
+                className="input flex-1"
                 placeholder="Nome do documento (ex: Contrato, Foto 3x4, RG)"
+                aria-label="Nome do documento"
                 value={newDocLabel}
                 onChange={e => setNewDocLabel(e.target.value)}
               />
-              <button
-                className="btn-secondary text-sm flex items-center gap-1.5 whitespace-nowrap"
-                onClick={() => newDocFileRef.current?.click()}
-              >
-                <Upload size={14} />
-                {newDocFile ? newDocFile.name.length > 20 ? newDocFile.name.slice(0, 20) + '…' : newDocFile.name : 'Escolher arquivo'}
-              </button>
-              <button
-                className="btn-primary text-sm"
-                onClick={uploadNewDoc}
-                disabled={uploadingNewDoc || !newDocLabel.trim()}
-              >
-                {uploadingNewDoc ? 'Salvando…' : 'Salvar'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  className="btn-secondary flex-1 sm:flex-none min-w-0"
+                  onClick={() => newDocFileRef.current?.click()}
+                >
+                  <Upload size={16} strokeWidth={1.75} />
+                  <span className="truncate">{newDocFile ? newDocFile.name.length > 20 ? newDocFile.name.slice(0, 20) + '…' : newDocFile.name : 'Escolher arquivo'}</span>
+                </button>
+                <button
+                  className="btn-primary"
+                  onClick={uploadNewDoc}
+                  disabled={uploadingNewDoc || !newDocLabel.trim()}
+                >
+                  {uploadingNewDoc ? 'Salvando…' : 'Salvar'}
+                </button>
+              </div>
             </div>
-            {newDocFile && <p className="text-xs text-green-600">Arquivo pronto: {newDocFile.name}</p>}
-          </div>
+            {newDocFile && <p className="hint">Arquivo pronto: {newDocFile.name}</p>}
+          </Cartao>
 
           {/* Lista de arquivos */}
-          <div className="space-y-2">
-            {docs?.length === 0 && <p className="text-sm text-gray-400">Nenhum documento salvo ainda.</p>}
+          <Cartao titulo="Arquivos" semPadding
+            acao={docs?.length ? <span className="text-[13px] text-ink-500 tnum">{docs.length}</span> : undefined}>
+            {docs?.length === 0 && (
+              <div className="empty-state">
+                <p className="empty-text">Nenhum documento salvo ainda.</p>
+              </div>
+            )}
+            <ul className="divide-y divide-line-soft">
             {docs?.map(d => {
               const fileUrl = (d as { file_url?: string }).file_url
               return (
-                <div key={d.id} className="flex items-center justify-between p-3 rounded-lg border border-gray-100 hover:bg-gray-50 gap-3">
+                <li key={d.id} className="flex items-center justify-between px-4 md:px-5 py-3 gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <FileText size={18} className={fileUrl ? 'text-ink-500 shrink-0' : 'text-ink-300 shrink-0'} strokeWidth={1.75} />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{d.name}</p>
-                      {!fileUrl && <p className="text-xs text-amber-500">Arquivo não enviado</p>}
+                      <p className="text-sm font-medium text-ink-900 truncate">{d.name}</p>
+                      {!fileUrl && <p className="text-xs text-[color:var(--attention-ink)]">Arquivo não enviado</p>}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {fileUrl ? (
-                      <SignedLink value={fileUrl} bucket="arquivos" className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1">
-                        <ExternalLink size={12} />Abrir
+                      <SignedLink value={fileUrl} bucket="arquivos" className="btn-secondary btn-sm">
+                        <ExternalLink size={14} strokeWidth={1.75} />Abrir
                       </SignedLink>
                     ) : (
                       <button
-                        className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1"
+                        className="btn-secondary btn-sm"
                         disabled={uploadingDocId === d.id}
                         onClick={() => { setPendingDocUpload(d.id); docFileRef.current?.click() }}
                       >
-                        <Upload size={12} />
+                        <Upload size={14} strokeWidth={1.75} />
                         {uploadingDocId === d.id ? 'Enviando…' : 'Anexar arquivo'}
                       </button>
                     )}
                     <button
-                      className="p-1.5 text-gray-300 hover:text-red-500 rounded"
+                      className="btn-icon hover:!text-red-700"
+                      aria-label={`Apagar ${d.name}`}
+                      title="Apagar documento"
                       onClick={() => deleteDoc.mutate({ docId: d.id, fileUrl: fileUrl ?? undefined })}
-                    ><Trash2 size={14} /></button>
+                    ><Trash2 size={16} strokeWidth={1.75} /></button>
                   </div>
-                </div>
+                </li>
               )
             })}
-          </div>
+            </ul>
+          </Cartao>
 
           {/* hidden input para upload em docs existentes sem arquivo */}
           <input
@@ -4130,54 +4246,12 @@ export default function EmployeeDetail() {
 
       {/* HISTORICO */}
       {tab === 'historico' && (
-        <div className="space-y-4">
-          {/* Passagens: por onde já passou (vagas + coberturas) */}
-          <div className="card p-5 space-y-3">
-            <h3 className="font-medium">Passagens</h3>
-            {(placements?.length ?? 0) === 0 ? (
-              <p className="text-sm text-gray-400">Nenhuma passagem encerrada registrada ainda.</p>
-            ) : (
-              <div className="space-y-2">
-                {placements?.map(p => {
-                  const days = p.start_date && p.end_date
-                    ? Math.max(1, Math.round((new Date(p.end_date).getTime() - new Date(p.start_date).getTime()) / 86400000))
-                    : null
-                  const svcColor = p.service_type === 'Volante'
-                    ? 'bg-ink-100 text-ink-700'
-                    : p.service_type === 'Consultoria'
-                    ? 'bg-purple-100 text-purple-700'
-                    : 'bg-blue-100 text-blue-700'
-                  return (
-                    <div key={p.id} className="p-3 rounded-lg border-l-4 border-gray-300 bg-gray-50/50">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 flex-wrap min-w-0">
-                          {p.service_type && <span className={`badge ${svcColor}`}>{serviceTypeLabel(p.service_type)}</span>}
-                          <span className="font-medium text-sm text-gray-800 truncate">{p.client_name}</span>
-                          {p.vacancy_title && <span className="text-xs text-gray-500">· {p.vacancy_title}</span>}
-                        </div>
-                        <span className="text-xs text-gray-400">{formatDate(p.end_date)}</span>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {p.start_date ? formatDate(p.start_date) : '?'} → {formatDate(p.end_date)}
-                        {days !== null && ` · ${days} dia${days === 1 ? '' : 's'}`}
-                        {p.monthly_amount ? ` · ${formatCurrency(Number(p.monthly_amount))}` : ''}
-                      </p>
-                      {p.dismissal_reason && <p className="text-xs text-gray-500 italic mt-0.5">{p.dismissal_reason}</p>}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Histórico manual */}
-          <div className="card p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-medium">Histórico Geral</h3>
-              <button onClick={() => setShowHistoryForm(true)} className="btn-secondary text-sm flex items-center gap-1"><Plus size={14} />Adicionar</button>
-            </div>
+        <div className="space-y-5">
+          {/* Histórico manual: é o que se escreve aqui, fica aberto e em cima */}
+          <Cartao titulo="Histórico geral" semPadding
+            acao={<button onClick={() => setShowHistoryForm(true)} className="btn-secondary btn-sm"><Plus size={14} strokeWidth={1.75} />Adicionar</button>}>
             {showHistoryForm && (
-              <div className="bg-gray-50 p-4 rounded-lg space-y-3">
+              <div className="m-4 md:m-5 rounded-lg border border-line bg-ink-50/40 p-4 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="label">Tipo</label>
@@ -4186,66 +4260,87 @@ export default function EmployeeDetail() {
                     </select>
                   </div>
                   <div><label className="label">Responsável</label><input className="input" value={histForm.responsible} onChange={e => setHistForm(p => ({ ...p, responsible: e.target.value }))} /></div>
-                  <div className="col-span-2"><label className="label">Descrição *</label><textarea className="input" rows={2} required value={histForm.description} onChange={e => setHistForm(p => ({ ...p, description: e.target.value }))} /></div>
+                  <div className="sm:col-span-2"><label className="label">Descrição *</label><textarea className="input" rows={2} required value={histForm.description} onChange={e => setHistForm(p => ({ ...p, description: e.target.value }))} /></div>
                 </div>
                 <div className="flex gap-2">
-                  <button className="btn-primary text-sm" onClick={() => addHistory.mutate()} disabled={!histForm.description}>Salvar</button>
-                  <button className="btn-secondary text-sm" onClick={() => setShowHistoryForm(false)}>Cancelar</button>
+                  <button className="btn-primary" onClick={() => addHistory.mutate()} disabled={!histForm.description}>Salvar</button>
+                  <button className="btn-secondary" onClick={() => setShowHistoryForm(false)}>Cancelar</button>
                 </div>
               </div>
             )}
-            <div className="space-y-3">
+            {history?.length === 0 && <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhum histórico registrado</p>}
+            <ul className="divide-y divide-line-soft">
               {history?.map(h => (
-                <div key={h.id} className="flex gap-3 p-3 rounded-lg border-l-4 border-primary-300 bg-primary-50/30">
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <span className="badge bg-primary-100 text-primary-700">{h.type}</span>
-                      <span className="text-xs text-gray-400">{formatDate(h.created_at)}</span>
-                    </div>
-                    <p className="text-sm mt-1">{h.description}</p>
-                    {h.responsible && <p className="text-xs text-gray-500 mt-0.5">Por: {h.responsible}</p>}
+                <li key={h.id} className="px-4 md:px-5 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[13px] font-semibold text-ink-900">{h.type}</span>
+                    <span className="text-xs text-ink-500 tnum shrink-0">{formatDate(h.created_at)}</span>
                   </div>
-                </div>
+                  <p className="text-sm text-ink-700 mt-0.5">{h.description}</p>
+                  {h.responsible && <p className="text-xs text-ink-500 mt-0.5">Por: {h.responsible}</p>}
+                </li>
               ))}
-              {history?.length === 0 && <p className="text-sm text-gray-400">Nenhum histórico registrado</p>}
-            </div>
-          </div>
+            </ul>
+          </Cartao>
 
-          {/* Histórico automático de vínculos */}
-          <div className="card p-5 space-y-3">
-            <h3 className="font-medium">Histórico de Vínculos</h3>
-            {(linkHistory?.length ?? 0) === 0 ? (
-              <p className="text-sm text-gray-400">Nenhuma alteração de vínculo registrada</p>
+          {/* Passagens: por onde já passou (vagas + coberturas). Recolhida: é consulta. */}
+          <Secao titulo="Passagens" semPadding resumo={placements?.length ? `${placements.length}` : undefined}>
+            {(placements?.length ?? 0) === 0 ? (
+              <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhuma passagem encerrada registrada ainda.</p>
             ) : (
-              <div className="space-y-2">
-                {linkHistory?.map((h: Record<string, unknown>) => {
-                  const action = h.action as string
-                  const colors = action === 'criado'
-                    ? 'border-green-400 bg-green-50/40'
-                    : action === 'encerrado'
-                    ? 'border-red-400 bg-red-50/40'
-                    : 'border-amber-400 bg-amber-50/40'
-                  const badge = action === 'criado'
-                    ? 'bg-green-100 text-green-700'
-                    : action === 'encerrado'
-                    ? 'bg-red-100 text-red-700'
-                    : 'bg-amber-100 text-amber-700'
+              <ul className="divide-y divide-line-soft">
+                {placements?.map(p => {
+                  const days = p.start_date && p.end_date
+                    ? Math.max(1, Math.round((new Date(p.end_date).getTime() - new Date(p.start_date).getTime()) / 86400000))
+                    : null
                   return (
-                    <div key={h.id as string} className={`p-3 rounded-lg border-l-4 ${colors}`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`badge ${badge} capitalize`}>{action}</span>
-                        <span className="text-xs text-gray-400">{formatDate(h.changed_at as string)}</span>
+                    <li key={p.id} className="px-4 md:px-5 py-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="text-sm font-medium text-ink-900 min-w-0">
+                          {p.client_name}
+                          {p.vacancy_title && <span className="font-normal text-ink-500"> · {p.vacancy_title}</span>}
+                        </p>
+                        {p.service_type && <span className="text-xs text-ink-500 shrink-0">{serviceTypeLabel(p.service_type)}</span>}
                       </div>
-                      <p className="text-sm mt-1">{h.description as string}</p>
-                      {(h.changed_by as string | null) && (
-                        <p className="text-xs text-gray-500 mt-0.5">Por: {h.changed_by as string}</p>
-                      )}
-                    </div>
+                      <p className="text-xs text-ink-500 mt-0.5 tnum">
+                        {p.start_date ? formatDate(p.start_date) : '?'} → {formatDate(p.end_date)}
+                        {days !== null && ` · ${days} dia${days === 1 ? '' : 's'}`}
+                        {p.monthly_amount ? ` · ${formatCurrency(Number(p.monthly_amount))}` : ''}
+                      </p>
+                      {p.dismissal_reason && <p className="text-xs text-ink-500 italic mt-0.5">{p.dismissal_reason}</p>}
+                    </li>
                   )
                 })}
-              </div>
+              </ul>
             )}
-          </div>
+          </Secao>
+
+          {/* Histórico automático de vínculos */}
+          <Secao titulo="Histórico de vínculos" semPadding resumo={linkHistory?.length ? `${linkHistory.length}` : undefined}>
+            {(linkHistory?.length ?? 0) === 0 ? (
+              <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhuma alteração de vínculo registrada</p>
+            ) : (
+              <ul className="divide-y divide-line-soft">
+                {linkHistory?.map((h: Record<string, unknown>) => {
+                  const action = h.action as string
+                  // criado = feito · encerrado = sem efeito · alteração = registro
+                  const tomAcao: Tom = action === 'criado' ? 'done' : action === 'encerrado' ? 'muted' : 'info'
+                  return (
+                    <li key={h.id as string} className="px-4 md:px-5 py-3">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <Pill tom={tomAcao} className="capitalize">{action}</Pill>
+                        <span className="text-xs text-ink-500 tnum shrink-0">{formatDate(h.changed_at as string)}</span>
+                      </div>
+                      <p className="text-sm text-ink-700 mt-1">{h.description as string}</p>
+                      {(h.changed_by as string | null) && (
+                        <p className="text-xs text-ink-500 mt-0.5">Por: {h.changed_by as string}</p>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Secao>
         </div>
       )}
 
@@ -4368,84 +4463,70 @@ function VisaoGeral({
   const DOW_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 
   return (
-    <div className="space-y-4">
-      {/* ── Alert Strip ── */}
-      {(pendingDocs.length > 0 || (daysSinceLast !== null && daysSinceLast > 7)) && (
-        <div className="space-y-2">
-          {pendingDocs.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-3">
-              <AlertTriangle size={18} className="text-amber-600 shrink-0" strokeWidth={1.75} />
-              <div>
-                <p className="text-sm font-semibold text-amber-800">{pendingDocs.length} documento{pendingDocs.length > 1 ? 's' : ''} pendente{pendingDocs.length > 1 ? 's' : ''}</p>
-                <p className="text-xs text-amber-600">{pendingDocs.map(d => d.name).join(', ')}</p>
-              </div>
-            </div>
-          )}
-          {daysSinceLast !== null && daysSinceLast > 7 && (
-            <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center gap-3">
-              <AlertTriangle size={18} className="text-red-600 shrink-0" strokeWidth={1.75} />
-              <div>
-                <p className="text-sm font-semibold text-red-800">Sem visita há {daysSinceLast} dias</p>
-                <p className="text-xs text-red-600">Última visita em {lastVisitDate ? format(new Date(lastVisitDate + 'T12:00:00'), 'dd/MM/yyyy') : '—'}</p>
-              </div>
-            </div>
-          )}
+    <div className="space-y-5">
+      {/* Aviso que pede ação. Documentos pendentes já aparecem na faixa de
+          destaques do topo e na Documentação abaixo (12/2026: sem repetir). */}
+      {daysSinceLast !== null && daysSinceLast > 7 && (
+        <div className="notice notice-late">
+          <AlertTriangle size={18} className="shrink-0 mt-px" strokeWidth={1.75} />
+          <div>
+            <p className="font-semibold">Sem visita há {daysSinceLast} dias</p>
+            <p className="text-xs">Última visita em {lastVisitDate ? format(new Date(lastVisitDate + 'T12:00:00'), 'dd/MM/yyyy') : '—'}</p>
+          </div>
         </div>
       )}
 
-      {/* ── Contracts ── */}
-      <div className="card p-4 space-y-3">
-        <h3 className="font-semibold text-gray-900 text-sm">Onde atua hoje</h3>
+      {/* ── Onde atua hoje ── */}
+      <Cartao titulo="Onde atua hoje" semPadding>
         {/* Só os que valem hoje: encerrado aparecia aqui como "ativo" */}
-        {ativosHoje.length === 0 && <p className="text-sm text-gray-400">{carregandoVinculos ? "Carregando…" : "Nenhum contrato ativo"}</p>}
+        {ativosHoje.length === 0 && <p className="px-4 md:px-5 py-4 text-sm text-ink-500">{carregandoVinculos ? "Carregando…" : "Nenhum contrato ativo"}</p>}
+        <ul className="divide-y divide-line-soft">
         {ativosHoje.map(l => {
           const client = l.client as { name: string } | undefined
-          const isConsultoria = l.service_type === 'Consultoria'
           return (
-            <div key={l.id} className="rounded-lg p-3 border border-ink-200">
-              <div className="flex items-center justify-between">
-                <p className="font-semibold text-sm text-gray-900">{client?.name}</p>
-                <span className="badge bg-ink-100 text-ink-700">
-                  {serviceTypeLabel(l.service_type)}
-                </span>
+            <li key={l.id} className="px-4 md:px-5 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm font-semibold text-ink-900 min-w-0">{client?.name}</p>
+                <span className="text-[13px] text-ink-500 shrink-0">{serviceTypeLabel(l.service_type)}</span>
               </div>
-              <div className="flex flex-wrap gap-2 mt-1.5">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-xs text-ink-500">
                 {/* Só o Fixo tem valor mensal combinado. Consultoria/Freela é estimativa —
                     o valor real sai da folha de ponto, então precisa ficar explícito. */}
                 {l.monthly_amount && role === 'chefe' && (
                   l.service_type === 'Fixo'
-                    ? <span className="text-xs text-gray-600 flex items-center gap-1">{formatCurrency(l.monthly_amount)}/mês</span>
-                    : <span className="text-xs text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded flex items-center gap-1"
+                    ? <span className="tnum text-ink-700">{formatCurrency(l.monthly_amount)}/mês</span>
+                    : <span className="tnum"
                         title="Estimativa — o valor real é calculado pelas horas da folha de ponto">
                         ~{formatCurrency(l.monthly_amount)}/mês estimado
                       </span>
                 )}
                 {l.weekly_hours_quota && (
-                  <span className="text-xs text-gray-600">{l.weekly_hours_quota}h por visita</span>
+                  <span className="tnum">{l.weekly_hours_quota}h por visita</span>
                 )}
                 {l.start_date && (
-                  <span className="text-xs text-gray-500">desde {formatDate(l.start_date)}</span>
+                  <span className="tnum">desde {formatDate(l.start_date)}</span>
                 )}
               </div>
-            </div>
+            </li>
           )
         })}
-      </div>
+        </ul>
+      </Cartao>
 
       {/* ── Calendar ── */}
-      <div className="card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-gray-900 text-sm">Presença no mês</h3>
+      <Cartao titulo="Presença no mês"
+        acao={
           <input
             type="month"
-            className="input w-36 text-sm py-1"
+            className="input w-40 py-1"
+            aria-label="Mês"
             value={selectedMonth}
             onChange={e => setSelectedMonth(e.target.value)}
           />
-        </div>
+        }>
 
         {/* Month stats */}
-        <p className="text-sm text-ink-700 mb-3">
+        <p className="text-sm text-ink-700 mb-4">
           <span className="font-semibold text-ink-900 tnum">{workedDaysMonth}</span> {workedDaysMonth === 1 ? 'dia trabalhado' : 'dias trabalhados'}
           {totalEarningsMonth > 0 && <> · <span className="font-semibold text-ink-900 tnum">R$ {totalEarningsMonth.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}</span> em consultoria</>}
         </p>
@@ -4454,7 +4535,7 @@ function VisaoGeral({
         <div className="max-w-md">
         <div className="grid grid-cols-7 mb-1">
           {DOW_LABELS.map(d => (
-            <div key={d} className="text-center text-xs text-gray-400 font-medium py-1">{d}</div>
+            <div key={d} className="text-center lbl py-1">{d}</div>
           ))}
         </div>
 
@@ -4497,7 +4578,7 @@ function VisaoGeral({
         </div>
         </div>
 
-        <div className="flex items-center gap-4 mt-3 text-xs text-ink-500 flex-wrap">
+        <div className="flex items-center gap-x-4 gap-y-1 mt-4 text-xs text-ink-500 flex-wrap">
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-primary-700 inline-block" /> Trabalhou</span>
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-white ring-1 ring-inset ring-primary-600 inline-block" /> Marcado, ainda sem registro</span>
           {diasEscalaMes.size > 0 && (
@@ -4505,7 +4586,7 @@ function VisaoGeral({
           )}
           <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm outline outline-2 outline-ink-900 inline-block" /> Hoje</span>
         </div>
-      </div>
+      </Cartao>
 
       {/* Detalhe do dia — visitas do portal (entrada/saída, valor, obs, relatório) */}
       {dayDetail !== null && (() => {
@@ -4521,49 +4602,49 @@ function VisaoGeral({
         const fmt = (min: number) => `${Math.floor(min / 60)}h${min % 60 > 0 ? `${min % 60}min` : ''}`
         return (
           <div className="modal-overlay" onClick={() => setDayDetail(null)}>
-            <div className="modal-box max-w-md space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="modal-box max-w-md space-y-4" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-gray-900">{formatDate(dayStr)}</h3>
-                <button onClick={() => setDayDetail(null)} className="text-gray-400 hover:text-gray-700 p-1"><X size={18} /></button>
+                <h3 className="section-title tnum">{formatDate(dayStr)}</h3>
+                <button onClick={() => setDayDetail(null)} className="btn-icon -mr-2" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
               </div>
 
               {/* Agendado (pendente) — o que ela deveria fazer neste dia */}
               {dayPlanned.length > 0 && dayVisits.length === 0 && dayPlanned.map(a => (
-                <div key={a.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-1">
+                <div key={a.id} className="rounded-lg border border-line p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-sm text-amber-900">{(a.client as { name?: string })?.name || '—'}{(a.unit as { name?: string })?.name ? ` · ${(a.unit as { name?: string }).name}` : ''}</p>
-                    <span className="badge bg-amber-100 text-amber-700 text-xs">Agendado</span>
+                    <p className="font-semibold text-sm text-ink-900">{(a.client as { name?: string })?.name || '—'}{(a.unit as { name?: string })?.name ? ` · ${(a.unit as { name?: string }).name}` : ''}</p>
+                    <Pill tom="attention">Agendado</Pill>
                   </div>
-                  <p className="text-xs text-amber-700">{a.planned_time ? `Horário: ${a.planned_time.slice(0, 5)}` : 'Sem horário definido'}{a.notes ? ` · ${a.notes}` : ''}</p>
-                  <p className="text-[11px] text-amber-600">Ainda não registrado no portal.</p>
+                  <p className="text-xs text-ink-600">{a.planned_time ? `Horário: ${a.planned_time.slice(0, 5)}` : 'Sem horário definido'}{a.notes ? ` · ${a.notes}` : ''}</p>
+                  <p className="text-xs text-ink-500">Ainda não registrado no portal.</p>
                 </div>
               ))}
 
-              {dayVisits.length === 0 && dayPlanned.length === 0 && <p className="text-sm text-gray-400">Sem registro neste dia.</p>}
+              {dayVisits.length === 0 && dayPlanned.length === 0 && <p className="text-sm text-ink-500">Sem registro neste dia.</p>}
               {dayVisits.map(v => {
                 const net = minutosLiquidos(v, intervaloDoCliente(v.client_id))
                 return (
-                  <div key={v.id} className="rounded-xl border border-gray-100 p-3 space-y-2">
+                  <div key={v.id} className="rounded-lg border border-line p-3 space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <p className="font-semibold text-sm text-gray-900">{(v.client as { name?: string })?.name || '—'}{v.unit_name ? ` · ${v.unit_name}` : ''}</p>
-                      {v.is_unavailable ? <span className="badge bg-red-100 text-red-600 text-xs">Falta</span>
-                        : v.is_holiday ? <span className="badge bg-amber-100 text-amber-700 text-xs">Feriado</span>
-                        : <span className="badge bg-green-100 text-green-700 text-xs">Trabalhou</span>}
+                      <p className="font-semibold text-sm text-ink-900">{(v.client as { name?: string })?.name || '—'}{v.unit_name ? ` · ${v.unit_name}` : ''}</p>
+                      {v.is_unavailable ? <Pill tom="late">Falta</Pill>
+                        : v.is_holiday ? <Pill tom="muted">Feriado</Pill>
+                        : <Pill tom="done">Trabalhou</Pill>}
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-center text-sm">
-                      <div className="bg-gray-50 rounded-lg py-1.5"><p className="font-semibold text-gray-800">{v.check_in?.slice(0, 5) || '—'}</p><p className="text-[10px] text-gray-400">entrada</p></div>
-                      <div className="bg-gray-50 rounded-lg py-1.5"><p className="font-semibold text-gray-800">{v.check_out?.slice(0, 5) || '—'}</p><p className="text-[10px] text-gray-400">saída</p></div>
-                      <div className="bg-gray-50 rounded-lg py-1.5"><p className="font-semibold text-gray-800">{v.check_in && v.check_out ? fmt(net) : '—'}</p><p className="text-[10px] text-gray-400">horas</p></div>
-                    </div>
+                    <dl className="grid grid-cols-3 gap-2">
+                      <div><dt className="lbl">Entrada</dt><dd className="text-sm font-semibold text-ink-900 tnum">{v.check_in?.slice(0, 5) || '—'}</dd></div>
+                      <div><dt className="lbl">Saída</dt><dd className="text-sm font-semibold text-ink-900 tnum">{v.check_out?.slice(0, 5) || '—'}</dd></div>
+                      <div><dt className="lbl">Horas</dt><dd className="text-sm font-semibold text-ink-900 tnum">{v.check_in && v.check_out ? fmt(net) : '—'}</dd></div>
+                    </dl>
                     {(v.break_start || v.break_end) && (
-                      <p className="text-xs text-gray-500">Intervalo: {v.break_start?.slice(0, 5) || '—'} às {v.break_end?.slice(0, 5) || '—'}</p>
+                      <p className="text-xs text-ink-500 tnum">Intervalo: {v.break_start?.slice(0, 5) || '—'} às {v.break_end?.slice(0, 5) || '—'}</p>
                     )}
-                    {role === 'chefe' && v.visit_rate ? <p className="text-sm font-semibold text-green-700">R$ {Number(v.visit_rate).toFixed(2)}</p> : null}
-                    {v.observations && <p className="text-sm text-gray-600"><span className="text-gray-400 text-xs">Obs:</span> {v.observations}</p>}
+                    {role === 'chefe' && v.visit_rate ? <p><Stamp>{formatCurrency(Number(v.visit_rate))}</Stamp></p> : null}
+                    {v.observations && <p className="text-sm text-ink-700"><span className="text-ink-500 text-xs">Obs:</span> {v.observations}</p>}
                     <div>
                       {v.report_url
-                        ? <SignedLink value={v.report_url} bucket="arquivos" className="btn-secondary text-xs inline-flex items-center gap-1 py-1"><FileText size={13} /> Ver relatório</SignedLink>
-                        : <span className="text-xs text-amber-600">Sem relatório anexado</span>}
+                        ? <SignedLink value={v.report_url} bucket="arquivos" className="btn-secondary btn-sm"><FileText size={14} strokeWidth={1.75} /> Ver relatório</SignedLink>
+                        : <Pill tom="attention">Sem relatório anexado</Pill>}
                     </div>
                   </div>
                 )
@@ -4575,19 +4656,21 @@ function VisaoGeral({
 
       {/* 07/12/2026 (varredura): saiu "Próximas visitas marcadas" — repetia as datas do calendário acima; a lista está na aba Agenda */}
 
-      {/* ── Document Status ── */}
+      {/* ── Documentação: aberta quando há pendência (pede ação), senão recolhida ── */}
       {docs.length > 0 && (
-        <div className="card p-4 space-y-2">
-          <h3 className="font-semibold text-gray-900 text-sm">Documentação</h3>
-          <div className="grid grid-cols-2 gap-1.5">
+        <Secao titulo="Documentação" aberta={pendingDocs.length > 0}
+          resumo={pendingDocs.length > 0 ? `${pendingDocs.length} pendente${pendingDocs.length > 1 ? 's' : ''}` : `${docs.length}`}>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
             {docs.map(d => (
-              <div key={d.id} className={`flex items-center gap-2 p-2 rounded-lg text-xs ${d.status === 'Entregue' ? 'bg-green-50 text-green-700' : d.status === 'Pendente' ? 'bg-amber-50 text-amber-700' : 'bg-gray-50 text-gray-400'}`}>
-                <span>{d.status === 'Entregue' ? '✓' : d.status === 'Pendente' ? '!' : '—'}</span>
+              <li key={d.id} className={`flex items-center gap-2 text-sm min-w-0 ${d.status === 'Não se aplica' ? 'text-ink-500' : 'text-ink-900'}`}>
+                <span className={`dot ${DOC_DOT[d.status as DocStatus] || 'dot-muted'}`} aria-hidden="true" />
                 <span className="truncate">{d.name}</span>
-              </div>
+                {d.status === 'Pendente' && <span className="text-xs text-[color:var(--attention-ink)] shrink-0">pendente</span>}
+                {d.status === 'Não se aplica' && <span className="sr-only">não se aplica</span>}
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Secao>
       )}
     </div>
   )
@@ -4754,43 +4837,40 @@ function FolhaResumo({ employeeId, employeeName, links, payMonth, onMonthChange 
   }
 
   return (
-    <div className="card p-5 space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h3 className="font-semibold">Resumo da Folha de Ponto</h3>
-          <p className="text-xs text-gray-400">Dias trabalhados e o que precisa de atenção no mês.</p>
-        </div>
+    <Cartao titulo="Resumo da folha de ponto" semPadding
+      acao={
         <div className="flex items-center gap-2">
-          <input className="input w-36 text-sm" type="month" value={payMonth} onChange={e => onMonthChange(e.target.value)} />
-          <button onClick={downloadPDF} className="btn-secondary text-sm flex items-center gap-1.5"><Download size={14} />PDF</button>
+          <input className="input w-40 py-1" type="month" aria-label="Mês" value={payMonth} onChange={e => onMonthChange(e.target.value)} />
+          <button onClick={downloadPDF} className="btn-secondary btn-sm"><Download size={14} strokeWidth={1.75} />PDF</button>
         </div>
-      </div>
+      }>
+      {summaries.length === 0 && <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhum vínculo cadastrado.</p>}
 
-      {summaries.length === 0 && <p className="text-sm text-gray-400">Nenhum vínculo cadastrado.</p>}
-
+      <ul className="divide-y divide-line-soft">
       {summaries.map(s => (
-        <div key={s.link.id} className={`rounded-xl p-4 border ${s.isConsultoria ? 'bg-white border-ink-200' : 'bg-white border-ink-200'}`}>
-          <div className="flex items-center justify-between mb-2">
-            <p className="font-semibold text-sm">{s.link.client?.name}</p>
-            <span className={`badge text-xs ${s.isConsultoria ? 'bg-ink-100 text-ink-700' : 'bg-blue-100 text-blue-700'}`}>{s.link.service_type}</span>
+        <li key={s.link.id} className="px-4 md:px-5 py-4">
+          <div className="flex items-baseline justify-between gap-3 mb-2">
+            <p className="font-semibold text-sm text-ink-900">{s.link.client?.name}</p>
+            <span className="text-[13px] text-ink-500 shrink-0">{s.link.service_type}</span>
           </div>
 
           {s.isConsultoria ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <div className="flex items-center gap-2 flex-wrap">
                   {s.expectedVisits ? (
-                    <span className={`font-semibold ${s.v.length >= s.expectedVisits ? 'text-green-700' : s.v.length >= s.expectedVisits * 0.75 ? 'text-amber-600' : 'text-red-600'}`}>
+                    // Completo = feito · perto (75%) = atenção · abaixo = atraso
+                    <span className={`font-semibold tnum ${s.v.length >= s.expectedVisits ? 'text-primary-700' : s.v.length >= s.expectedVisits * 0.75 ? 'text-[color:var(--attention-ink)]' : 'text-red-700'}`}>
                       {s.v.length}/{s.expectedVisits} visitas
                     </span>
                   ) : (
-                    <span className="text-gray-600">{s.v.length} visita(s)</span>
+                    <span className="text-ink-700 tnum">{s.v.length} visita(s)</span>
                   )}
                   {s.monthlyHoursQuota && (
-                    <span className="text-xs text-gray-400">({fmtH(s.totalHoursConsultoria)} de {fmtH(s.monthlyHoursQuota)} h)</span>
+                    <span className="text-xs text-ink-500 tnum">({fmtH(s.totalHoursConsultoria)} de {fmtH(s.monthlyHoursQuota)} h)</span>
                   )}
                 </div>
-                <span className="font-bold text-green-700">R$ {s.earnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                <Stamp>R$ {s.earnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</Stamp>
               </div>
               {(() => {
                 const weeklyQ = Number((s.link as { weekly_hours_quota?: number }).weekly_hours_quota) || 0
@@ -4801,23 +4881,23 @@ function FolhaResumo({ employeeId, employeeName, links, payMonth, onMonthChange 
                 }) : []
                 if (overVisits.length === 0) return null
                 return (
-                  <div className="bg-amber-50 border border-amber-300 rounded-lg p-2 text-xs text-amber-800">
-                    <strong>{overVisits.length} visita(s) excederam o combinado semanal de {fmtH(weeklyQ)}</strong> — o responsável precisa definir se o excedente será pago.
+                  <div className="notice text-xs">
+                    <span><strong>{overVisits.length} visita(s) excederam o combinado semanal de {fmtH(weeklyQ)}</strong> — o responsável precisa definir se o excedente será pago.</span>
                   </div>
                 )
               })()}
               {s.monthlyHoursQuota && s.totalHoursConsultoria < s.monthlyHoursQuota - 0.1 && (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-2 text-xs text-red-700">
-                  ↓ <strong>Abaixo do combinado: {fmtH(s.totalHoursConsultoria)} de {fmtH(s.monthlyHoursQuota)} h</strong> — desconto proporcional de {((1 - s.totalHoursConsultoria / s.monthlyHoursQuota) * 100).toFixed(0)}% aplicável.
+                <div className="notice notice-late text-xs">
+                  <span><strong>Abaixo do combinado: {fmtH(s.totalHoursConsultoria)} de {fmtH(s.monthlyHoursQuota)} h</strong> — desconto proporcional de {((1 - s.totalHoursConsultoria / s.monthlyHoursQuota) * 100).toFixed(0)}% aplicável.</span>
                 </div>
               )}
               {s.expectedVisits && s.v.length < s.expectedVisits && !s.monthlyHoursQuota && (
-                <p className="text-xs text-amber-600">Faltam {s.expectedVisits - s.v.length} visita(s) para completar o mês</p>
+                <p className="text-xs text-[color:var(--attention-ink)]">Faltam {s.expectedVisits - s.v.length} visita(s) para completar o mês</p>
               )}
               {s.v.length > 0 && (
-                <div className="flex flex-wrap gap-1 mt-1">
+                <div className="flex flex-wrap gap-1.5 pt-1">
                   {s.v.map(x => (
-                    <span key={x.id} className="text-xs bg-white border border-ink-200 text-ink-700 px-2 py-0.5 rounded-full">
+                    <span key={x.id} className="text-xs bg-white border border-line text-ink-700 px-2 py-0.5 rounded-full tnum">
                       {formatDate(x.visit_date)}{x.unit_name ? ` · ${x.unit_name}` : ''}{x.visit_rate ? ` · R$ ${Number(x.visit_rate).toFixed(0)}` : ''}
                     </span>
                   ))}
@@ -4826,53 +4906,50 @@ function FolhaResumo({ employeeId, employeeName, links, payMonth, onMonthChange 
             </div>
           ) : (
             // Fixo: só o que importa (faltas, dias extras, horas extras). Sem exceções = trabalhando normal.
-            <div className="space-y-1.5 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-gray-600">{s.worked.length} dia(s) trabalhado(s)</span>
-              </div>
+            <div className="text-sm">
+              <p className="text-ink-700 tnum">{s.worked.length} dia(s) trabalhado(s)</p>
               {s.faltas.length === 0 && s.extraDays.length === 0 && s.extraHours <= 0.05 && s.faltaAvisos.length === 0 && s.trocas.length === 0 ? (
-                <p className="text-green-700 text-xs flex items-center gap-1">✓ Trabalhando normalmente — sem exceções neste mês.</p>
+                <p className="mt-1.5 text-xs text-ink-500"><Pill tom="done">Trabalhando normalmente</Pill> — sem exceções neste mês.</p>
               ) : (
-                <div className="space-y-1">
+                <div className="mt-1">
                   {s.extraDays.length > 0 && (
-                    <div className="flex items-center justify-between bg-white/60 rounded px-2 py-1">
-                      <span className="text-green-700">{s.extraDays.length} dia(s) extra</span>
-                      <span className="font-semibold text-green-800">+ R$ {s.extraDaysTotal.toFixed(2)}</span>
+                    <div className="leader">
+                      <span>{s.extraDays.length} dia(s) extra</span><i />
+                      <b><Stamp>+ R$ {s.extraDaysTotal.toFixed(2)}</Stamp></b>
                     </div>
                   )}
                   {s.extraHours > 0.05 && (
-                    <div className="flex items-center justify-between bg-white/60 rounded px-2 py-1">
-                      <span className="text-green-700">⏱ {fmtH(s.extraHours)} hora extra{s.hourlyRate ? ` (R$ ${s.hourlyRate.toFixed(2)}/h)` : ''}</span>
-                      {s.extraHoursValue ? <span className="font-semibold text-green-800">+ R$ {s.extraHoursValue.toFixed(2)}</span> : null}
+                    <div className="leader">
+                      <span className="tnum">{fmtH(s.extraHours)} hora extra{s.hourlyRate ? ` (R$ ${s.hourlyRate.toFixed(2)}/h)` : ''}</span><i />
+                      {s.extraHoursValue ? <b><Stamp>+ R$ {s.extraHoursValue.toFixed(2)}</Stamp></b> : null}
                     </div>
                   )}
                   {s.faltas.length > 0 && (
-                    <div className="bg-white/60 rounded px-2 py-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-red-700">{s.faltas.length} falta(s)</span>
-                      </div>
-                      <p className="text-xs text-red-500 mt-0.5">{s.faltas.map(f => `${formatDate(f.visit_date)}${(f as { unavailability_reason?: string }).unavailability_reason ? ` (${(f as { unavailability_reason?: string }).unavailability_reason})` : ''}`).join(', ')}</p>
+                    <div className="py-2.5 border-t border-line-soft">
+                      <span className="font-medium text-red-700">{s.faltas.length} falta(s)</span>
+                      <p className="text-xs text-ink-600 mt-0.5 tnum">{s.faltas.map(f => `${formatDate(f.visit_date)}${(f as { unavailability_reason?: string }).unavailability_reason ? ` (${(f as { unavailability_reason?: string }).unavailability_reason})` : ''}`).join(', ')}</p>
                     </div>
                   )}
                   {s.faltaAvisos.length > 0 && (
-                    <div className="bg-white/60 rounded px-2 py-1">
-                      <span className="text-red-700">Falta(s) avisada(s) pela agenda</span>
-                      <p className="text-xs text-red-500 mt-0.5">{s.faltaAvisos.map(n => `${formatDate(n.notice_date)}${n.reason ? ` (${n.reason})` : ''}`).join(', ')}</p>
+                    <div className="py-2.5 border-t border-line-soft">
+                      <span className="font-medium text-red-700">Falta(s) avisada(s) pela agenda</span>
+                      <p className="text-xs text-ink-600 mt-0.5 tnum">{s.faltaAvisos.map(n => `${formatDate(n.notice_date)}${n.reason ? ` (${n.reason})` : ''}`).join(', ')}</p>
                     </div>
                   )}
                   {s.trocas.length > 0 && (
-                    <div className="bg-white/60 rounded px-2 py-1">
-                      <span className="text-amber-700">Troca(s) de dia</span>
-                      <p className="text-xs text-amber-600 mt-0.5">{s.trocas.map(n => `folga ${formatDate(n.notice_date)} → trabalha ${n.swap_work_date ? formatDate(n.swap_work_date) : '?'}`).join(' · ')}</p>
+                    <div className="py-2.5 border-t border-line-soft">
+                      <span className="font-medium text-[color:var(--attention-ink)]">Troca(s) de dia</span>
+                      <p className="text-xs text-ink-600 mt-0.5 tnum">{s.trocas.map(n => `folga ${formatDate(n.notice_date)} → trabalha ${n.swap_work_date ? formatDate(n.swap_work_date) : '?'}`).join(' · ')}</p>
                     </div>
                   )}
                 </div>
               )}
             </div>
           )}
-        </div>
+        </li>
       ))}
-    </div>
+      </ul>
+    </Cartao>
   )
 }
 
@@ -4999,76 +5076,74 @@ function PortalTab({ employeeId, employee }: { employeeId: string; employee: Rec
   ].filter(Boolean) as string[]
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Access card */}
-      <div className="card p-5 space-y-4">
-        <div className="flex items-start justify-between">
-          <div>
-            <h3 className="font-semibold">Acesso ao Portal</h3>
-            <p className="text-sm text-gray-500 mt-0.5">O nutricionista acessa em <strong>/portal</strong> com CPF + senha</p>
-          </div>
-          <span className={`badge ${impedimentos.length === 0 && hasPin ? 'bg-green-100 text-green-700' : impedimentos.length ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-500'}`}>
-            {impedimentos.length === 0 && hasPin ? '✓ Consegue entrar' : impedimentos.length ? '✕ Não consegue entrar' : 'Sem acesso'}
-          </span>
-        </div>
-
+      <Cartao titulo="Acesso ao portal"
+        acao={impedimentos.length === 0 && hasPin
+          ? <Pill tom="done">Consegue entrar</Pill>
+          : impedimentos.length ? <Pill tom="attention">Não consegue entrar</Pill> : <Pill tom="muted">Sem acesso</Pill>}>
+        <div className="space-y-4">
         {impedimentos.length > 0 && (
-          <div className="rounded-xl border-2 border-red-200 bg-red-50 p-3">
-            <p className="text-sm font-semibold text-red-800 mb-1">Por que não consegue entrar:</p>
-            <ul className="text-xs text-red-700 space-y-1 list-disc list-inside leading-snug">
-              {impedimentos.map((m, i) => <li key={i}>{m}</li>)}
-            </ul>
+          <div className="notice">
+            <AlertTriangle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-semibold mb-1">Por que não consegue entrar:</p>
+              <ul className="text-[13px] space-y-1 list-disc list-inside leading-snug">
+                {impedimentos.map((m, i) => <li key={i}>{m}</li>)}
+              </ul>
+            </div>
           </div>
         )}
 
         {impedimentos.length === 0 && hasPin && (
-          <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">
+          <p className="text-xs text-ink-600">
             Nada bloqueando. Se ela ainda não entrar, é a senha —
             defina uma nova abaixo (isso também destrava quem errou 5 vezes).
           </p>
         )}
 
-        <div className="bg-gray-50 rounded-lg p-3 space-y-1.5 text-sm">
-          <div className="flex justify-between">
-            <span className="text-gray-500">Link:</span>
-            <span className="font-mono text-primary-600">{window.location.origin}/portal</span>
+        <dl className="rounded-lg border border-line divide-y divide-line-soft text-sm">
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <dt className="text-ink-500">Link</dt>
+            <dd className="text-primary-700 tnum break-all text-right">{window.location.origin}/portal</dd>
           </div>
-          <div className="flex justify-between">
-            <span className="text-gray-500">CPF (login):</span>
-            <span className="font-mono">{cpf}</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <dt className="text-ink-500">CPF (login)</dt>
+            <dd className="tnum text-ink-900">{cpf}</dd>
           </div>
-          <div className="flex justify-between items-center">
-            <span className="text-gray-500">Senha:</span>
-            <span className={lastPin ? 'font-mono' : ''}>{lastPin ? lastPin : tipoSenha === 'padrao' ? 'senha padrão do portal' : tipoSenha === 'propria' ? 'senha própria (••••••)' : hasPin ? '•••••• (definida)' : '—'}</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <dt className="text-ink-500">Senha</dt>
+            <dd className={`text-right ${lastPin ? 'font-mono text-ink-900' : 'text-ink-700'}`}>{lastPin ? lastPin : tipoSenha === 'padrao' ? 'senha padrão do portal' : tipoSenha === 'propria' ? 'senha própria (••••••)' : hasPin ? '•••••• (definida)' : '—'}</dd>
           </div>
-        </div>
+        </dl>
 
         {lastPin ? (
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-700">
-            Anote/copie agora — por segurança a senha é guardada criptografada e <strong>não pode ser revelada depois</strong>. Se perder, gere uma nova.
+          <div className="notice text-xs">
+            <span>Anote/copie agora — por segurança a senha é guardada criptografada e <strong>não pode ser revelada depois</strong>. Se perder, gere uma nova.</span>
           </div>
         ) : hasPin ? (
-          <p className="text-xs text-gray-400">
+          <p className="hint">
             A senha fica criptografada (não dá pra revelar). Se o colaborador esquecer, defina uma nova abaixo.
             {' '}Definir uma senha nova também <strong>destrava</strong> quem errou 5 vezes e ficou bloqueado.
           </p>
         ) : null}
 
         {(lastPin || hasPin) && (
-          <button onClick={copyAccess} className="btn-secondary w-full text-sm" disabled={!lastPin && !hasPin}>
+          <button onClick={copyAccess} className="btn-secondary w-full" disabled={!lastPin && !hasPin}>
             {copied ? 'Copiado' : 'Copiar dados de acesso para enviar'}
           </button>
         )}
 
-        <div className="border-t pt-4 space-y-2">
+        <div className="border-t border-line pt-4 space-y-2">
           {tipoSenha === 'propria' && (
-            <button onClick={voltarParaPadrao} disabled={voltando} className="btn-secondary w-full text-sm mb-2">
+            <button onClick={voltarParaPadrao} disabled={voltando} className="btn-secondary w-full mb-2">
               {voltando ? 'Voltando…' : 'Voltar para a senha padrão'}
             </button>
           )}
-          <label className="label">{tipoSenha === 'padrao' ? 'Dar uma senha própria a esta pessoa (opcional)' : hasPin ? 'Alterar senha' : 'Criar senha de acesso'}</label>
+          <label className="label" htmlFor="portal-nova-senha">{tipoSenha === 'padrao' ? 'Dar uma senha própria a esta pessoa (opcional)' : hasPin ? 'Alterar senha' : 'Criar senha de acesso'}</label>
           <div className="flex gap-2">
             <input
+              id="portal-nova-senha"
               className="input flex-1"
               type="text"
               placeholder="Mínimo 6 caracteres"
@@ -5081,31 +5156,29 @@ function PortalTab({ employeeId, employee }: { employeeId: string; employee: Rec
             </button>
           </div>
         </div>
-      </div>
-
-      {/* Visit history */}
-      <div className="card p-5 space-y-3">
-        <h3 className="font-semibold">Visitas Registradas</h3>
-        {visits?.length === 0 && (
-          <p className="text-sm text-gray-400">Nenhuma visita registrada ainda</p>
-        )}
-        <div className="space-y-2">
-          {visits?.map(v => (
-            <div key={v.id} className="flex items-start justify-between p-3 bg-gray-50 rounded-lg">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">{formatDate(v.visit_date)}</span>
-                  <span className="text-xs text-gray-500 bg-white border rounded-full px-2 py-0.5">
-                    {v.check_in?.slice(0, 5)} — {v.check_out?.slice(0, 5)}
-                  </span>
-                </div>
-                <p className="text-xs text-primary-600 mt-0.5">{(v as { client?: { name: string } }).client?.name}</p>
-                {v.observations && <p className="text-xs text-gray-500 mt-1">{v.observations}</p>}
-              </div>
-            </div>
-          ))}
         </div>
-      </div>
+      </Cartao>
+
+      {/* Visit history: consulta, fica recolhida (últimas 30) */}
+      <Secao titulo="Visitas registradas" semPadding resumo={visits?.length ? `${visits.length}` : undefined}>
+        {visits?.length === 0 && (
+          <p className="px-4 md:px-5 py-4 text-sm text-ink-500">Nenhuma visita registrada ainda</p>
+        )}
+        <ul className="divide-y divide-line-soft">
+          {visits?.map(v => (
+            <li key={v.id} className="px-4 md:px-5 py-3">
+              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+                <Stamp>{formatDate(v.visit_date)}</Stamp>
+                <span className="text-xs text-ink-500 tnum">
+                  {v.check_in?.slice(0, 5)} — {v.check_out?.slice(0, 5)}
+                </span>
+                <span className="text-sm text-ink-900">{(v as { client?: { name: string } }).client?.name}</span>
+              </div>
+              {v.observations && <p className="text-xs text-ink-500 mt-1">{v.observations}</p>}
+            </li>
+          ))}
+        </ul>
+      </Secao>
     </div>
   )
 }
@@ -5121,14 +5194,14 @@ function CampoAjuda({ valor, periodo, onValor, onPeriodo, comDatas }: {
 }) {
   const n = Number(valor) || 0
   return (
-    <div className="rounded-lg border border-ink-200 bg-white p-3 space-y-2">
-      <label className="label !mb-0">Ajuda de custo <span className="text-gray-400 font-normal">(vazio = sem ajuda)</span></label>
+    <div className="rounded-lg border border-line bg-white p-3 space-y-2">
+      <label className="label !mb-0">Ajuda de custo <span className="text-ink-500 font-normal">(vazio = sem ajuda)</span></label>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <input className="input" type="number" step="0.01" min="0" inputMode="decimal" placeholder="R$ 0,00" value={valor} onChange={e => onValor(e.target.value)} />
         <div className="flex rounded-lg border border-ink-200 p-0.5 bg-ink-50">
           {([['mes', 'Mensal'], ['semana', 'Semanal']] as const).map(([v, t]) => (
             <button key={v} type="button" onClick={() => onPeriodo(v)} disabled={comDatas && v === 'mes' && periodo !== 'mes'}
-              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition-colors disabled:opacity-40 ${periodo === v ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-700'}`}>{t}</button>
+              className={`flex-1 py-1.5 text-sm rounded-md font-medium transition-colors disabled:opacity-40 ${periodo === v ? 'bg-white text-ink-900 ring-1 ring-line' : 'text-ink-500 hover:text-ink-700'}`}>{t}</button>
           ))}
         </div>
       </div>
@@ -5143,18 +5216,25 @@ function CampoAjuda({ valor, periodo, onValor, onPeriodo, comDatas }: {
   )
 }
 
-/** Um bloco do cartão do vínculo: rótulo pequeno, valor e uma linha de explicação */
-function InfoVinculo({ rotulo, valor, sub, destaque, alerta, acao }: {
+/** Um par do cartão do vínculo: rótulo, valor e uma linha de explicação (dentro de um <dl>).
+ *  12/2026: sem caixinha colorida em volta; o que falta vira situação "atenção". */
+function InfoVinculo({ rotulo, valor, sub, alerta, acao }: {
   rotulo: string; valor: string; sub?: string; destaque?: boolean; alerta?: boolean; acao?: { texto: string; onClick: () => void }
 }) {
   return (
-    <div className={`rounded-lg border px-3 py-2 min-w-0 ${alerta ? 'border-amber-300 bg-amber-50' : destaque ? 'border-blue-200 bg-blue-50/50' : 'border-ink-100 bg-ink-50/50'}`}>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-ink-500">{rotulo}</p>
-        {acao && <button className="text-[11px] font-medium text-primary-700 hover:underline shrink-0" onClick={acao.onClick}>{acao.texto}</button>}
-      </div>
-      <p className={`text-sm font-semibold truncate ${alerta ? 'text-amber-800' : 'text-ink-900'}`} title={valor}>{valor}</p>
-      {sub && <p className="text-[11px] text-ink-500 leading-snug">{sub}</p>}
+    <div className="min-w-0">
+      <dt className="lbl flex items-center justify-between gap-2">
+        <span>{rotulo}</span>
+        {acao && (
+          <button className="normal-case tracking-normal text-xs font-semibold text-primary-700 hover:underline underline-offset-2 shrink-0" onClick={acao.onClick}>
+            {acao.texto}
+          </button>
+        )}
+      </dt>
+      <dd className="mt-0.5 text-sm font-semibold text-ink-900 tnum break-words">
+        {alerta ? <Pill tom="attention">{valor}</Pill> : valor}
+      </dd>
+      {sub && <dd className="mt-0.5 text-xs text-ink-500 leading-snug">{sub}</dd>}
     </div>
   )
 }
@@ -5175,7 +5255,7 @@ function CampoDatasCombinadas({ parcelas, ini, fim, dia, onChange }: {
   const problemas = ligado ? problemasDasParcelas(lista, fim) : []
   const muda = (i: number, m: Partial<Parcela>) => onChange(lista.map((p, j) => j === i ? { ...p, ...m } : p))
   return (
-    <div className="mt-2 rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs">
+    <div className="mt-2 rounded-lg border border-line bg-ink-50/60 px-3 py-2.5 text-xs">
       <p className="text-ink-700">Só sai pagamento nestas datas. Nos outros meses não sai nada.</p>
       {ligado && (
         <div className="mt-2 space-y-1.5">
@@ -5229,11 +5309,11 @@ function sugerirOuVazio(ini: string, fim: string, mensal: number, dia: number): 
 function ComoRecebe({ datas, podeDatas, onDatas }: { datas: boolean; podeDatas: boolean; onDatas: (on: boolean) => void }) {
   return (
     <div className="mb-2">
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70">
+      <div className="flex gap-1 p-0.5 rounded-lg border border-line bg-[var(--ground)]">
         {([[false, 'Todo mês', 'dia 8, 15 ou 20'], [true, 'Datas combinadas', 'só nas datas do contrato']] as const).map(([v, t, sub]) => (
           <button key={t} type="button" disabled={v && !podeDatas}
             onClick={() => { if (v !== datas) onDatas(v) }}
-            className={`flex-1 rounded-lg px-2 py-1.5 text-left disabled:opacity-50 ${datas === v ? 'bg-white shadow-sm' : ''}`}>
+            className={`flex-1 rounded-lg px-2 py-1.5 text-left disabled:opacity-50 ${datas === v ? 'bg-white ring-1 ring-line' : ''}`}>
             <span className={`block text-sm font-medium ${datas === v ? 'text-ink-900' : 'text-ink-500'}`}>{t}</span>
             <span className="block text-[11px] text-ink-500">{sub}</span>
           </button>

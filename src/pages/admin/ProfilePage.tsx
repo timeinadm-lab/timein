@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
-import { User, Lock, Eye, EyeOff, Camera, Check } from 'lucide-react'
+import { User, Lock, Eye, EyeOff, Camera } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { SignedImage } from '../../components/ui/SignedFile'
+import { PageHeader, Cartao } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 export default function ProfilePage() {
@@ -70,119 +71,126 @@ export default function ProfilePage() {
 
   const photo = profile?.photo_url
 
+  // Repaginação 12/2026: PageHeader, foto + nome num cartão e a troca de senha
+  // em outro, com o botão à direita como no resto do sistema.
   return (
-    <div className="space-y-6 max-w-lg">
-      <div>
-        <p className="eyebrow mb-1">Conta</p>
-        <h1 className="page-title">Meu Perfil</h1>
-      </div>
+    <div className="space-y-5 max-w-xl">
+      <PageHeader title="Meu perfil" />
 
       {/* Foto + nome */}
-      <div className="card p-5 space-y-4">
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => photoRef.current?.click()}
-            disabled={uploading}
-            className="relative w-20 h-20 rounded-full overflow-hidden flex-shrink-0 group ring-2 ring-white shadow-soft disabled:opacity-60"
-            title="Trocar foto"
-          >
-            {photo ? (
-              <SignedImage value={photo} bucket="fotos de funcionários" alt={profile?.full_name || 'foto'}
-                className="w-full h-full object-cover" />
-            ) : (
-              <span className="w-full h-full bg-primary-100 flex items-center justify-center text-primary-700">
-                <User size={30} />
-              </span>
-            )}
-            <span className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-              <Camera size={20} className="text-white" />
-            </span>
-          </button>
-          <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={e => { const f = e.target.files?.[0]; if (f) handlePhoto(f); e.target.value = '' }} />
-
-          <div className="min-w-0">
-            <p className="text-sm text-ink-400">{profile?.email || '—'}</p>
-            <span className={`badge mt-1 ${role === 'chefe' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
-              {isContabilidade ? 'Contabilidade' : role === 'chefe' ? 'Chefe' : 'Recrutador'}
-            </span>
-            <button type="button" onClick={() => photoRef.current?.click()} disabled={uploading}
-              className="block text-xs text-primary-600 hover:underline font-medium mt-1.5 disabled:opacity-60">
-              {uploading ? 'Enviando foto...' : photo ? 'Trocar foto' : 'Adicionar foto'}
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <label className="label">Seu nome</label>
-          <div className="flex gap-2">
-            <input
-              className="input"
-              value={name}
-              placeholder="Como você quer aparecer no sistema"
-              onChange={e => setName(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && nameChanged) handleSaveName() }}
-            />
+      <Cartao>
+        <div className="space-y-5">
+          <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={handleSaveName}
-              disabled={!nameChanged || savingName}
-              className="btn-primary px-3 flex-shrink-0 disabled:opacity-40"
+              onClick={() => photoRef.current?.click()}
+              disabled={uploading}
+              className="relative w-16 h-16 rounded-full overflow-hidden flex-shrink-0 group border border-line disabled:opacity-60"
+              title="Trocar foto"
+              aria-label={photo ? 'Trocar foto' : 'Adicionar foto'}
             >
-              {savingName ? '...' : <Check size={16} />}
+              {photo ? (
+                <SignedImage value={photo} bucket="fotos de funcionários" alt={profile?.full_name || 'foto'}
+                  className="w-full h-full object-cover" />
+              ) : (
+                <span className="w-full h-full bg-ink-100 flex items-center justify-center text-ink-400">
+                  <User size={26} strokeWidth={1.75} />
+                </span>
+              )}
+              <span className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <Camera size={18} strokeWidth={1.75} className="text-white" />
+              </span>
             </button>
-          </div>
-          <p className="text-xs text-ink-400 mt-1">
-            É este nome que aparece nos compromissos da agenda e como responsável.
-          </p>
-        </div>
-      </div>
+            <input ref={photoRef} type="file" accept="image/*" className="hidden"
+              onChange={e => { const f = e.target.files?.[0]; if (f) handlePhoto(f); e.target.value = '' }} />
 
-      {/* Alterar senha */}
-      <div className="card p-5 space-y-4">
-        <div className="flex items-center gap-2 text-ink-700 font-semibold">
-          <Lock size={18} />
-          Alterar Senha
-        </div>
-
-        <form onSubmit={handleChangePassword} className="space-y-3">
-          <div>
-            <label className="label">Nova Senha</label>
-            <div className="relative">
-              <input
-                type={showPass ? 'text' : 'password'}
-                className="input pr-10"
-                placeholder="Mínimo 6 caracteres"
-                value={form.newPass}
-                onChange={e => setForm(f => ({ ...f, newPass: e.target.value }))}
-                required
-                minLength={6}
-              />
-              <button type="button" onClick={() => setShowPass(v => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-400 hover:text-ink-600">
-                {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm text-ink-900 truncate">{profile?.email || '—'}</p>
+              <p className="text-[13px] text-ink-500">
+                {isContabilidade ? 'Contabilidade' : role === 'chefe' ? 'Chefe' : 'Recrutador'}
+              </p>
+              <button type="button" onClick={() => photoRef.current?.click()} disabled={uploading}
+                className="link-action disabled:opacity-60">
+                {uploading ? 'Enviando foto...' : photo ? 'Trocar foto' : 'Adicionar foto'}
               </button>
             </div>
           </div>
 
           <div>
-            <label className="label">Confirmar Nova Senha</label>
-            <input
-              type={showPass ? 'text' : 'password'}
-              className="input"
-              placeholder="Repita a nova senha"
-              value={form.confirm}
-              onChange={e => setForm(f => ({ ...f, confirm: e.target.value }))}
-              required
-            />
+            <label className="label" htmlFor="perfil-nome">Seu nome</label>
+            <div className="flex gap-2">
+              <input
+                id="perfil-nome"
+                className="input"
+                value={name}
+                placeholder="Como você quer aparecer no sistema"
+                onChange={e => setName(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && nameChanged) handleSaveName() }}
+              />
+              <button
+                type="button"
+                onClick={handleSaveName}
+                disabled={!nameChanged || savingName}
+                className="btn-primary flex-shrink-0"
+              >
+                {savingName ? '...' : 'Salvar'}
+              </button>
+            </div>
+            <p className="hint">
+              É este nome que aparece nos compromissos da agenda e como responsável.
+            </p>
+          </div>
+        </div>
+      </Cartao>
+
+      {/* Alterar senha */}
+      <Cartao titulo={<><Lock size={16} strokeWidth={1.75} className="text-ink-400" />Alterar senha</>}>
+        <form onSubmit={handleChangePassword} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="perfil-senha">Nova senha</label>
+              <div className="relative">
+                <input
+                  id="perfil-senha"
+                  type={showPass ? 'text' : 'password'}
+                  className="input pr-11"
+                  placeholder="Mínimo 6 caracteres"
+                  value={form.newPass}
+                  onChange={e => setForm(f => ({ ...f, newPass: e.target.value }))}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                />
+                <button type="button" onClick={() => setShowPass(v => !v)}
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-700"
+                  aria-label={showPass ? 'Esconder senha' : 'Mostrar senha'}>
+                  {showPass ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="label" htmlFor="perfil-senha-confirma">Confirmar nova senha</label>
+              <input
+                id="perfil-senha-confirma"
+                type={showPass ? 'text' : 'password'}
+                className="input"
+                placeholder="Repita a nova senha"
+                value={form.confirm}
+                onChange={e => setForm(f => ({ ...f, confirm: e.target.value }))}
+                required
+                autoComplete="new-password"
+              />
+            </div>
           </div>
 
-          <button type="submit" className="btn-primary w-full" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar Nova Senha'}
-          </button>
+          <div className="flex justify-end">
+            <button type="submit" className="btn-primary w-full sm:w-auto" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar nova senha'}
+            </button>
+          </div>
         </form>
-      </div>
+      </Cartao>
     </div>
   )
 }

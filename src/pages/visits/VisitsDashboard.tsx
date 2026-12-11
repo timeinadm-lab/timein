@@ -1,19 +1,41 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { format, startOfMonth, endOfMonth, differenceInDays } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 import {
-  AlertTriangle, CheckCircle, Clock, ChevronDown, ChevronUp,
-  User, DollarSign, AlertCircle, MessageCircle, Send, ClipboardList, Zap,
+  ChevronDown, ChevronUp, User, AlertCircle, MessageCircle, Send, ClipboardList,
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatDate, tipoDoVinculo } from '../../lib/utils'
 import { SignedLink } from '../../components/ui/SignedFile'
+import { EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Fatos, Fato, Pill, Stamp } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 type VisitTab = 'consultoria' | 'fixos' | 'freelas' | 'duvidas'
+
+// Repaginação 12/2026 (visual "Cartão de ponto"): só apresentação — nenhuma
+// conta desta tela mudou e todo valor continua visível.
+const COR_AVISO: Record<Tom, string> = {
+  late: 'text-red-700', attention: 'text-amber-700', done: 'text-primary-700',
+  today: 'text-ink-900', muted: 'text-ink-400', info: 'text-ink-700',
+}
+/** Frase de situação com pontinho (quebra linha; não vira carimbo) */
+function Aviso({ tom, children }: { tom: Tom; children: ReactNode }) {
+  return (
+    <p className={`flex items-start gap-1.5 text-left text-[13px] leading-[18px] ${COR_AVISO[tom]}`}>
+      <span className={`dot dot-${tom} mt-[5px]`} />
+      <span className="min-w-0">{children}</span>
+    </p>
+  )
+}
+/** Célula vazia não vira linha em branco no cartão do celular */
+const someNoCelular = (temConteudo: unknown) => (temConteudo ? '' : ' max-md:!hidden')
+/** Linha de detalhe (abre embaixo da pessoa): ocupa a largura toda */
+const CELULA_DETALHE = '!p-0 max-md:!block !font-normal !text-left'
 
 export default function VisitsDashboard() {
   const [month, setMonth] = useState(format(new Date(), 'yyyy-MM'))
@@ -238,158 +260,124 @@ export default function VisitsDashboard() {
       (q2Visits > 0 && q1Visits === 0)
     )
 
+    const horasTexto = empHours > 0
+      ? `${Math.floor(empHours)}h${Math.round((empHours % 1) * 60) > 0 ? Math.round((empHours % 1) * 60) + 'min' : ''}${monthlyQuota ? ` de ${monthlyQuota}h/mês` : ''}`
+      : ''
+    const primeiroCliente = empLinks.length > 0 ? (empLinks[0] as { client?: { name: string } }).client?.name : ''
+    const clientesTexto = `${empLinks.length} cliente${empLinks.length !== 1 ? 's' : ''}${primeiroCliente ? ` · ${primeiroCliente}` : ''}`
+    const colunas = isChefe ? 6 : 5
+
     return (
-      <div key={emp.id} className={`card overflow-hidden border-l-4 ${
-        openEmp.length > 0 ? 'border-l-red-500' :
-        alertLevel === 'ok' ? 'border-l-green-400' :
-        alertLevel === 'danger' ? 'border-l-red-400' :
-        alertLevel === 'never' || alertLevel === 'no_prazo' ? 'border-l-gray-300' : 'border-l-amber-400'
-      }`}>
-        <div className="p-4">
-          <div className="flex items-start md:items-center gap-3 flex-wrap md:flex-nowrap">
-            <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-semibold text-sm flex-shrink-0">
-              {emp.full_name.trim().split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+      <Fragment key={emp.id}>
+        <tr className={openEmp.length > 0 || alertLevel === 'danger' ? 'row-late' : undefined}>
+          <td>
+            <div className="min-w-0">
+              <button
+                className="font-semibold text-ink-900 hover:underline text-left"
+                onClick={() => navigate(`/colaboradores/${emp.id}`)}
+              >
+                {emp.full_name.trim()}
+              </button>
+              <p className="text-xs font-normal text-ink-500">
+                {[emp.role, clientesTexto].filter(Boolean).join(' · ')}
+                {hasNoPin && ' · sem portal'}
+              </p>
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  className="font-semibold text-gray-900 hover:text-primary-700 hover:underline text-left"
-                  onClick={() => navigate(`/colaboradores/${emp.id}`)}
-                >
-                  {emp.full_name.trim()}
-                </button>
-                {emp.role && <span className="text-xs text-gray-500">{emp.role}</span>}
-                {hasNoPin && (
-                  <span className="badge bg-gray-100 text-gray-500 text-xs flex items-center gap-1">
-                    <AlertTriangle size={10} /> sem portal
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-                {openEmp.length > 0 && (
-                  <span className="flex items-center gap-1 text-xs text-red-600 font-medium">
-                    <AlertCircle size={12} />{openEmp.length} ponto em aberto
-                  </span>
-                )}
-                {openEmp.length === 0 && alertLevel === 'ok' && (
-                  <span className="flex items-center gap-1 text-xs text-green-600 font-medium">
-                    <CheckCircle size={12} />{empVisits.length} visita{empVisits.length !== 1 ? 's' : ''} este mês
-                  </span>
-                )}
-                {empHours > 0 && (
-                  <span className={`text-xs font-medium ${monthlyQuota && empHours >= monthlyQuota ? 'text-green-600' : 'text-gray-500'}`}>
-                    {Math.floor(empHours)}h{Math.round((empHours % 1) * 60) > 0 ? Math.round((empHours % 1) * 60) + 'min' : ''}{monthlyQuota ? ` de ${monthlyQuota}h/mês` : ''}
-                  </span>
-                )}
-                {noRate && (
-                  <span className="text-xs text-amber-600 font-medium">valores das unidades não definidos</span>
-                )}
-                {openEmp.length === 0 && alertLevel === 'warning' && (
-                  <span className="flex items-center gap-1 text-xs text-amber-600 font-medium">
-                    <Clock size={12} />Nenhuma visita este mês
-                  </span>
-                )}
-                {openEmp.length === 0 && alertLevel === 'danger' && (
-                  <span className="flex items-center gap-1 text-xs text-red-600 font-medium">
-                    <AlertTriangle size={12} />Sem visita há {daysSince} dias
-                  </span>
-                )}
-                {openEmp.length === 0 && alertLevel === 'never' && (
-                  <span className="flex items-center gap-1 text-xs text-gray-400 font-medium">
-                    <Clock size={12} />Nenhuma visita registrada ainda
-                  </span>
-                )}
-                {openEmp.length === 0 && alertLevel === 'no_prazo' && (
-                  <span className="flex items-center gap-1 text-xs text-gray-400 font-medium">
-                    <Clock size={12} />{empVisits.length > 0 ? `${empVisits.length} visita(s) — ` : ''}no prazo (fecha até o fim do mês)
-                  </span>
-                )}
-                {quinzenalIrregular && (
-                  <span className="flex items-center gap-1 text-xs text-orange-600 font-medium">
-                    <AlertTriangle size={12} />Quinzenal: visitas concentradas na {q1Visits > 0 ? '1ª' : '2ª'} quinzena (Q1: {q1Visits} · Q2: {q2Visits})
-                  </span>
-                )}
-                {empVisits.length > 0 && !quinzenalIrregular && (
-                  <span className="text-xs text-gray-400">Q1: {q1Visits} · Q2: {q2Visits}</span>
-                )}
-                {lastDate && alertLevel !== 'ok' && alertLevel !== 'no_prazo' && (
-                  <span className="text-xs text-gray-400">última: {formatDate(lastDate)}</span>
-                )}
-              </div>
-            </div>
-            <div className="text-right flex-shrink-0">
-              {isChefe && empEarnings > 0 ? (
-                <>
-                  <p className="text-sm font-bold text-emerald-600">R$ {empEarnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
-                  <p className="text-xs text-gray-400">a pagar</p>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs text-gray-400">{empLinks.length} cliente{empLinks.length !== 1 ? 's' : ''}</p>
-                  {empLinks.length > 0 && (
-                    <p className="text-xs text-gray-500 truncate max-w-[120px]">
-                      {(empLinks[0] as { client?: { name: string } }).client?.name}
-                    </p>
-                  )}
-                </>
+          </td>
+          <td data-label="Situação">
+            <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
+              {openEmp.length > 0 && <Pill tom="late">{openEmp.length} ponto em aberto</Pill>}
+              {openEmp.length === 0 && alertLevel === 'ok' && (
+                <Pill tom="done">{empVisits.length} visita{empVisits.length !== 1 ? 's' : ''} este mês</Pill>
+              )}
+              {openEmp.length === 0 && alertLevel === 'warning' && <Pill tom="attention">Nenhuma visita este mês</Pill>}
+              {openEmp.length === 0 && alertLevel === 'danger' && <Pill tom="late">Sem visita há {daysSince} dias</Pill>}
+              {openEmp.length === 0 && alertLevel === 'never' && <Pill tom="muted">Nenhuma visita registrada ainda</Pill>}
+              {openEmp.length === 0 && alertLevel === 'no_prazo' && (
+                <Pill tom="muted" className="whitespace-normal">
+                  {empVisits.length > 0 ? `${empVisits.length} visita(s) — ` : ''}no prazo (fecha até o fim do mês)
+                </Pill>
+              )}
+              {noRate && <Aviso tom="attention">valores das unidades não definidos</Aviso>}
+              {quinzenalIrregular && (
+                <Aviso tom="attention">Quinzenal: visitas concentradas na {q1Visits > 0 ? '1ª' : '2ª'} quinzena</Aviso>
+              )}
+              {lastDate && alertLevel !== 'ok' && alertLevel !== 'no_prazo' && (
+                <span className="text-xs text-ink-500">última: <span className="font-mono">{formatDate(lastDate)}</span></span>
               )}
             </div>
+          </td>
+          <td className={`num${someNoCelular(horasTexto)}`} data-label="Horas">
+            <span className={monthlyQuota && empHours >= monthlyQuota ? 'font-medium text-primary-700' : 'text-ink-700'}>{horasTexto}</span>
+          </td>
+          <td className={someNoCelular(empVisits.length > 0).trim() || undefined} data-label="Quinzenas">
+            {empVisits.length > 0 && <span className="whitespace-nowrap text-ink-700">1ª quinzena {q1Visits} · 2ª {q2Visits}</span>}
+          </td>
+          {isChefe && (
+            <td className={`num${someNoCelular(empEarnings > 0)}`} data-label="A pagar">
+              {empEarnings > 0 && <Stamp>R$ {empEarnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</Stamp>}
+            </td>
+          )}
+          <td className={`actions${someNoCelular(empVisits.length > 0)}`}>
             {empVisits.length > 0 && (
-              <button onClick={() => setExpandedEmployee(isExpanded ? null : emp.id)} className="ml-2 p-1 rounded hover:bg-gray-100 text-gray-400">
-                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <button
+                onClick={() => setExpandedEmployee(isExpanded ? null : emp.id)}
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? 'Esconder visitas' : 'Ver visitas'}
+                className="btn-ghost btn-sm max-md:w-full"
+              >
+                <span className="md:hidden">{isExpanded ? 'Esconder visitas' : 'Ver visitas'}</span>
+                {isExpanded ? <ChevronUp size={16} strokeWidth={1.75} /> : <ChevronDown size={16} strokeWidth={1.75} />}
               </button>
             )}
-          </div>
-        </div>
+          </td>
+        </tr>
         {isExpanded && empVisits.length > 0 && (
-          <div className="border-t border-gray-100">
-            <div className="px-4 py-2 bg-gray-50 flex items-center justify-between">
-              <span className="text-xs font-medium text-gray-500">
-                Visitas em {format(monthDate, 'MMMM yyyy', { locale: ptBR })}
-              </span>
-              {empEarnings > 0 && (
-                <span className="text-xs font-bold text-emerald-600">Total: R$ {empEarnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-              )}
-            </div>
-            <div className="divide-y divide-gray-50">
-              {empVisits.map(v => {
-                const clientLink = links?.find(l => l.client_id === v.client_id)
-                const clientName = (clientLink as { client?: { name: string } } | undefined)?.client?.name || '—'
-                const duration = formatDuration(v.check_in, v.check_out)
-                const isOpen = !v.check_out
-                return (
-                  <div key={v.id} className={`px-4 py-3 flex items-start justify-between gap-3 ${isOpen ? 'bg-red-50' : ''}`}>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900">{formatDate(v.visit_date)}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${isOpen ? 'bg-red-100 text-red-700' : 'text-gray-500 bg-gray-100'}`}>
-                          {v.check_in?.slice(0, 5)} — {isOpen ? 'sem saída' : v.check_out?.slice(0, 5)}
-                          {duration && ` (${duration})`}
-                        </span>
-                        {v.unit_name ? (
-                          <span className="text-xs bg-orange-50 text-orange-700 px-2 py-0.5 rounded-full">{v.unit_name}</span>
-                        ) : (
-                          <span className="text-xs text-primary-600 font-medium">{clientName}</span>
-                        )}
-                        {(v as { extra_approval?: string }).extra_approval === 'pendente' && <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">extra — decidir</span>}
-                        {(v as { extra_approval?: string }).extra_approval === 'aprovada' && <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">✓ extra aprovada</span>}
-                        {(v as { extra_approval?: string }).extra_approval === 'negada' && <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">extra não paga</span>}
-                      </div>
-                      {v.observations && <p className="text-xs text-gray-500 mt-1">{v.observations}</p>}
-                      {(v as { report_url?: string }).report_url && (
-                        <SignedLink value={(v as { report_url?: string }).report_url} bucket="arquivos" className="text-xs text-primary-600 underline mt-1 inline-block">Ver relatório</SignedLink>
-                      )}
-                    </div>
-                    {v.visit_rate && (
-                      <span className="text-sm font-bold text-emerald-600 flex-shrink-0">R$ {Number(v.visit_rate).toFixed(2)}</span>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          <tr>
+            <td colSpan={colunas} className={CELULA_DETALHE}>
+              <div className="rounded-lg bg-ink-50 p-3 md:rounded-none md:px-5 md:py-4">
+                <div className="flex items-center justify-between gap-3 pb-2">
+                  <span className="lbl">Visitas do mês</span>
+                  {empEarnings > 0 && (
+                    <span className="text-xs text-ink-500">Total <Stamp>R$ {empEarnings.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</Stamp></span>
+                  )}
+                </div>
+                <ul className="divide-y divide-line-soft overflow-hidden rounded-lg border border-line bg-white">
+                  {empVisits.map(v => {
+                    const clientLink = links?.find(l => l.client_id === v.client_id)
+                    const clientName = (clientLink as { client?: { name: string } } | undefined)?.client?.name || '—'
+                    const duration = formatDuration(v.check_in, v.check_out)
+                    const isOpen = !v.check_out
+                    const aprovacao = (v as { extra_approval?: string }).extra_approval
+                    return (
+                      <li key={v.id} className={`flex items-start justify-between gap-3 px-3 py-2.5 md:px-4 ${isOpen ? 'bg-red-50' : ''}`}>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                            <span className="font-mono font-medium text-ink-900">{formatDate(v.visit_date)}</span>
+                            <span className={`font-mono ${isOpen ? 'font-medium text-red-700' : 'text-ink-600'}`}>
+                              {v.check_in?.slice(0, 5)} — {isOpen ? 'sem saída' : v.check_out?.slice(0, 5)}
+                              {duration && ` (${duration})`}
+                            </span>
+                            <span className="text-ink-600">{v.unit_name || clientName}</span>
+                            {aprovacao === 'pendente' && <Pill tom="attention">extra — decidir</Pill>}
+                            {aprovacao === 'aprovada' && <Pill tom="done">extra aprovada</Pill>}
+                            {aprovacao === 'negada' && <Pill tom="muted">extra não paga</Pill>}
+                          </div>
+                          {v.observations && <p className="text-xs text-ink-500">{v.observations}</p>}
+                          {(v as { report_url?: string }).report_url && (
+                            <SignedLink value={(v as { report_url?: string }).report_url} bucket="arquivos" className="link-action inline-block text-xs">Ver relatório</SignedLink>
+                          )}
+                        </div>
+                        {v.visit_rate ? <Stamp className="shrink-0">R$ {Number(v.visit_rate).toFixed(2)}</Stamp> : null}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </td>
+          </tr>
         )}
-      </div>
+      </Fragment>
     )
   }
 
@@ -518,238 +506,222 @@ export default function VisitsDashboard() {
     const totalM = totalMins % 60
     const hasObservations = empVisits.some(v => v.observations)
 
+    const aprovados = extraDays.length - pendingExtras.length
+    const semExcecao = unavailDays.length === 0 && extraDays.length === 0 && pendingDays.length === 0 && empNotices.length === 0
+    const textoPendentes = `Não preencheu ${pendingDays.length} dia${pendingDays.length !== 1 ? 's' : ''} da escala: ${pendingDays.slice(0, 5).map(d => formatDate(d)).join(', ')}${pendingDays.length > 5 ? '…' : ''}${oldPending ? ' — pendente há mais de 7 dias, cobrar!' : ''}`
+
     return (
-      <div key={emp.id + '_fixo'} className={`card overflow-hidden border-l-4 ${oldPending ? 'border-l-red-500' : pendingDays.length > 0 ? 'border-l-amber-400' : 'border-l-blue-400'}`}>
-        <div className="p-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-sm flex-shrink-0">
-              {emp.full_name.trim().split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
-            </div>
-            <div className="flex-1 min-w-0">
+      <Fragment key={emp.id + '_fixo'}>
+        <tr className={oldPending ? 'row-late' : undefined}>
+          <td>
+            <div className="min-w-0">
               <button
-                className="font-semibold text-gray-900 hover:text-primary-700 hover:underline text-left"
+                className="font-semibold text-ink-900 hover:underline text-left"
                 onClick={() => navigate(`/colaboradores/${emp.id}`)}
               >
                 {emp.full_name.trim()}
               </button>
-              {/* Fixo é controle: só destaca exceções (extra, falta, pendência) — sem exceção, "trabalhando normalmente" */}
-              <div className="flex items-center gap-3 mt-1 flex-wrap text-xs">
-                {unavailDays.length === 0 && extraDays.length === 0 && pendingDays.length === 0 && empNotices.length === 0 ? (
-                  <span className="flex items-center gap-1 text-green-600 font-medium">
-                    <CheckCircle size={12} />Trabalhando normalmente
-                  </span>
-                ) : (
-                  <>
-                    {pendingExtras.length > 0 && (
-                      <span className="text-amber-600 font-medium">{pendingExtras.length} folga{pendingExtras.length !== 1 ? 's' : ''} trabalhada{pendingExtras.length !== 1 ? 's' : ''} — definir valor</span>
-                    )}
-                    {extraDays.length > pendingExtras.length && (
-                      <span className="text-green-600 font-medium">{extraDays.length - pendingExtras.length} extra{extraDays.length - pendingExtras.length !== 1 ? 's' : ''} aprovado{extraDays.length - pendingExtras.length !== 1 ? 's' : ''}{extraTotal > 0 ? ` (+R$ ${extraTotal.toFixed(2)})` : ''}</span>
-                    )}
-                    {unavailDays.length > 0 && (
-                      <span className="text-red-600 font-medium">{unavailDays.length} falta{unavailDays.length !== 1 ? 's' : ''} justificada{unavailDays.length !== 1 ? 's' : ''}</span>
-                    )}
-                  </>
-                )}
-                {hasObservations && (
-                  <span className="text-purple-600 flex items-center gap-1"><MessageCircle size={11} />obs</span>
-                )}
-              </div>
+              {hasObservations && (
+                <p className="flex items-center gap-1 text-xs font-normal text-ink-500" title="Tem observação no ponto do mês">
+                  <MessageCircle size={12} strokeWidth={1.75} className="text-ink-400" />obs
+                </p>
+              )}
+            </div>
+          </td>
+          <td data-label="Situação">
+            {/* Fixo é controle: só destaca exceções (extra, falta, pendência) — sem exceção, "trabalhando normalmente" */}
+            <div className="flex min-w-0 flex-col items-end gap-1 md:items-start">
+              {semExcecao ? (
+                <Pill tom="done">Trabalhando normalmente</Pill>
+              ) : (
+                <>
+                  {pendingExtras.length > 0 && (
+                    <Pill tom="attention" className="whitespace-normal">{pendingExtras.length} folga{pendingExtras.length !== 1 ? 's' : ''} trabalhada{pendingExtras.length !== 1 ? 's' : ''} — definir valor</Pill>
+                  )}
+                  {aprovados > 0 && (
+                    // Com resumo do mês, o "+R$" já aparece na coluna do salário
+                    <Pill tom="done" className="whitespace-normal">{aprovados} extra{aprovados !== 1 ? 's' : ''} aprovado{aprovados !== 1 ? 's' : ''}{extraTotal > 0 && !stats ? ` (+R$ ${extraTotal.toFixed(2)})` : ''}</Pill>
+                  )}
+                  {unavailDays.length > 0 && (
+                    <Aviso tom="late">{unavailDays.length} falta{unavailDays.length !== 1 ? 's' : ''} justificada{unavailDays.length !== 1 ? 's' : ''}</Aviso>
+                  )}
+                </>
+              )}
               {/* Avisos feitos pela agenda do portal */}
               {faltaNotices.map(n => (
-                <p key={n.id} className="text-xs font-medium mt-1 text-red-600">
-                  Avisou falta em {formatDate(n.notice_date)}{n.reason ? ` — ${n.reason}` : ''}
-                </p>
+                <Aviso key={n.id} tom="late">Avisou falta em {formatDate(n.notice_date)}{n.reason ? ` — ${n.reason}` : ''}</Aviso>
               ))}
               {trocaNotices.map(n => (
-                <p key={n.id} className="text-xs font-medium mt-1 text-amber-600">
+                <Aviso key={n.id} tom="attention">
                   Troca combinada: folga {formatDate(n.notice_date)} → trabalha {n.swap_work_date ? formatDate(n.swap_work_date) : '?'}
-                </p>
+                </Aviso>
               ))}
-              {pendingDays.length > 0 && (
-                <p className={`text-xs font-medium mt-1 ${oldPending ? 'text-red-600' : 'text-amber-600'}`}>
-                  Não preencheu {pendingDays.length} dia{pendingDays.length !== 1 ? 's' : ''} da escala: {pendingDays.slice(0, 5).map(d => formatDate(d)).join(', ')}{pendingDays.length > 5 ? '…' : ''}
-                  {oldPending ? ' — pendente há mais de 7 dias, cobrar!' : ''}
-                </p>
-              )}
+              {pendingDays.length > 0 && <Aviso tom={oldPending ? 'late' : 'attention'}>{textoPendentes}</Aviso>}
+              {empVisits.length === 0 && <Aviso tom="muted">Nenhum registro de ponto este mês.</Aviso>}
             </div>
+          </td>
+          <td className={`num${someNoCelular(stats)}`} data-label="Dias preenchidos">
+            {stats && (
+              <span className="whitespace-nowrap text-ink-700">
+                <span className="font-semibold text-ink-900">{stats.coveredDays}</span> de {stats.expectedDays} previstos
+              </span>
+            )}
+          </td>
+          {/* Resumo financeiro mensal: o líquido em destaque e a conta embaixo */}
+          <td className={`num${someNoCelular(stats)}`} data-label="Salário líquido estimado">
+            {stats && (
+              <div className="space-y-0.5">
+                <Stamp atrasado={stats.absentDays > 0} className="text-[14px] font-semibold">R$ {stats.netPay.toFixed(2)}</Stamp>
+                <p className="whitespace-nowrap text-xs text-ink-500">diária R$ {stats.dailyRate.toFixed(2)}</p>
+                {stats.absentDays > 0 && (
+                  <p className="whitespace-nowrap text-xs text-red-700">
+                    desconto por {stats.absentDays} falta{stats.absentDays !== 1 ? 's' : ''} − R$ {stats.deduction.toFixed(2)}
+                  </p>
+                )}
+                {stats.extraTotal > 0 && (
+                  <p className="whitespace-nowrap text-xs text-primary-700">extras aprovados + R$ {stats.extraTotal.toFixed(2)}</p>
+                )}
+              </div>
+            )}
+          </td>
+          <td className={`actions${someNoCelular(empVisits.length > 0)}`}>
             {empVisits.length > 0 && (
-              <button onClick={() => setExpandedEmployee(isExpanded ? null : emp.id + '_fixo')} className="p-1 rounded hover:bg-gray-100 text-gray-400">
-                {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <button
+                onClick={() => setExpandedEmployee(isExpanded ? null : emp.id + '_fixo')}
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? 'Esconder folha de ponto' : 'Ver folha de ponto'}
+                className="btn-ghost btn-sm max-md:w-full"
+              >
+                <span className="md:hidden">{isExpanded ? 'Esconder folha de ponto' : 'Ver folha de ponto'}</span>
+                {isExpanded ? <ChevronUp size={16} strokeWidth={1.75} /> : <ChevronDown size={16} strokeWidth={1.75} />}
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Resumo financeiro mensal */}
-        {stats && (
-          <div className="px-4 pb-4 pt-2">
-            <div className={`rounded-xl p-3 text-xs space-y-1.5 ${stats.absentDays > 0 ? 'bg-red-50 border border-red-100' : 'bg-blue-50 border border-blue-100'}`}>
-              <p className="font-semibold text-gray-700 mb-2">Resumo do mês — {format(monthDate, 'MMMM yyyy', { locale: ptBR })}</p>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-                <span className="text-gray-500">Dias previstos na escala</span>
-                <span className="font-semibold text-right">{stats.expectedDays} dias</span>
-                <span className="text-gray-500">Dias preenchidos</span>
-                <span className="font-semibold text-right">{stats.coveredDays} dias</span>
-                <span className="text-gray-500">Diária</span>
-                <span className="font-semibold text-right">R$ {stats.dailyRate.toFixed(2)}</span>
-              </div>
-              {stats.absentDays > 0 && (
-                <div className="pt-1.5 mt-1 border-t border-red-200 space-y-1">
-                  <div className="flex justify-between text-red-600 font-semibold">
-                    <span>Desconto por {stats.absentDays} falta{stats.absentDays !== 1 ? 's' : ''}</span>
-                    <span>− R$ {stats.deduction.toFixed(2)}</span>
-                  </div>
-                </div>
-              )}
-              {stats.extraTotal > 0 && (
-                <div className="flex justify-between text-green-600 font-semibold">
-                  <span>Extras aprovados</span>
-                  <span>+ R$ {stats.extraTotal.toFixed(2)}</span>
-                </div>
-              )}
-              <div className={`flex justify-between font-bold pt-1.5 border-t ${stats.absentDays > 0 ? 'border-red-200 text-red-700' : 'border-blue-200 text-blue-800'}`}>
-                <span>Salário líquido estimado</span>
-                <span>R$ {stats.netPay.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-        )}
+          </td>
+        </tr>
 
         {isExpanded && empVisits.length > 0 && (
-          <div className="border-t border-gray-100">
-            <div className="px-4 py-2 bg-gray-50">
-              <span className="text-xs font-medium text-gray-500">
-                Folha de Ponto — {format(monthDate, 'MMMM yyyy', { locale: ptBR })}
-              </span>
-            </div>
-            <div className="divide-y divide-gray-50">
-              {[...empVisits].sort((a, b) => a.visit_date.localeCompare(b.visit_date)).map(v => {
-                const isHoliday = v.is_holiday
-                const isUnavail = v.is_unavailable
-                const clientLink = links?.find(l => l.client_id === v.client_id)
-                const clientName = (clientLink as { client?: { name: string } } | undefined)?.client?.name || '—'
-                return (
-                  <div key={v.id} className={`px-4 py-3 flex items-start justify-between gap-3 ${isHoliday ? 'bg-amber-50' : isUnavail ? 'bg-red-50' : ''}`}>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900">{formatDate(v.visit_date)}</span>
-                        {isHoliday && <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">Feriado</span>}
-                        {isUnavail && <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">Falta</span>}
-                        {(v as { is_extra?: boolean }).is_extra && (v as { extra_approval?: string }).extra_approval === 'pendente' && (
-                          <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">extra — definir valor</span>
-                        )}
-                        {(v as { is_extra?: boolean }).is_extra && (v as { extra_approval?: string }).extra_approval === 'aprovada' && (
-                          <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">
-                            extra aprovado{(v as { extra_amount?: number }).extra_amount ? ` +R$ ${Number((v as { extra_amount?: number }).extra_amount).toFixed(2)}` : ''}
-                          </span>
-                        )}
-                        {(v as { is_extra?: boolean }).is_extra && (v as { extra_approval?: string }).extra_approval === 'negada' && (
-                          <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">extra não pago</span>
-                        )}
-                        {(v as { is_swap?: boolean }).is_swap && (
-                          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
-                            Troca de dia{(v as { swapped_from?: string }).swapped_from ? ` (no lugar de ${formatDate((v as { swapped_from?: string }).swapped_from!)})` : ''}
-                          </span>
-                        )}
-                        {!isHoliday && !isUnavail && v.check_in && (
-                          <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
-                            {v.check_in.slice(0,5)} — {v.check_out?.slice(0,5) || 'sem saída'}
-                            {v.check_in && v.check_out ? ` (${formatDuration(v.check_in.slice(0,5), v.check_out.slice(0,5))})` : ''}
-                          </span>
-                        )}
-                        <span className="text-xs text-primary-600">{clientName}</span>
-                      </div>
-                      {isUnavail && v.unavailability_reason && (
-                        <p className="text-xs text-red-600 mt-0.5">Motivo: {v.unavailability_reason}</p>
-                      )}
-                      {v.atestado_url && (
-                        <SignedLink value={v.atestado_url} bucket="arquivos" className="text-xs text-primary-600 underline mt-0.5 block">Ver atestado</SignedLink>
-                      )}
-                      {v.observations && (
-                        <p className="text-xs text-blue-600 mt-0.5 italic">"{v.observations}"</p>
-                      )}
-                      {/* Aprovação inline de dia extra pendente — só chefe */}
-                      {isChefe && (v as { is_extra?: boolean }).is_extra && (v as { extra_approval?: string }).extra_approval === 'pendente' && (
-                        <div className="mt-2 p-2.5 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
-                          <p className="text-xs font-semibold text-amber-800">Dia de folga trabalhado — definir pagamento:</p>
-                          {(v as { proposed_amount?: number }).proposed_amount && (
-                            <p className="text-xs text-amber-600">Sugestão (salário÷30): R$ {Number((v as { proposed_amount?: number }).proposed_amount).toFixed(2)}</p>
+          <tr>
+            <td colSpan={5} className={CELULA_DETALHE}>
+              <div className="rounded-lg bg-ink-50 p-3 md:rounded-none md:px-5 md:py-4">
+                <p className="lbl pb-2">Folha de ponto do mês</p>
+                <ul className="divide-y divide-line-soft overflow-hidden rounded-lg border border-line bg-white">
+                  {[...empVisits].sort((a, b) => a.visit_date.localeCompare(b.visit_date)).map(v => {
+                    const isHoliday = v.is_holiday
+                    const isUnavail = v.is_unavailable
+                    const clientLink = links?.find(l => l.client_id === v.client_id)
+                    const clientName = (clientLink as { client?: { name: string } } | undefined)?.client?.name || '—'
+                    const isExtra = (v as { is_extra?: boolean }).is_extra
+                    const aprovacao = (v as { extra_approval?: string }).extra_approval
+                    const proposto = (v as { proposed_amount?: number }).proposed_amount
+                    return (
+                      <li key={v.id} className={`space-y-1 px-3 py-2.5 md:px-4 ${isUnavail ? 'bg-red-50' : ''}`}>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                          <span className="font-mono font-medium text-ink-900">{formatDate(v.visit_date)}</span>
+                          {isHoliday && <Pill tom="info">Feriado</Pill>}
+                          {isUnavail && <Aviso tom="late">Falta</Aviso>}
+                          {isExtra && aprovacao === 'pendente' && <Pill tom="attention">extra — definir valor</Pill>}
+                          {isExtra && aprovacao === 'aprovada' && (
+                            <Pill tom="done">
+                              extra aprovado{(v as { extra_amount?: number }).extra_amount ? ` +R$ ${Number((v as { extra_amount?: number }).extra_amount).toFixed(2)}` : ''}
+                            </Pill>
                           )}
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number" step="0.01" placeholder="Valor R$"
-                              className="input text-sm h-8 w-28"
-                              value={extraAmounts[v.id] ?? ''}
-                              onChange={e => setExtraAmounts(p => ({ ...p, [v.id]: e.target.value }))}
-                            />
-                            <button
-                              className="px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 disabled:opacity-50"
-                              disabled={!extraAmounts[v.id] || decideExtra.isPending}
-                              onClick={() => decideExtra.mutate({ visitId: v.id, approve: true, amount: Number(extraAmounts[v.id]), isFixo: true })}
-                            >Aprovar</button>
-                            <button
-                              className="px-3 py-1.5 text-xs bg-gray-200 text-gray-700 rounded-lg font-semibold hover:bg-gray-300"
-                              disabled={decideExtra.isPending}
-                              onClick={() => decideExtra.mutate({ visitId: v.id, approve: false, amount: null, isFixo: true })}
-                            >Não pagar</button>
-                          </div>
+                          {isExtra && aprovacao === 'negada' && <Pill tom="muted">extra não pago</Pill>}
+                          {(v as { is_swap?: boolean }).is_swap && (
+                            <Pill tom="info" className="whitespace-normal">
+                              Troca de dia{(v as { swapped_from?: string }).swapped_from ? ` (no lugar de ${formatDate((v as { swapped_from?: string }).swapped_from!)})` : ''}
+                            </Pill>
+                          )}
+                          {!isHoliday && !isUnavail && v.check_in && (
+                            <span className={`font-mono ${v.check_out ? 'text-ink-600' : 'font-medium text-red-700'}`}>
+                              {v.check_in.slice(0,5)} — {v.check_out?.slice(0,5) || 'sem saída'}
+                              {v.check_in && v.check_out ? ` (${formatDuration(v.check_in.slice(0,5), v.check_out.slice(0,5))})` : ''}
+                            </span>
+                          )}
+                          <span className="text-ink-600">{clientName}</span>
                         </div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+                        {isUnavail && v.unavailability_reason && (
+                          <p className="text-xs text-red-700">Motivo: {v.unavailability_reason}</p>
+                        )}
+                        {v.atestado_url && (
+                          <SignedLink value={v.atestado_url} bucket="arquivos" className="link-action block text-xs">Ver atestado</SignedLink>
+                        )}
+                        {v.observations && (
+                          <p className="text-xs italic text-ink-500">"{v.observations}"</p>
+                        )}
+                        {/* Aprovação inline de dia extra pendente — só chefe */}
+                        {isChefe && isExtra && aprovacao === 'pendente' && (
+                          <div className="notice mt-2 flex-col items-stretch gap-2">
+                            <p className="font-semibold">Dia de folga trabalhado — definir pagamento:</p>
+                            {proposto ? (
+                              <p className="text-xs">Sugestão (salário÷30): R$ {Number(proposto).toFixed(2)}</p>
+                            ) : null}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="number" step="0.01" placeholder="Valor R$"
+                                className="input w-32"
+                                value={extraAmounts[v.id] ?? ''}
+                                onChange={e => setExtraAmounts(p => ({ ...p, [v.id]: e.target.value }))}
+                              />
+                              <button
+                                className="btn-primary btn-sm"
+                                disabled={!extraAmounts[v.id] || decideExtra.isPending}
+                                onClick={() => decideExtra.mutate({ visitId: v.id, approve: true, amount: Number(extraAmounts[v.id]), isFixo: true })}
+                              >Aprovar</button>
+                              <button
+                                className="btn-secondary btn-sm"
+                                disabled={decideExtra.isPending}
+                                onClick={() => decideExtra.mutate({ visitId: v.id, approve: false, amount: null, isFixo: true })}
+                              >Não pagar</button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </td>
+          </tr>
         )}
-
-        {empVisits.length === 0 && (
-          <div className="px-4 pb-3 text-xs text-gray-400">Nenhum registro de ponto este mês.</div>
-        )}
-      </div>
+      </Fragment>
     )
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Operação</p>
-          <h1 className="page-title">Visitas e ponto</h1>
-        </div>
-        <input className="input w-40" type="month" value={month} onChange={e => setMonth(e.target.value)} />
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Visitas e ponto"
+        actions={<input className="input w-44" type="month" aria-label="Mês" value={month} onChange={e => setMonth(e.target.value)} />}
+      />
 
-      {/* Open visits alert */}
+      {/* Ponto com entrada e sem saída (todos os meses) */}
       {totalOpenVisits > 0 && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
-          <AlertCircle size={18} className="text-red-500 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="font-semibold text-red-700 text-sm">{totalOpenVisits === 1 ? '1 pessoa registrou a entrada e não a saída' : `${totalOpenVisits} registros com entrada e sem saída`}</p>
-            <div className="mt-2 space-y-1">
+        <div className="notice notice-late" role="alert">
+          <AlertCircle size={18} strokeWidth={1.75} className="mt-0.5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{totalOpenVisits === 1 ? '1 pessoa registrou a entrada e não a saída' : `${totalOpenVisits} registros com entrada e sem saída`}</p>
+            <ul className="mt-1.5 space-y-1">
               {(openVisits || []).slice(0, 5).map(v => {
                 const emp = employees?.find(e => e.id === v.employee_id)
                 const link = links?.find(l => l.client_id === v.client_id && l.employee_id === v.employee_id)
                 const clientName = (link as { client?: { name: string } } | undefined)?.client?.name || '—'
                 return (
-                  <div key={v.id} className="flex items-baseline gap-x-2 flex-wrap text-xs text-red-700">
+                  <li key={v.id} className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
                     <span className="font-medium">{emp?.full_name || 'Colaborador'}</span>
-                    <span>{clientName}, entrou às {v.check_in?.slice(0, 5)} em {formatDate(v.visit_date)}</span>
+                    <span>{clientName}, entrou às <span className="font-mono">{v.check_in?.slice(0, 5)}</span> em <span className="font-mono">{formatDate(v.visit_date)}</span></span>
                     {emp && (
-                      <button className="underline ml-1" onClick={() => navigate(`/colaboradores/${emp.id}`)}>ver perfil</button>
+                      <button className="font-semibold underline underline-offset-2" onClick={() => navigate(`/colaboradores/${emp.id}`)}>ver perfil</button>
                     )}
-                  </div>
+                  </li>
                 )
               })}
-              {totalOpenVisits > 5 && <p className="text-xs text-red-500">...e mais {totalOpenVisits - 5} registros em aberto</p>}
-            </div>
+              {totalOpenVisits > 5 && <li className="text-xs">...e mais {totalOpenVisits - 5} registros em aberto</li>}
+            </ul>
           </div>
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Abas */}
       <div className="tabbar">
         {([
           { key: 'consultoria', label: 'Consultoria', count: consultoriaEmps.length },
@@ -763,8 +735,8 @@ export default function VisitsDashboard() {
           >
             {t.label}
             {t.count > 0 && (
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                t.key === 'duvidas' && pendingDuvidas > 0 ? 'bg-red-100 text-red-700' : 'bg-ink-100 text-ink-600'
+              <span className={`font-mono text-[11.5px] ${
+                t.key === 'duvidas' && pendingDuvidas > 0 ? 'font-semibold text-amber-700' : 'text-ink-400'
               }`}>{t.count}</span>
             )}
           </button>
@@ -774,141 +746,142 @@ export default function VisitsDashboard() {
       {/* ─── CONSULTORIA TAB ─── */}
       {tab === 'consultoria' && (
         <>
+          <Fatos>
+            <Fato rotulo="Visitas no mês" valor={totalVisitsThisMonth} />
+            <Fato rotulo="Com visita" valor={employeesWithVisit} dica="nutricionistas ativos este mês" />
+            {/* Combinado com o Gabriel: "sem visita" só aparece quando tem alguém */}
+            {employeesWithoutVisit > 0 && (
+              <Fato rotulo="Sem visita" valor={employeesWithoutVisit} dica="sem registro este mês" tom="late" />
+            )}
+            {isChefe && (
+              <Fato rotulo="A pagar" valor={`R$ ${totalEarningsThisMonth.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} dica="total consultoria" />
+            )}
+          </Fatos>
+
           {/* Visitas extras aguardando decisão do chefe */}
           {isChefe && (() => {
             const pendingExtras = (visits || []).filter(v => (v as { extra_approval?: string }).extra_approval === 'pendente')
             if (!pendingExtras.length) return null
             return (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
-                <p className="font-semibold text-amber-800 text-sm flex items-center gap-2">
-                  {pendingExtras.length} visita{pendingExtras.length > 1 ? 's' : ''} extra{pendingExtras.length > 1 ? 's' : ''} aguardando sua decisão
-                </p>
-                {pendingExtras.map(v => {
-                  const emp = employees?.find(e => e.id === v.employee_id)
-                  const link = links?.find(l => l.client_id === v.client_id && l.employee_id === v.employee_id)
-                  const clientName = (link as { client?: { name: string } } | undefined)?.client?.name || '—'
-                  const proposed = Number((v as { proposed_amount?: number }).proposed_amount) || 0
-                  return (
-                    <div key={v.id} className="bg-white rounded-lg p-3 flex items-center gap-3 flex-wrap">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium">{emp?.full_name || 'Colaborador'}</p>
-                        <p className="text-xs text-gray-500">
-                          {formatDate(v.visit_date)} · {clientName}{v.unit_name ? ` · ${v.unit_name}` : ''}
-                          {v.check_in && v.check_out ? ` · ${v.check_in.slice(0,5)}–${v.check_out.slice(0,5)} (${formatDuration(v.check_in.slice(0,5), v.check_out.slice(0,5))})` : ''}
-                          {' '}· passou do combinado de horas do mês
-                        </p>
-                      </div>
-                      <div className="flex gap-2 flex-shrink-0">
-                        <button
-                          className="btn-primary text-xs"
-                          disabled={decideExtra.isPending}
-                          onClick={() => decideExtra.mutate({ visitId: v.id, approve: true, amount: proposed || null })}
-                        >
-                          Pagar{proposed ? ` R$ ${proposed.toFixed(2)}` : ''}
-                        </button>
-                        <button
-                          className="btn-secondary text-xs text-gray-600"
-                          disabled={decideExtra.isPending}
-                          onClick={() => decideExtra.mutate({ visitId: v.id, approve: false, amount: null })}
-                        >
-                          Não pagar
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+              <section className="card border-amber-200">
+                <div className="card-head">
+                  <h2 className="section-title">
+                    {pendingExtras.length} visita{pendingExtras.length > 1 ? 's' : ''} extra{pendingExtras.length > 1 ? 's' : ''} aguardando sua decisão
+                  </h2>
+                  <span className="text-xs text-ink-500">passou do combinado de horas do mês</span>
+                </div>
+                <ul className="divide-y divide-line-soft">
+                  {pendingExtras.map(v => {
+                    const emp = employees?.find(e => e.id === v.employee_id)
+                    const link = links?.find(l => l.client_id === v.client_id && l.employee_id === v.employee_id)
+                    const clientName = (link as { client?: { name: string } } | undefined)?.client?.name || '—'
+                    const proposed = Number((v as { proposed_amount?: number }).proposed_amount) || 0
+                    return (
+                      <li key={v.id} className="flex flex-wrap items-center gap-3 px-4 py-3 md:px-5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink-900">{emp?.full_name || 'Colaborador'}</p>
+                          <p className="text-xs text-ink-500">
+                            <span className="font-mono">{formatDate(v.visit_date)}</span> · {clientName}{v.unit_name ? ` · ${v.unit_name}` : ''}
+                            {v.check_in && v.check_out ? ` · ${v.check_in.slice(0,5)}–${v.check_out.slice(0,5)} (${formatDuration(v.check_in.slice(0,5), v.check_out.slice(0,5))})` : ''}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                          <button
+                            className="btn-primary btn-sm"
+                            disabled={decideExtra.isPending}
+                            onClick={() => decideExtra.mutate({ visitId: v.id, approve: true, amount: proposed || null })}
+                          >
+                            Pagar{proposed ? ` R$ ${proposed.toFixed(2)}` : ''}
+                          </button>
+                          <button
+                            className="btn-secondary btn-sm"
+                            disabled={decideExtra.isPending}
+                            onClick={() => decideExtra.mutate({ visitId: v.id, approve: false, amount: null })}
+                          >
+                            Não pagar
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
             )
           })()}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Visitas no mês</p>
-              <p className="text-3xl font-bold text-gray-900 mt-1">{totalVisitsThisMonth}</p>
-              <p className="text-xs text-gray-400 mt-1">{format(monthDate, 'MMMM yyyy', { locale: ptBR })}</p>
-            </div>
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Com visita</p>
-              <p className="text-3xl font-bold text-green-600 mt-1">{employeesWithVisit}</p>
-              <p className="text-xs text-gray-400 mt-1">nutricionistas ativos este mês</p>
-            </div>
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Sem visita</p>
-              <p className="text-3xl font-bold text-red-500 mt-1">{employeesWithoutVisit}</p>
-              <p className="text-xs text-gray-400 mt-1">sem registro este mês</p>
-            </div>
-            {isChefe && (
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium flex items-center gap-1"><DollarSign size={11} />A pagar</p>
-              <p className="text-xl md:text-2xl font-bold text-emerald-600 mt-1 tnum">R$ {totalEarningsThisMonth.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
-              <p className="text-xs text-gray-400 mt-1">total consultoria</p>
-            </div>
-            )}
-          </div>
-
-          {consultoriaEmps.length === 0 && (
-            <div className="card p-8 text-center text-gray-400">
-              <User size={32} className="mx-auto mb-2 opacity-40" />
-              <p className="font-medium">Nenhum nutricionista de consultoria ativo</p>
+          {consultoriaEmps.length === 0 ? (
+            <EmptyState icon={User} title="Nenhum nutricionista de consultoria ativo" />
+          ) : (
+            <div className="card overflow-hidden">
+              <table className="rtable">
+                <thead>
+                  <tr>
+                    <th>Pessoa</th>
+                    <th>Situação</th>
+                    <th className="num">Horas</th>
+                    <th>Quinzenas</th>
+                    {isChefe && <th className="num">A pagar</th>}
+                    <th><span className="sr-only">Visitas</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {consultoriaEmps.map(emp => renderConsultoriaEmployee(emp))}
+                </tbody>
+              </table>
             </div>
           )}
-
-          <div className="space-y-3">
-            {consultoriaEmps.map(emp => renderConsultoriaEmployee(emp))}
-          </div>
         </>
       )}
 
       {/* ─── FIXOS TAB ─── */}
       {tab === 'fixos' && (
         <>
-          <div className="grid grid-cols-3 gap-4">
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Nutricionistas fixos</p>
-              <p className="text-3xl font-bold text-blue-700 mt-1">{fixoEmps.length}</p>
-              <p className="text-xs text-gray-400 mt-1">ativos</p>
-            </div>
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Com registro</p>
-              <p className="text-3xl font-bold text-green-600 mt-1">
-                {fixoEmps.filter(e => getEmployeeVisitsThisMonth(e.id).some(v => v.check_out)).length}
-              </p>
-              <p className="text-xs text-gray-400 mt-1">registraram ponto este mês</p>
-            </div>
-            <div className="card p-4">
-              <p className="text-xs text-gray-500 font-medium">Sem registro</p>
-              <p className="text-3xl font-bold text-amber-500 mt-1">
-                {fixoEmps.filter(e => !getEmployeeVisitsThisMonth(e.id).some(v => v.check_out)).length}
-              </p>
-              <p className="text-xs text-gray-400 mt-1">sem ponto registrado</p>
-            </div>
-          </div>
-
-          {fixoEmps.length === 0 && (
-            <div className="card p-8 text-center text-gray-400">
-              <ClipboardList size={32} className="mx-auto mb-2 opacity-40" />
-              <p className="font-medium">Nenhum nutricionista fixo ativo</p>
-            </div>
-          )}
+          {(() => {
+            const semRegistro = fixoEmps.filter(e => !getEmployeeVisitsThisMonth(e.id).some(v => v.check_out)).length
+            return (
+              <Fatos>
+                <Fato rotulo="Nutricionistas fixos" valor={fixoEmps.length} dica="ativos" />
+                <Fato rotulo="Com registro" valor={fixoEmps.filter(e => getEmployeeVisitsThisMonth(e.id).some(v => v.check_out)).length} dica="registraram ponto este mês" />
+                {semRegistro > 0 && <Fato rotulo="Sem registro" valor={semRegistro} dica="sem ponto registrado" tom="attention" />}
+              </Fatos>
+            )
+          })()}
 
           {(() => {
             const totalPending = fixoEmps.reduce((acc, emp) => {
               return acc + getEmployeeVisitsThisMonth(emp.id).filter(v => (v as { extra_approval?: string }).extra_approval === 'pendente').length
             }, 0)
             return totalPending > 0 ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center gap-3">
-                <AlertCircle size={20} className="text-amber-500 flex-shrink-0" />
+              <div className="notice">
+                <AlertCircle size={18} strokeWidth={1.75} className="mt-0.5 shrink-0" />
                 <div>
-                  <p className="text-sm font-semibold text-amber-800">{totalPending} folga{totalPending > 1 ? 's' : ''} trabalhada{totalPending > 1 ? 's' : ''} aguardando decisão de valor</p>
-                  <p className="text-xs text-amber-600 mt-0.5">Expanda o colaborador para aprovar ou negar o pagamento</p>
+                  <p className="font-semibold">{totalPending} folga{totalPending > 1 ? 's' : ''} trabalhada{totalPending > 1 ? 's' : ''} aguardando decisão de valor</p>
+                  <p className="text-xs">Expanda o colaborador para aprovar ou negar o pagamento</p>
                 </div>
               </div>
             ) : null
           })()}
 
-          <div className="space-y-3">
-            {fixoEmps.map(emp => renderFixoEmployee(emp))}
-          </div>
+          {fixoEmps.length === 0 ? (
+            <EmptyState icon={ClipboardList} title="Nenhum nutricionista fixo ativo" />
+          ) : (
+            <div className="card overflow-hidden">
+              <table className="rtable">
+                <thead>
+                  <tr>
+                    <th>Pessoa</th>
+                    <th>Situação</th>
+                    <th className="num">Dias preenchidos</th>
+                    <th className="num">Salário líquido estimado</th>
+                    <th><span className="sr-only">Folha de ponto</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fixoEmps.map(emp => renderFixoEmployee(emp))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
 
@@ -916,30 +889,26 @@ export default function VisitsDashboard() {
       {tab === 'freelas' && (
         <div className="space-y-3">
           {freelaEmps.length === 0 && (
-            <div className="card p-10 text-center text-gray-400">
-              <User size={32} className="mx-auto mb-2 opacity-40" />
-              <p className="font-medium">Nenhum freela ativo no momento</p>
-              <p className="text-sm mt-1">Adicione um freela pelo detalhe do colaborador.</p>
-            </div>
+            <EmptyState icon={User} title="Nenhum freela ativo no momento" hint="Adicione um freela pelo detalhe do colaborador." />
           )}
           {freelaEmps.map(emp => {
             const empLinks = (links || []).filter(l => l.employee_id === emp.id && l.service_type === 'Volante')
             const empVisits = getEmployeeVisitsThisMonth(emp.id)
             const workedDays = empVisits.filter(v => v.check_out && !v.is_holiday && !v.is_unavailable)
             return (
-              <div key={emp.id} className="card p-4 border-l-4 border-l-purple-400">
+              <div key={emp.id} className="card p-4 md:p-5">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
-                    <button className="font-semibold text-gray-900 hover:text-primary-700 hover:underline text-left" onClick={() => navigate(`/colaboradores/${emp.id}`)}>
+                    <button className="font-semibold text-ink-900 hover:underline text-left" onClick={() => navigate(`/colaboradores/${emp.id}`)}>
                       {emp.full_name}
                     </button>
                     <div className="flex gap-2 mt-1 flex-wrap text-xs">
-                      {empLinks.length === 0 && <span className="text-gray-400">Sem freela ativo</span>}
+                      {empLinks.length === 0 && <span className="text-ink-400">Sem freela ativo</span>}
                       {empLinks.map(l => {
                         const end = (l as { contract_end_date?: string }).contract_end_date
                         const dr = (l as { daily_rate?: number }).daily_rate
                         return (
-                          <span key={l.id} className="text-purple-700 font-medium">
+                          <span key={l.id} className="text-ink-600">
                             {(l as { client?: { name: string } }).client?.name}
                             {end ? ` até ${formatDate(end)}` : ''}
                             {dr ? ` · R$ ${Number(dr).toFixed(2)}/dia` : ''}
@@ -949,15 +918,15 @@ export default function VisitsDashboard() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-gray-500">{workedDays.length} dia(s) trabalhado(s)</p>
+                    <p className="text-xs text-ink-500">{workedDays.length} dia(s) trabalhado(s)</p>
                     {empLinks.some(l => (l as { daily_rate?: number }).daily_rate) && (
-                      <p className="text-sm font-bold text-green-700">
+                      <Stamp>
                         R$ {empLinks.reduce((total, l) => {
                           const dr = (l as { daily_rate?: number }).daily_rate || 0
                           const linkVisits = workedDays.filter(v => v.client_id === l.client_id)
                           return total + linkVisits.length * dr
                         }, 0).toFixed(2)}
-                      </p>
+                      </Stamp>
                     )}
                   </div>
                 </div>
@@ -969,83 +938,70 @@ export default function VisitsDashboard() {
 
       {/* ─── DÚVIDAS TAB ─── */}
       {tab === 'duvidas' && (
-        <div className="space-y-3">
-          {(duvidas || []).length === 0 && (
-            <div className="card p-10 text-center text-gray-400">
-              <MessageCircle size={36} className="mx-auto mb-2 opacity-30" />
-              <p className="font-medium">Nenhuma dúvida enviada ainda</p>
-              <p className="text-sm mt-1">Quando os colaboradores enviarem perguntas pelo portal, elas aparecerão aqui.</p>
-            </div>
-          )}
-
-          {(duvidas || []).map(d => {
-            const emp = (d as { employee?: { id: string; full_name: string } }).employee
-            const isAnswered = !!d.answered_at
-            return (
-              <div key={d.id} className={`card p-4 border-l-4 ${isAnswered ? 'border-l-green-400' : 'border-l-amber-400'}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-gray-900 text-sm">{emp?.full_name || 'Colaborador'}</span>
-                      <span className="text-xs text-gray-400">
-                        {new Date(d.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                      {isAnswered ? (
-                        <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Respondida</span>
-                      ) : (
-                        <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">Pendente</span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-700 mt-2 bg-gray-50 rounded-lg px-3 py-2">{d.message}</p>
-
-                    {isAnswered && d.answer && (
-                      <div className="mt-2 bg-green-50 rounded-lg px-3 py-2">
-                        <p className="text-xs text-green-600 font-medium mb-1">Resposta do RH:</p>
-                        <p className="text-sm text-gray-700">{d.answer}</p>
-                      </div>
-                    )}
-
-                    {!isAnswered && (
-                      <div className="mt-3 flex gap-2">
-                        <input
-                          className="input text-sm flex-1"
-                          placeholder="Digite sua resposta..."
-                          value={answers[d.id] || ''}
-                          onChange={e => setAnswers(prev => ({ ...prev, [d.id]: e.target.value }))}
-                          onKeyDown={e => {
-                            if (e.key === 'Enter' && (answers[d.id] || '').trim()) {
-                              responderDuvida.mutate({ id: d.id, answer: answers[d.id].trim() })
-                            }
-                          }}
-                        />
-                        <button
-                          className="btn-primary text-sm flex items-center gap-1.5"
-                          disabled={!answers[d.id]?.trim() || responderDuvida.isPending}
-                          onClick={() => {
-                            if (answers[d.id]?.trim()) {
-                              responderDuvida.mutate({ id: d.id, answer: answers[d.id].trim() })
-                            }
-                          }}
-                        >
-                          <Send size={14} />
-                          Responder
-                        </button>
-                      </div>
+        (duvidas || []).length === 0 ? (
+          <EmptyState icon={MessageCircle} title="Nenhuma dúvida enviada ainda"
+            hint="Quando os colaboradores enviarem perguntas pelo portal, elas aparecerão aqui." />
+        ) : (
+          <ul className="card divide-y divide-line-soft overflow-hidden">
+            {(duvidas || []).map(d => {
+              const emp = (d as { employee?: { id: string; full_name: string } }).employee
+              const isAnswered = !!d.answered_at
+              return (
+                <li key={d.id} className="space-y-2 px-4 py-4 md:px-5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-sm font-semibold text-ink-900">{emp?.full_name || 'Colaborador'}</span>
+                    <span className="font-mono text-xs text-ink-500">
+                      {new Date(d.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {isAnswered ? <Pill tom="done">Respondida</Pill> : <Pill tom="attention">Pendente</Pill>}
+                    {emp && (
+                      <button className="link-action ml-auto" onClick={() => navigate(`/colaboradores/${emp.id}`)}>
+                        ver perfil
+                      </button>
                     )}
                   </div>
-                  {emp && (
-                    <button
-                      className="text-xs text-primary-600 hover:underline flex-shrink-0"
-                      onClick={() => navigate(`/colaboradores/${emp.id}`)}
-                    >
-                      ver perfil
-                    </button>
+                  <p className="rounded-lg bg-ink-50 px-3 py-2 text-sm text-ink-800">{d.message}</p>
+
+                  {isAnswered && d.answer && (
+                    <div className="rounded-lg border border-line px-3 py-2">
+                      <p className="lbl mb-0.5">Resposta do RH</p>
+                      <p className="text-sm text-ink-800">{d.answer}</p>
+                    </div>
                   )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+
+                  {!isAnswered && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <input
+                        className="input min-w-0 flex-1 basis-56"
+                        placeholder="Digite sua resposta..."
+                        aria-label={`Resposta para ${emp?.full_name || 'colaborador'}`}
+                        value={answers[d.id] || ''}
+                        onChange={e => setAnswers(prev => ({ ...prev, [d.id]: e.target.value }))}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' && (answers[d.id] || '').trim()) {
+                            responderDuvida.mutate({ id: d.id, answer: answers[d.id].trim() })
+                          }
+                        }}
+                      />
+                      <button
+                        className="btn-primary"
+                        disabled={!answers[d.id]?.trim() || responderDuvida.isPending}
+                        onClick={() => {
+                          if (answers[d.id]?.trim()) {
+                            responderDuvida.mutate({ id: d.id, answer: answers[d.id].trim() })
+                          }
+                        }}
+                      >
+                        <Send size={16} strokeWidth={1.75} />
+                        Responder
+                      </button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )
       )}
     </div>
   )

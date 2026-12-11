@@ -7,6 +7,7 @@ import { formatCurrency } from '../../lib/utils'
 import { confirmar } from '../../components/ui/ConfirmDialog'
 import { baixarExcelBonito } from '../../lib/excelBonito'
 import type { CorLinha } from '../../lib/excelBonito'
+import { Fatos, Fato, Segmentos, Stamp } from '../../components/ui/kit'
 import {
   DIAS_DE_PAGAMENTO, celulasExportacao, dataNoMes, diaDePagamento, filtrarRegistros, formatarDataPagamento,
   lerGrade, lerTexto, lerValor, resumir, validarEntrada, valorParaTexto,
@@ -168,34 +169,28 @@ export function ArquivoPagamentosVista({ mes, nomeMes, registros, carregando, av
 
   if (avisoMigracao) {
     return (
-      <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">
+      <div className="notice">
         Para usar o histórico de pagamentos, rode a migração 111 no Supabase. A 112 grava o pagamento de 20/11/2026.
       </div>
     )
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="text-sm text-ink-600">Pagamentos já fechados em <span className="first-letter:uppercase">{nomeMes}</span>. Nome, valor, observação e chave PIX.</p>
-          <p className="text-xs text-ink-400 mt-0.5">Não entra no cálculo de pagamentos. CPF e dados bancários ficam de fora. O arquivo baixado sai sem PIX, a menos que você escolha a versão interna.</p>
+    <div className="space-y-5">
+      <div className="toolbar">
+        <div className="segmented" role="group" aria-label="Dia de pagamento">
+          {([null, 8, 15, 20] as const).map(d => (
+            <button key={String(d)} type="button" aria-pressed={dia === d} onClick={() => setDia(d)}>
+              {d == null ? 'Todos os dias' : `Dia ${d}`}
+            </button>
+          ))}
         </div>
         {!editando && (
-          <button className="btn-primary text-sm" onClick={novo}><Plus size={15} />Registrar pagamento</button>
+          <button className="btn-primary" onClick={novo}><Plus size={16} />Registrar pagamento</button>
         )}
       </div>
 
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit flex-wrap">
-        {([null, 8, 15, 20] as const).map(d => (
-          <button key={String(d)} onClick={() => setDia(d)}
-            className={`px-3 h-8 rounded-lg text-sm font-medium ${dia === d ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>
-            {d == null ? 'Todos os dias' : `Dia ${d}`}
-          </button>
-        ))}
-      </div>
-
-      {erro && <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">{mensagemErro(erro)}</div>}
+      {erro && <div className="notice notice-late">{mensagemErro(erro)}</div>}
 
       {editando ? (
         <EditorPagamento mes={mes} nomeMes={nomeMes} rascunho={editando} registros={registros} salvando={salvando}
@@ -210,22 +205,22 @@ export function ArquivoPagamentosVista({ mes, nomeMes, registros, carregando, av
       ) : aberto ? (
         <RegistroAberto reg={aberto} voltar={() => setAberto(null)} editar={() => editar(aberto)} excluir={() => excluir(aberto)} pdf={com => baixarPdf(aberto, com)} excel={com => baixarExcel(aberto, com)} />
       ) : carregando ? <p className="text-sm text-ink-500">Carregando…</p> : visiveis.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">
-          Nenhum pagamento arquivado em {nomeMes}{dia ? ` no dia ${dia}` : ''}.
-          <div className="mt-3"><button className="btn-primary text-sm" onClick={novo}><Plus size={15} />Registrar pagamento</button></div>
+        <div className="card empty-state">
+          <p className="empty-text">Nenhum pagamento arquivado em {nomeMes}{dia ? ` no dia ${dia}` : ''}.</p>
+          <div className="mt-3"><button className="btn-primary" onClick={novo}><Plus size={16} />Registrar pagamento</button></div>
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="card px-3 py-2.5"><p className="text-[11px] text-ink-500">Pagamentos no filtro</p><p className="text-lg font-semibold tnum text-ink-900">{visiveis.length}</p></div>
-            <div className="card px-3 py-2.5"><p className="text-[11px] text-ink-500">Total</p><p className="text-lg font-semibold tnum text-ink-900">{formatCurrency(somaMes.total)}</p></div>
-          </div>
-          <div className="card overflow-hidden divide-y divide-ink-100">
+          <Fatos>
+            <Fato rotulo="Pagamentos no filtro" valor={visiveis.length} />
+            <Fato rotulo="Total" valor={formatCurrency(somaMes.total)} />
+          </Fatos>
+          <div className="card overflow-hidden divide-y divide-line-soft">
             {visiveis.map(r => (
-              <button key={r.id} onClick={() => abrir(r)} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-ink-50/60">
-                <span className="w-11 h-11 rounded-xl bg-primary-50 text-primary-800 font-semibold flex items-center justify-center shrink-0 tnum">{r.data_pagamento.slice(8, 10)}</span>
+              <button key={r.id} onClick={() => abrir(r)} className="w-full px-4 md:px-5 py-3 flex items-center gap-3 text-left hover:bg-ink-50">
+                <Stamp className="inline-block w-8 text-center text-[15px] shrink-0">{r.data_pagamento.slice(8, 10)}</Stamp>
                 <span className="flex-1 min-w-0">
-                  <span className="block font-medium text-ink-900">Pagamento de {formatarDataPagamento(r.data_pagamento)}</span>
+                  <span className="block font-semibold text-ink-900">Pagamento de {formatarDataPagamento(r.data_pagamento)}</span>
                   <span className="block text-xs text-ink-500 truncate">{r.quantidade} pessoa(s){r.observacao ? ` · ${r.observacao}` : ''}</span>
                 </span>
                 <span className="text-sm font-semibold tnum text-ink-900 shrink-0">{formatCurrency(r.total)}</span>
@@ -234,6 +229,11 @@ export function ArquivoPagamentosVista({ mes, nomeMes, registros, carregando, av
           </div>
         </>
       )}
+      {/* O que é este histórico (antes ficava no topo) */}
+      <div className="text-xs text-ink-500 px-1 space-y-0.5">
+        <p>Pagamentos já fechados em <span className="first-letter:uppercase">{nomeMes}</span>. Nome, valor, observação e chave PIX.</p>
+        <p>Não entra no cálculo de pagamentos. CPF e dados bancários ficam de fora. O arquivo baixado sai sem PIX, a menos que você escolha a versão interna.</p>
+      </div>
     </div>
   )
 }
@@ -250,57 +250,57 @@ function RegistroAberto({ reg, voltar, editar, excluir, pdf, excel }: {
   const linhas = [...reg.linhas].sort((a, b) => a.ordem - b.ordem)
   const soma = resumir(linhas)
   return (
-    <div className="space-y-3">
-      <button className="btn-ghost text-sm -ml-2" onClick={voltar}><ChevronLeft size={16} />Voltar para a lista</button>
+    <div className="space-y-4">
+      <button className="btn-ghost btn-sm -ml-2" onClick={voltar}><ChevronLeft size={16} strokeWidth={1.75} />Voltar para a lista</button>
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg font-semibold text-ink-900 flex items-center gap-2"><Archive size={18} className="text-primary-700" />Pagamento de {formatarDataPagamento(reg.data_pagamento)}</h2>
-          <p className="text-sm text-ink-500 mt-0.5">{soma.quantidade} pessoa(s) · {formatCurrency(soma.total)}</p>
+          <h2 className="text-lg font-semibold text-ink-900">Pagamento de {formatarDataPagamento(reg.data_pagamento)}</h2>
+          <p className="text-sm text-ink-500 mt-0.5">{soma.quantidade} pessoa(s) · <span className="tnum">{formatCurrency(soma.total)}</span></p>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
-          <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70" role="group" aria-label="PIX no arquivo baixado">
-            <button type="button" onClick={() => setComPix(false)} className={`px-3 h-8 rounded-lg text-sm font-medium ${comPix ? 'text-ink-500' : 'bg-white shadow-sm text-ink-900'}`}>Sem PIX</button>
-            <button type="button" onClick={() => setComPix(true)} className={`px-3 h-8 rounded-lg text-sm font-medium ${comPix ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>Com PIX</button>
+          <div className="segmented" role="group" aria-label="PIX no arquivo baixado">
+            <button type="button" aria-pressed={!comPix} onClick={() => setComPix(false)}>Sem PIX</button>
+            <button type="button" aria-pressed={comPix} onClick={() => setComPix(true)}>Com PIX</button>
           </div>
-          <button className="btn-primary text-sm" onClick={() => pdf(comPix)}><FileDown size={15} />Baixar PDF</button>
-          <button className="btn-secondary text-sm" onClick={() => excel(comPix)}><Download size={15} />Excel</button>
-          <button className="btn-secondary text-sm" onClick={editar}><Pencil size={15} />Editar</button>
-          <button className="btn-ghost text-sm text-red-600" onClick={excluir}><Trash2 size={15} />Excluir</button>
+          <button className="btn-primary" onClick={() => pdf(comPix)}><FileDown size={16} strokeWidth={1.75} />Baixar PDF</button>
+          <button className="btn-secondary" onClick={() => excel(comPix)}><Download size={16} strokeWidth={1.75} />Excel</button>
+          <button className="btn-secondary" onClick={editar}><Pencil size={16} strokeWidth={1.75} />Editar</button>
+          <button className="btn-ghost text-red-700" onClick={excluir}><Trash2 size={16} strokeWidth={1.75} />Excluir</button>
         </div>
       </div>
-      <p className="text-xs text-ink-400">{comPix ? 'Uso interno: o arquivo leva a chave PIX de cada pessoa.' : 'Para compartilhar: o arquivo sai sem chave PIX. Este é o padrão.'}</p>
+      <p className="text-xs text-ink-500">{comPix ? 'Uso interno: o arquivo leva a chave PIX de cada pessoa.' : 'Para compartilhar: o arquivo sai sem chave PIX. Este é o padrão.'}</p>
       {reg.observacao && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          <span className="font-medium">Observação do pagamento: </span>{reg.observacao}
+        <div className="notice">
+          <span><span className="font-medium">Observação do pagamento: </span>{reg.observacao}</span>
         </div>
       )}
       <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="md:overflow-x-auto">
+          <table className="rtable">
             <thead>
-              <tr className="bg-ink-50">
-                <th className="th">Nome</th>
-                <th className="th">Chave PIX</th>
-                <th className="th text-right">Valor</th>
-                <th className="th">Observação</th>
+              <tr>
+                <th>Nome</th>
+                <th>Chave PIX</th>
+                <th className="num">Valor</th>
+                <th>Observação</th>
               </tr>
             </thead>
             <tbody>
               {linhas.map(l => (
-                <tr key={l.id || l.ordem + l.nome} className="border-t border-ink-100">
-                  <td className="px-4 py-2.5 text-ink-900">{l.nome}</td>
-                  <td className="px-4 py-2.5 text-ink-600 font-mono text-xs">{l.pix || '—'}</td>
-                  <td className="px-4 py-2.5 text-right font-medium tnum text-ink-900 whitespace-nowrap">{formatCurrency(l.valor)}</td>
-                  <td className={`px-4 py-2.5 ${aConfirmar(l.observacao) ? 'text-amber-800' : 'text-ink-600'}`}>{l.observacao || '—'}</td>
+                <tr key={l.id || l.ordem + l.nome}>
+                  <td data-label="" className="text-ink-900">{l.nome}</td>
+                  <td data-label="Chave PIX" className="text-ink-600 font-mono text-xs break-all">{l.pix || '—'}</td>
+                  <td data-label="Valor" className="num"><Stamp>{formatCurrency(l.valor)}</Stamp></td>
+                  <td data-label="Observação" className={aConfirmar(l.observacao) ? 'text-amber-800' : 'text-ink-600'}>{l.observacao || '—'}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t border-ink-200 bg-primary-50/60">
-                <td className="px-4 py-2.5 font-semibold text-ink-900">Total · {soma.quantidade} pessoa(s)</td>
-                <td />
-                <td className="px-4 py-2.5 text-right font-semibold tnum text-ink-900">{formatCurrency(soma.total)}</td>
-                <td />
+              <tr>
+                <td>Total · {soma.quantidade} pessoa(s)</td>
+                <td className="hidden md:table-cell" />
+                <td className="num tnum">{formatCurrency(soma.total)}</td>
+                <td className="hidden md:table-cell" />
               </tr>
             </tfoot>
           </table>
@@ -367,13 +367,13 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
   }
 
   return (
-    <div className="card p-4 sm:p-5 space-y-4">
+    <div className="card p-4 md:p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ink-900">{f.id ? 'Editar pagamento' : 'Registrar pagamento'}</h2>
+          <h2 className="section-title">{f.id ? 'Editar pagamento' : 'Registrar pagamento'}</h2>
           <p className="text-xs text-ink-500 mt-0.5 first-letter:uppercase">{nomeMes}. O dia segue o mês escolhido acima.</p>
         </div>
-        <button className="btn-ghost text-sm" onClick={cancelar}>Cancelar</button>
+        <button className="btn-ghost" onClick={cancelar}>Cancelar</button>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-3">
@@ -383,7 +383,7 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
             {DIAS_DE_PAGAMENTO.map(d => <option key={d} value={d}>Dia {d} · {formatarDataPagamento(dataNoMes(mes, d) || '')}</option>)}
           </select>
           {ocupado && (
-            <button type="button" className="text-xs text-primary-800 mt-1 underline" onClick={() => abrirExistente(ocupado.id)}>
+            <button type="button" className="link-action text-xs mt-1" onClick={() => abrirExistente(ocupado.id)}>
               Já existe um registro neste dia. Abrir para editar.
             </button>
           )}
@@ -395,8 +395,8 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
       </div>
 
       <div className="flex gap-2 flex-wrap">
-        <button type="button" className="btn-secondary text-sm" onClick={() => setMostrandoCola(v => !v)}><ClipboardPaste size={15} />Colar linhas</button>
-        <button type="button" className="btn-secondary text-sm" onClick={() => arqRef.current?.click()}><FileSpreadsheet size={15} />Importar Excel</button>
+        <button type="button" className="btn-secondary" aria-expanded={mostrandoCola} onClick={() => setMostrandoCola(v => !v)}><ClipboardPaste size={16} strokeWidth={1.75} />Colar linhas</button>
+        <button type="button" className="btn-secondary" onClick={() => arqRef.current?.click()}><FileSpreadsheet size={16} strokeWidth={1.75} />Importar Excel</button>
         <input ref={arqRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => { const file = e.target.files?.[0]; if (file) importarArquivo(file); e.target.value = '' }} />
       </div>
 
@@ -405,7 +405,7 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
           <textarea className="input font-mono text-xs" rows={5} value={cola} onChange={e => { setCola(e.target.value); setLeitura(null) }}
             placeholder={'Uma pessoa por linha. Tab ou ponto e vírgula:\nNome; valor; observação; chave PIX'} />
           <div className="flex gap-2">
-            <button type="button" className="btn-secondary text-sm" onClick={() => setLeitura(lerTexto(cola))}>Ler linhas</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setLeitura(lerTexto(cola))}>Ler linhas</button>
           </div>
           {leitura && (
             <div className="text-xs space-y-1">
@@ -413,8 +413,8 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
               {leitura.erros.map(a => <p key={a} className="text-red-700">{a}</p>)}
               {leitura.linhas.length > 0 && (
                 <div className="flex gap-2 pt-1">
-                  <button type="button" className="btn-primary text-sm" onClick={() => aplicar(leitura.linhas, true)}>{linhasVazias ? `Usar ${leitura.linhas.length} linha(s)` : 'Substituir as linhas'}</button>
-                  {!linhasVazias && <button type="button" className="btn-secondary text-sm" onClick={() => aplicar(leitura.linhas, false)}>Acrescentar</button>}
+                  <button type="button" className="btn-primary btn-sm" onClick={() => aplicar(leitura.linhas, true)}>{linhasVazias ? `Usar ${leitura.linhas.length} linha(s)` : 'Substituir as linhas'}</button>
+                  {!linhasVazias && <button type="button" className="btn-secondary btn-sm" onClick={() => aplicar(leitura.linhas, false)}>Acrescentar</button>}
                 </div>
               )}
             </div>
@@ -432,15 +432,15 @@ function EditorPagamento({ mes, nomeMes, rascunho, registros, salvando, cancelar
             </div>
             <input className="input" aria-label={`Observação da pessoa ${i + 1}`} value={l.observacao} placeholder="Observação (opcional)" onChange={e => mudaLinha(l.chave, { observacao: e.target.value })} />
             <input className="input font-mono text-xs" aria-label={`Chave PIX da pessoa ${i + 1}`} value={l.pix} placeholder="Chave PIX (opcional)" onChange={e => mudaLinha(l.chave, { pix: e.target.value })} />
-            <button type="button" className="btn-ghost text-ink-400 px-2" aria-label={`Remover pessoa ${i + 1}`} onClick={() => setF(x => ({ ...x, linhas: x.linhas.length === 1 ? [linhaVazia()] : x.linhas.filter(y => y.chave !== l.chave) }))}><Trash2 size={15} /></button>
+            <button type="button" className="btn-icon justify-self-end" aria-label={`Remover pessoa ${i + 1}`} onClick={() => setF(x => ({ ...x, linhas: x.linhas.length === 1 ? [linhaVazia()] : x.linhas.filter(y => y.chave !== l.chave) }))}><Trash2 size={16} strokeWidth={1.75} /></button>
           </div>
         ))}
-        <button type="button" className="btn-ghost text-sm" onClick={() => setF(x => ({ ...x, linhas: [...x.linhas, linhaVazia()] }))}><Plus size={14} />Adicionar pessoa</button>
+        <button type="button" className="btn-ghost" onClick={() => setF(x => ({ ...x, linhas: [...x.linhas, linhaVazia()] }))}><Plus size={16} />Adicionar pessoa</button>
       </div>
 
-      <div className="flex items-center justify-between gap-3 flex-wrap border-t border-ink-100 pt-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap border-t border-line pt-3">
         <p className="text-sm text-ink-700"><span className="font-semibold tnum">{formatCurrency(soma.total)}</span> · {soma.quantidade} pessoa(s)</p>
-        <button className="btn-primary text-sm" disabled={salvando || !!erro} onClick={() => { setTentou(true); gravar() }}>{salvando ? 'Salvando…' : f.id ? 'Salvar' : 'Arquivar pagamento'}</button>
+        <button className="btn-primary" disabled={salvando || !!erro} onClick={() => { setTentou(true); gravar() }}>{salvando ? 'Salvando…' : f.id ? 'Salvar' : 'Arquivar pagamento'}</button>
       </div>
       {erro && (temAlgo || ocupado || tentou) && <p className="text-xs text-red-700">{erro}</p>}
     </div>

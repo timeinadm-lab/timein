@@ -62,8 +62,8 @@ export default function RelatoriosVisita({ api, clientes, chave, aoAbrir }: { ap
   useEffect(() => () => aoAbrir?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const semMigracao = error && /relatorios_visita|portal_relatorio|function|schema cache/i.test((error as Error).message)
-  if (semMigracao) return <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">Os relatórios de visita ainda não foram liberados (falta rodar a migração 114).</div>
-  if (error) return <div className="card p-4 text-sm text-red-700 bg-red-50 border-red-200">Não carregou: {(error as Error).message}</div>
+  if (semMigracao) return <div className="notice">Os relatórios de visita ainda não foram liberados (falta rodar a migração 114).</div>
+  if (error) return <div className="notice notice-late" role="alert">Não carregou: {(error as Error).message}</div>
 
   if (aberto && data) {
     return <Ata inicial={aberto.r} novo={aberto.novo} api={api} clientes={clientes} autor={data.autor} logos={data.logos} chave={chave} telaCheia={chave === 'portal'}
@@ -79,21 +79,21 @@ export default function RelatoriosVisita({ api, clientes, chave, aoAbrir }: { ap
   const prontos = data?.relatorios.filter(r => r.status === 'finalizado') || []
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <button className="btn-primary w-full sm:w-auto h-12 sm:h-auto text-base sm:text-sm" disabled={isLoading || !clientes.length}
         onClick={() => setAberto({ r: relatorioNovo(novoId(), hojeISO(), clientes.length === 1 ? clientes[0].id : undefined), novo: true })}>
-        <Plus size={18} />Nova ata de visita
+        <Plus size={18} strokeWidth={1.75} />Nova ata de visita
       </button>
       {!clientes.length && !isLoading && <p className="text-sm text-ink-500">Você ainda não tem cliente vinculado. Fale com o escritório.</p>}
 
-      {isLoading ? <p className="text-sm text-ink-500 py-4">Carregando…</p> : (
+      {isLoading ? <p className="py-4 text-sm text-ink-500">Carregando…</p> : (
         <>
           {rascunhos.length > 0 && <Lista titulo="Em andamento" linhas={rascunhos} abrir={abrir} abrindo={abrindo} />}
           {prontos.length > 0 && <Lista titulo="Finalizadas" linhas={prontos} abrir={abrir} abrindo={abrindo} />}
           {!data?.relatorios.length && (
-            <div className="card p-6 text-center">
-              <p className="text-sm font-medium text-ink-900">Nenhuma ata de visita ainda</p>
-              <p className="text-sm text-ink-500 mt-1">Toque em "Nova ata de visita" para fazer a primeira. O PDF sai pronto, com as fotos.</p>
+            <div className="card empty-state">
+              <p className="empty-title">Nenhuma ata de visita ainda</p>
+              <p className="empty-text">Toque em "Nova ata de visita" para fazer a primeira. O PDF sai pronto, com as fotos.</p>
             </div>
           )}
         </>
@@ -104,25 +104,28 @@ export default function RelatoriosVisita({ api, clientes, chave, aoAbrir }: { ap
 
 function Lista({ titulo, linhas, abrir, abrindo }: { titulo: string; linhas: LinhaRelatorio[]; abrir: (id: string) => void; abrindo: string | null }) {
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold text-ink-500">{titulo}</p>
-      <div className="card divide-y divide-ink-100 overflow-hidden">
+    <section className="card overflow-hidden">
+      <div className="card-head">
+        <h2 className="section-title">{titulo}</h2>
+        <span className="font-mono text-xs text-ink-500">{linhas.length}</span>
+      </div>
+      <div className="divide-y divide-line-soft">
         {linhas.map(r => (
-          <div key={r.id} className="flex items-center gap-2 pr-2">
-            <button className="flex-1 min-w-0 text-left px-4 py-3 hover:bg-ink-50/70" onClick={() => abrir(r.id)} disabled={abrindo === r.id}>
-              <p className="text-sm font-medium text-ink-900 truncate">{r.titulo || `Visita do dia ${formatDate(r.data)}`}</p>
-              <p className="text-xs text-ink-500 truncate">{r.cliente || 'Cliente removido'}{r.autor ? `, por ${r.autor}` : ''}</p>
+          <div key={r.id} className="flex items-center gap-2 pr-3 md:pr-4">
+            <button className="min-w-0 flex-1 px-4 py-3 text-left hover:bg-ink-50/70 md:px-5" onClick={() => abrir(r.id)} disabled={abrindo === r.id}>
+              <p className="truncate text-sm font-medium text-ink-900">{r.titulo || `Visita do dia ${formatDate(r.data)}`}</p>
+              <p className="truncate text-xs text-ink-500">{r.cliente || 'Cliente removido'}{r.autor ? `, por ${r.autor}` : ''}</p>
             </button>
             {r.pdf_url && r.status === 'finalizado' && (
-              <a href={urlParaBaixar(r.pdf_url, nomeDoPdf(r, r.cliente || ''))} className="btn-secondary text-xs py-2 px-3 shrink-0" title="Baixar o PDF">
-                <Download size={14} />PDF
+              <a href={urlParaBaixar(r.pdf_url, nomeDoPdf(r, r.cliente || ''))} className="btn-secondary btn-sm shrink-0" title="Baixar o PDF">
+                <Download size={14} strokeWidth={1.75} />PDF
               </a>
             )}
-            <ChevronRight size={16} className="text-ink-300 shrink-0" />
+            <ChevronRight size={16} strokeWidth={1.75} className="shrink-0 text-ink-400" />
           </div>
         ))}
       </div>
-    </div>
+    </section>
   )
 }
 

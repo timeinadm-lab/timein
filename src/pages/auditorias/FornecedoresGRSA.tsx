@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import AuditoriaGR from '../planilhas/AuditoriaGR'
+import { PageHeader } from '../../components/ui/kit'
 
 /**
  * Auditoria GR pela aba Auditorias (087 → 100). A tela é a mesma de
@@ -11,11 +12,11 @@ export default function FornecedoresGRSA() {
   const navigate = useNavigate()
   return (
     <div className="space-y-5">
-      <div>
-        <button onClick={() => navigate('/auditorias')} className="text-xs font-medium text-ink-500 hover:text-ink-800 mb-1 inline-flex items-center gap-1 hover:text-ink-700"><ArrowLeft size={13} />Auditorias</button>
-        <h1 className="page-title">Auditoria GR</h1>
-        <p className="text-sm text-ink-500 mt-1">Fornecedores da GRSA: do orçamento à validade da próxima auditoria, com o financeiro. Uso interno.</p>
-      </div>
+      <PageHeader
+        voltar={<button onClick={() => navigate('/auditorias')} className="btn-ghost btn-sm -ml-2.5"><ChevronLeft size={16} strokeWidth={1.75} />Auditorias</button>}
+        title="Auditoria GR"
+        subtitle="Fornecedores da GRSA · uso interno"
+      />
       <AuditoriaGR />
     </div>
   )

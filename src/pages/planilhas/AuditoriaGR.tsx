@@ -19,6 +19,8 @@ import {
 } from '../../lib/auditoriasFornecedores'
 import type { Cobranca, FaseChave, AuditoriaFornecedor, BlocoFicha, AnexoGR, EstadoDoc } from '../../lib/auditoriasFornecedores'
 import type { CorLinha } from '../../lib/excelBonito'
+import { Fatos, Fato, Segmentos, Pill } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 
 /**
  * Auditoria GR (pedido de 20/10/2026, aprovado pela chefe): planilha/relatório
@@ -47,6 +49,8 @@ const CLASSE_COR: Record<Exclude<CorLinha, null>, string> = {
   amarelo: 'bg-amber-50 text-amber-800 border-amber-200', cinza: 'bg-ink-100 text-ink-500 border-ink-200', vermelho: 'bg-red-50 text-red-700 border-red-200',
 }
 const classe = (c: CorLinha) => CLASSE_COR[c || 'cinza']
+// Situação na lista vira Pill (11/12/2026): uma cor = um significado
+const TOM_DA_COR: Record<Exclude<CorLinha, null>, Tom | undefined> = { verde: 'done', azul: 'info', amarelo: 'attention', cinza: 'muted', vermelho: 'late' }
 
 type Filtro = 'andamento' | 'aberto' | 'receber' | 'concluidas' | 'todas'
 const FILTROS: [Filtro, string][] = [['andamento', 'Em andamento'], ['aberto', 'Falta documento'], ['receber', 'A receber'], ['concluidas', 'Concluídas'], ['todas', 'Todas']]
@@ -159,66 +163,59 @@ export default function AuditoriaGR() {
     setGerandoResumo(false)
   }
 
-  if (faltaTabela) return <div className="card p-4 border-amber-200 bg-amber-50 text-sm text-amber-800">Para usar a Auditoria GR, rode a migração 087 no Supabase.</div>
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (faltaTabela) return <div className="notice">Para usar a Auditoria GR, rode a migração 087 no Supabase.</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="text-lg font-semibold text-ink-900">Auditoria GR</h2>
-          <p className="text-xs text-ink-500">Auditorias de fornecedores da GRSA: uma ficha por fornecedor. Pode salvar faltando e completar depois.</p>
-        </div>
+    <div className="space-y-5">
+      <div className="toolbar">
+        {/* Período: auditorias do mês */}
+        {isLoading ? <span /> : (
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <span className="text-sm text-ink-500">Período</span>
+            <select className="input w-auto font-medium first-letter:uppercase" aria-label="Período" value={mes ?? ''} onChange={e => setMes(e.target.value || null)}>
+              <option value="">Todos os meses</option>
+              {meses.map(m => <option key={m} value={m}>{nomeDoMes(m).replace(/^./, c => c.toUpperCase())}</option>)}
+            </select>
+            {mes && <span className="text-xs text-ink-500">as do mês (pela data da auditoria ou do orçamento) e as que estavam em aberto nele</span>}
+          </div>
+        )}
         <div className="flex gap-2 flex-wrap">
           <input ref={arquivo} type="file" accept=".xlsx,.xls" className="hidden" onChange={e => e.target.files?.[0] && importar.mutate(e.target.files[0])} />
-          <button className="btn-secondary text-sm" disabled={importar.isPending} onClick={() => arquivo.current?.click()} title="Trazer a planilha da GR (atualiza pelo ID)">
-            <Upload size={15} />{importar.isPending ? 'Importando…' : 'Importar'}
+          <button className="btn-secondary" disabled={importar.isPending} onClick={() => arquivo.current?.click()} title="Trazer a planilha da GR (atualiza pelo ID)">
+            <Upload size={16} strokeWidth={1.75} />{importar.isPending ? 'Importando…' : 'Importar'}
           </button>
-          <button className="btn-secondary text-sm" disabled={!visiveis.length || gerandoResumo} onClick={baixarResumo} title="Para a chefe: em que pé estão, dinheiro, o que precisa de atenção e as auditorias por fase. Sai do que está na tela (mês, fase, filtro e busca).">
-            <FileText size={15} />{gerandoResumo ? 'Gerando…' : mes ? 'Resumo do mês (PDF)' : 'Resumo (PDF)'}
+          <button className="btn-secondary" disabled={!visiveis.length || gerandoResumo} onClick={baixarResumo} title="Para a chefe: em que pé estão, dinheiro, o que precisa de atenção e as auditorias por fase. Sai do que está na tela (mês, fase, filtro e busca).">
+            <FileText size={16} strokeWidth={1.75} />{gerandoResumo ? 'Gerando…' : mes ? 'Resumo do mês (PDF)' : 'Resumo (PDF)'}
           </button>
-          <button className="btn-secondary text-sm" disabled={!visiveis.length || !!baixando} onClick={baixar} title="Resumo e em que pé está cada auditoria do que está na tela (mês, filtro e busca). O PDF de uma auditoria sai dentro da ficha.">
-            <Download size={15} />{baixando || (mes ? 'Relatório do mês (Excel)' : 'Relatório (Excel)')}
+          <button className="btn-secondary" disabled={!visiveis.length || !!baixando} onClick={baixar} title="Resumo e em que pé está cada auditoria do que está na tela (mês, filtro e busca). O PDF de uma auditoria sai dentro da ficha.">
+            <Download size={16} strokeWidth={1.75} />{baixando || (mes ? 'Relatório do mês (Excel)' : 'Relatório (Excel)')}
           </button>
-          <button className="btn-primary text-sm" onClick={() => setAberto('novo')}><Plus size={15} />Novo</button>
+          <button className="btn-primary" onClick={() => setAberto('novo')}><Plus size={16} />Novo</button>
         </div>
       </div>
 
       {isLoading ? <p className="text-sm text-ink-500">Carregando…</p> : (
         <>
-          {/* Período: auditorias do mês */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm text-ink-500">Período</span>
-            <select className="input w-auto font-medium first-letter:uppercase" value={mes ?? ''} onChange={e => setMes(e.target.value || null)}>
-              <option value="">Todos os meses</option>
-              {meses.map(m => <option key={m} value={m}>{nomeDoMes(m).replace(/^./, c => c.toUpperCase())}</option>)}
-            </select>
-            {mes && <span className="text-[11px] text-ink-400">as do mês (pela data da auditoria ou do orçamento) e as que estavam em aberto nele</span>}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {([
-              ['Fornecedores', String(n.fornecedores), ''],
-              ['Agendadas', String(n.agendadas), ''],
-              ['Concluídas', String(n.concluidas), ''],
-              ['Total orçado', formatCurrency(n.orcamentosAtivos), ''],
-              ['Já recebido', formatCurrency(n.recebido), 'text-green-700'],
-              ['A receber', formatCurrency(n.aReceber), n.aReceber ? 'text-amber-700' : ''],
-              ['Auditores a pagar', formatCurrency(n.aPagarAuditor), n.aPagarAuditor ? 'text-amber-700' : ''],
-              ['Sobra (orçado − auditores)', formatCurrency(n.sobra), 'text-primary-700'],
-            ] as const).map(([t, v, cor]) => (
-              <div key={t} className="card px-3 py-2.5">
-                <p className="text-[11px] text-ink-500">{t}</p>
-                <p className={`text-lg font-semibold tnum ${cor || 'text-ink-900'}`}>{v}</p>
-              </div>
-            ))}
-          </div>
+          {/* Os números do período: processo numa faixa, dinheiro na outra */}
+          <Fatos>
+            <Fato rotulo="Fornecedores" valor={String(n.fornecedores)} />
+            <Fato rotulo="Agendadas" valor={String(n.agendadas)} />
+            <Fato rotulo="Concluídas" valor={String(n.concluidas)} />
+            <Fato rotulo="Total orçado" valor={formatCurrency(n.orcamentosAtivos)} />
+          </Fatos>
+          <Fatos>
+            <Fato rotulo="Já recebido" valor={formatCurrency(n.recebido)} tom="done" />
+            <Fato rotulo="A receber" valor={formatCurrency(n.aReceber)} tom={n.aReceber ? 'attention' : undefined} />
+            <Fato rotulo="Auditores a pagar" valor={formatCurrency(n.aPagarAuditor)} tom={n.aPagarAuditor ? 'attention' : undefined} />
+            <Fato rotulo="Sobra (orçado − auditores)" valor={formatCurrency(n.sobra)} />
+          </Fatos>
 
           {avisos.length > 0 && (
-            <div className="card p-3 border-amber-200 bg-amber-50 space-y-1">
+            <div className="notice flex-col gap-1">
               {avisos.map(({ a, aviso }) => (
-                <button key={a.id} onClick={() => setAberto(a)} className="w-full flex items-center gap-2 text-left text-sm text-amber-800 hover:underline">
-                  <AlertTriangle size={14} className="shrink-0" />
+                <button key={a.id} onClick={() => setAberto(a)} className="w-full flex items-center gap-2.5 text-left hover:underline">
+                  <AlertTriangle size={15} strokeWidth={1.75} className="shrink-0 text-amber-600" />
                   <span className="truncate"><b>{a.fornecedor}</b>{a.planta ? ` · ${a.planta}` : ''}: auditoria {aviso!.tipo === 'vencida' ? `vencida há ${-aviso!.dias} dia(s)` : `vence em ${aviso!.dias} dia(s)`} ({formatDate(a.validade)})</span>
                 </button>
               ))}
@@ -232,69 +229,64 @@ export default function AuditoriaGR() {
               const ativo = fase === f.chave
               return (
                 <div key={f.chave} className="flex items-center gap-1 shrink-0">
-                  {i > 0 && f.chave !== 'encerrada' && <ChevronRight size={14} className="text-ink-300" />}
+                  {i > 0 && f.chave !== 'encerrada' && <ChevronRight size={14} strokeWidth={1.75} className="text-ink-300" />}
                   {f.chave === 'encerrada' && <span className="w-2" />}
-                  <button onClick={() => { setFase(ativo ? null : f.chave); if (!ativo) setFiltro('todas') }}
+                  <button onClick={() => { setFase(ativo ? null : f.chave); if (!ativo) setFiltro('todas') }} aria-pressed={ativo}
                     title={ativo ? 'Mostrar todas as fases' : `Só ${f.nome.toLowerCase()}`}
-                    className={`text-left rounded-lg border px-2.5 py-1.5 ${ativo ? 'bg-primary-600 border-primary-600 text-white' : q ? 'bg-white border-ink-200 hover:border-ink-300 text-ink-800' : 'bg-ink-50 border-ink-100 text-ink-400'}`}>
+                    className={`text-left rounded-lg border px-2.5 py-1.5 min-h-[44px] md:min-h-0 transition-colors ${ativo ? 'bg-primary-50 border-primary-700 text-ink-900' : q ? 'bg-white border-line hover:border-ink-300 text-ink-800' : 'bg-ink-50 border-line-soft text-ink-400'}`}>
                     <span className="block text-base font-semibold leading-tight tnum">{q}</span>
-                    <span className={`block text-[11px] leading-tight ${ativo ? 'text-primary-100' : 'text-ink-500'}`}>{f.nome}</span>
+                    <span className="block text-[11px] leading-tight text-ink-500">{f.nome}</span>
                   </button>
                 </div>
               )
             })}
           </div>
 
-          <div className="flex gap-2 flex-wrap items-center">
-            <div className="flex gap-1 flex-wrap">
-              {FILTROS.map(([k, t]) => (
-                <button key={k} onClick={() => setFiltro(k)}
-                  className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border ${filtro === k ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-ink-600 border-ink-200 hover:border-ink-300'}`}>
-                  {t} <span className={filtro === k ? 'text-primary-100' : 'text-ink-400'}>{contagem[k]}</span>
-                </button>
-              ))}
-            </div>
-            <div className="relative flex-1 min-w-[12rem]">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-              <input className="input pl-9" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar fornecedor, cidade, CNPJ, comprador…" />
+          <div className="toolbar">
+            <Segmentos<Filtro> rotulo="Filtrar auditorias" valor={filtro} onChange={setFiltro}
+              opcoes={FILTROS.map(([k, t]) => ({ valor: k, rotulo: t, contagem: contagem[k] }))} />
+            <div className="search-field w-full sm:w-auto">
+              <Search size={16} strokeWidth={1.75} className="shrink-0" />
+              <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar fornecedor, cidade, CNPJ, comprador…" aria-label="Buscar fornecedor, cidade, CNPJ, comprador" />
             </div>
           </div>
 
           {!lista.length ? (
-            <div className="card p-8 text-center text-sm text-ink-500">Nenhum fornecedor ainda. Toque em <b>Novo</b> para criar a primeira ficha, ou <b>Importar</b> para trazer a planilha da GR.</div>
+            <div className="card empty-state"><p className="empty-text">Nenhum fornecedor ainda. Toque em <b>Novo</b> para criar a primeira ficha, ou <b>Importar</b> para trazer a planilha da GR.</p></div>
           ) : !visiveis.length ? (
-            <div className="card p-6 text-center text-sm text-ink-500">Nada nesse filtro.</div>
+            <div className="card empty-state"><p className="empty-text">Nada nesse filtro.</p></div>
           ) : (
-            <div className="card divide-y divide-ink-100 overflow-hidden">
+            <div className="card divide-y divide-line-soft overflow-hidden">
               {visiveis.map(a => {
                 const d = andamentoDocs(a)
                 return (
-                  <button key={a.id} onClick={() => setAberto(a)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/70">
-                    <span className="w-20 shrink-0 text-xs font-medium text-ink-500 tnum hidden sm:block">{a.codigo}</span>
+                  <button key={a.id} onClick={() => setAberto(a)} className="w-full flex items-center gap-3 px-4 md:px-5 py-3 text-left hover:bg-ink-50">
+                    <span className="stamp stamp-plain w-20 shrink-0 text-xs text-ink-500 hidden sm:block">{a.codigo}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-ink-900 truncate">{a.fornecedor}{a.planta ? <span className="font-normal text-ink-500"> · {a.planta}</span> : null}</p>
                       <p className="text-xs text-ink-500 truncate">
                         <span className="sm:hidden">{a.codigo} · </span>
                         {[localDaAuditoria(a), a.status === 'Agendada' && a.agendada_para ? `dia ${formatDate(a.agendada_para)}` : null, a.proxima_acao].filter(Boolean).join(' · ')}
                       </p>
-                      <div className="flex gap-1.5 mt-1 flex-wrap">
-                        <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${classe(corDoStatus(a.status))}`}>{a.status}</span>
-                        {!encerrada(a) && <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${classe(corDoPagamento(a.pagamento))}`}>{a.pagamento}</span>}
+                      <div className="flex gap-x-3 gap-y-1 mt-1 flex-wrap min-w-0">
+                        <Pill tom={TOM_DA_COR[corDoStatus(a.status) || 'cinza']} className="text-xs">{a.status}</Pill>
+                        {!encerrada(a) && <Pill tom={TOM_DA_COR[corDoPagamento(a.pagamento) || 'cinza']} className="text-xs">{a.pagamento}</Pill>}
                         {encerrada(a) ? null : d.faltam.length
-                          ? <span className="text-[10px] font-medium px-1.5 py-0.5 rounded border border-dashed border-amber-300 text-amber-700 truncate max-w-full" title={d.faltam.join(', ')}>Falta: {d.faltam.join(', ')}</span>
-                          : <span className="text-[10px] font-medium px-1.5 py-0.5 rounded border border-green-200 text-green-700 inline-flex items-center gap-0.5"><Check size={10} />Documentos completos</span>}
+                          ? <Pill tom="attention" className="text-xs max-w-full min-w-0"><span className="truncate" title={d.faltam.join(', ')}>Falta: {d.faltam.join(', ')}</span></Pill>
+                          : <Pill tom="done" className="text-xs">Documentos completos</Pill>}
                       </div>
                     </div>
                     <div className="shrink-0 text-right space-y-1">
-                      <p className="text-sm font-semibold text-ink-800 tnum">{formatCurrency(totalOrcamento(a))}</p>
+                      <p className="stamp">{formatCurrency(totalOrcamento(a))}</p>
                       {!encerrada(a) && <BarraDocs a={a} />}
                     </div>
-                    <ChevronRight size={16} className="text-ink-300 shrink-0" />
+                    <ChevronRight size={16} strokeWidth={1.75} className="text-ink-300 shrink-0" />
                   </button>
                 )
               })}
             </div>
           )}
+          <p className="text-xs text-ink-500 px-1">Auditorias de fornecedores da GRSA: uma ficha por fornecedor. Pode salvar faltando e completar depois.</p>
         </>
       )}
 
@@ -512,9 +504,9 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
   const bloco = (b: BlocoFicha, n: number, children: React.ReactNode, destaque = false) => {
     const faltam = faltando[b]
     return (
-      <section key={b} className={`rounded-xl border p-4 space-y-3 ${destaque ? 'border-amber-300 bg-amber-50/40' : 'border-ink-200'}`}>
+      <section key={b} className={`rounded-lg border p-4 space-y-3 ${destaque ? 'border-amber-300 bg-amber-50/40' : 'border-line'}`}>
         <header className="flex items-center gap-2.5">
-          <span className={`w-7 h-7 rounded-lg grid place-items-center text-sm font-bold shrink-0 ${destaque ? 'bg-amber-600 text-white' : 'bg-primary-50 text-primary-700'}`}>{n}</span>
+          <span className={`w-7 h-7 rounded-md grid place-items-center text-sm font-semibold tnum shrink-0 ${destaque ? 'bg-amber-100 text-amber-800' : 'bg-ink-100 text-ink-600'}`}>{n}</span>
           <h4 className="font-semibold text-ink-900">{TITULO_BLOCO[b]}</h4>
           <span className="ml-auto">
             {encerrada ? null : faltam.length
@@ -533,7 +525,7 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
     <div className="modal-overlay" onClick={fechar}>
       <div className="modal-box max-w-3xl space-y-4 !p-0" onClick={e => e.stopPropagation()}>
         {/* Topo fixo: nome, ID e status */}
-        <div className="sticky top-0 z-10 bg-white border-b border-ink-100 px-5 sm:px-6 pt-5 pb-4 space-y-3">
+        <div className="sticky top-0 z-10 bg-white border-b border-line px-5 sm:px-6 pt-5 pb-4 space-y-3">
           <div className="flex items-start gap-3">
             <div className="flex-1 min-w-0">
               <h3 className="text-lg font-semibold text-ink-900 truncate">{registro ? f.fornecedor || 'Fornecedor' : 'Novo fornecedor'}</h3>
@@ -544,7 +536,7 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
               </p>
             </div>
             <div className="w-28 shrink-0"><label className="label">ID</label><input className="input" value={f.codigo} onChange={e => set('codigo', e.target.value)} /></div>
-            <button onClick={fechar} className="p-1.5 text-ink-400 hover:text-ink-700 -mr-2" aria-label="Fechar"><X size={18} /></button>
+            <button onClick={fechar} className="btn-icon -mr-2" aria-label="Fechar"><X size={18} /></button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -559,9 +551,9 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
 
         <div className="px-5 sm:px-6 space-y-4">
           {/* Acompanhamento (102): os 7 documentos, cada um com os arquivos e a observação embaixo */}
-          <section className="rounded-xl border-2 border-primary-200 bg-primary-50/30 p-4 space-y-3">
+          <section className="rounded-lg border border-line bg-ink-50 p-4 space-y-3">
             <header className="flex items-center gap-2.5 flex-wrap">
-              <span className="w-7 h-7 rounded-lg grid place-items-center shrink-0 bg-primary-600 text-white"><Paperclip size={15} /></span>
+              <span className="w-7 h-7 rounded-md grid place-items-center shrink-0 bg-white border border-line text-ink-500"><Paperclip size={16} strokeWidth={1.75} /></span>
               <div className="flex-1 min-w-0">
                 <h4 className="font-semibold text-ink-900">Documentos do processo</h4>
                 <p className="text-[11px] text-ink-500">{encerrada ? 'Processo encerrado.' : progresso.faltam.length ? `${progresso.feitos} de ${progresso.total} ok · falta: ${progresso.faltam.join(', ')}` : 'Tudo coletado. Já dá para gerar o PDF desta auditoria.'}</p>
@@ -569,7 +561,7 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
               <input ref={anexosRef} type="file" multiple accept="image/*,application/pdf" className="hidden"
                 onChange={e => { anexar(e.target.files, anexandoEm || undefined); setAnexandoEm(null) }} />
             </header>
-            <div className="divide-y divide-ink-100 rounded-lg border border-ink-200 bg-white">
+            <div className="divide-y divide-line-soft rounded-lg border border-line bg-white">
               {docs.map(d => (
                 <LinhaDocumento key={d.chave} nome={d.nome} dica={DOCUMENTOS.find(x => x.chave === d.chave)!.dica} estado={d.estado} detalhe={d.detalhe}
                   anexos={d.anexos} subindo={!!subindo && anexandoEm === d.chave} anexar={() => anexarEm(d.chave)} mudar={mudarAnexo} tirar={tirarAnexo} />
@@ -603,9 +595,9 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
           {bloco('orcamento', 3, <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {numero('valor_auditoria', 'Valor da auditoria')}{numero('deslocamento', 'Deslocamento')}
-              <div className="sm:col-span-2 flex items-center justify-between rounded-lg bg-primary-50 px-3 py-2 text-sm">
-                <span className="text-primary-800">Total (automático)</span>
-                <b className="text-primary-900 tnum">{formatCurrency(totalOrcamento(f))}</b>
+              <div className="sm:col-span-2 flex items-center justify-between rounded-lg border border-line bg-ink-50 px-3 py-2 text-sm">
+                <span className="text-ink-600">Total (automático)</span>
+                <b className="text-ink-900 tnum">{formatCurrency(totalOrcamento(f))}</b>
               </div>
               {texto('cidade_polo', 'Cidade polo')}
               <div className="hidden sm:block" />
@@ -633,8 +625,8 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
                   <label className="label">Comprovante</label>
                   <input ref={comprovanteRef} type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={e => anexar(e.target.files, 'comprovante')} />
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button type="button" className="btn-secondary text-sm" disabled={!!subindo} onClick={() => comprovanteRef.current?.click()}>
-                      <Paperclip size={14} />{subindo || 'Anexar comprovante'}
+                    <button type="button" className="btn-secondary" disabled={!!subindo} onClick={() => comprovanteRef.current?.click()}>
+                      <Paperclip size={16} strokeWidth={1.75} />{subindo || 'Anexar comprovante'}
                     </button>
                     {comprovantes > 0 && <span className="text-xs text-green-700 font-medium">{comprovantes} comprovante(s) em Documentos, lá em cima</span>}
                     {!comprovantes && temComprovante(f) && <span className="text-xs text-ink-500">marcado como enviado (planilha)</span>}
@@ -651,9 +643,9 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
                   {escolha('auditor_pagamento', 'Pagamento do auditor', AUDITOR_PAGAMENTO, { obrigatorio: true })}
                   {f.auditor_pagamento === 'Pago' ? data('auditor_pago_em', 'Auditor pago em') : <div className="hidden sm:block" />}
                 </div>
-                <div className="flex items-center justify-between rounded-lg bg-primary-50 px-3 py-2 text-sm">
-                  <span className="text-primary-800">Sobra para a Time IN (total − auditor)</span>
-                  <b className="text-primary-900 tnum">{formatCurrency(totalOrcamento(f) - (Number(f.valor_auditor) || 0))}</b>
+                <div className="flex items-center justify-between rounded-lg border border-line bg-ink-50 px-3 py-2 text-sm">
+                  <span className="text-ink-600">Sobra para a Time IN (total − auditor)</span>
+                  <b className="text-ink-900 tnum">{formatCurrency(totalOrcamento(f) - (Number(f.valor_auditor) || 0))}</b>
                 </div>
               </div>
               <div className="sm:col-span-2">
@@ -693,15 +685,15 @@ function FichaFornecedor({ registro, lista, fechar }: { registro: Registro | nul
         </div>
 
         {/* Rodapé fixo */}
-        <div className="sticky bottom-0 bg-white border-t border-ink-100 px-5 sm:px-6 py-3 flex flex-col-reverse sm:flex-row gap-2 sm:items-center">
+        <div className="sticky bottom-0 bg-white border-t border-line px-5 sm:px-6 py-3 flex flex-col-reverse sm:flex-row gap-2 sm:items-center">
           {registro && (confirmarExcluir
-            ? <button className="btn-danger text-sm" disabled={excluir.isPending} onClick={() => excluir.mutate()}>Confirmar exclusão</button>
-            : <button className="p-2 text-ink-400 hover:text-red-600 self-start" title="Excluir" onClick={() => setConfirmarExcluir(true)}><Trash2 size={16} /></button>)}
+            ? <button className="btn-danger" disabled={excluir.isPending} onClick={() => excluir.mutate()}>Confirmar exclusão</button>
+            : <button className="btn-icon self-start hover:!text-red-700" title="Excluir" aria-label="Excluir" onClick={() => setConfirmarExcluir(true)}><Trash2 size={16} strokeWidth={1.75} /></button>)}
           {falta && <p className="text-xs text-amber-700">{falta}</p>}
           <div className="flex-1" />
           <button className="btn-secondary" disabled={!!gerandoPdf || !!subindo || !f.fornecedor.trim()} onClick={gerarPdf}
             title="PDF só deste fornecedor: documentos, dados, financeiro e cada arquivo com a observação embaixo">
-            <FileDown size={15} />{gerandoPdf || 'PDF desta auditoria'}
+            <FileDown size={16} strokeWidth={1.75} />{gerandoPdf || 'PDF desta auditoria'}
           </button>
           <button className="btn-secondary" onClick={fechar}>Cancelar</button>
           <button className="btn-primary" disabled={salvar.isPending || !!falta || !!subindo} onClick={() => salvar.mutate()}>{salvar.isPending ? 'Salvando…' : 'Salvar'}</button>
@@ -789,10 +781,10 @@ function EscolhaAuditor({ f, setF }: { f: AuditoriaFornecedor; setF: React.Dispa
 function Cobrancas({ lista, mudar }: { lista: Cobranca[]; mudar: (l: Cobranca[]) => void }) {
   const trocar = (i: number, c: Partial<Cobranca>) => mudar(lista.map((x, j) => j === i ? { ...x, ...c } : x))
   return (
-    <div className="mt-3 rounded-lg border border-ink-100 bg-white/70 p-3 space-y-2">
+    <div className="mt-3 rounded-lg border border-line bg-white p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink-900">Cobranças de retorno{lista.length ? <span className="font-normal text-ink-500"> · {lista.length}x</span> : null}</p>
-        <button type="button" className="btn-secondary text-xs" onClick={() => mudar([...lista, { data: hojeISO(), obs: null }])}>
+        <button type="button" className="btn-secondary btn-sm" onClick={() => mudar([...lista, { data: hojeISO(), obs: null }])}>
           <Check size={13} />Cobrei
         </button>
       </div>
@@ -801,7 +793,7 @@ function Cobrancas({ lista, mudar }: { lista: Cobranca[]; mudar: (l: Cobranca[])
         <div key={i} className="flex items-center gap-2">
           <input className="input w-40 shrink-0" type="date" value={c.data} onChange={e => e.target.value && trocar(i, { data: e.target.value })} />
           <input className="input flex-1 min-w-0" value={c.obs ?? ''} onChange={e => trocar(i, { obs: e.target.value || null })} placeholder="Como? (e-mail, WhatsApp, ligação…)" />
-          <button type="button" className="p-2 text-ink-400 hover:text-red-600 shrink-0" title="Tirar esta cobrança" onClick={() => mudar(lista.filter((_, j) => j !== i))}><X size={15} /></button>
+          <button type="button" className="btn-icon shrink-0 hover:!text-red-700" title="Tirar esta cobrança" aria-label="Tirar esta cobrança" onClick={() => mudar(lista.filter((_, j) => j !== i))}><X size={15} /></button>
         </div>
       ))}
     </div>
@@ -833,12 +825,12 @@ function LinhaDocumento({ nome, dica, estado, detalhe, anexos, subindo, anexar, 
       {anexos.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-8">
           {anexos.map(a => (
-            <div key={a.caminho} className="rounded-lg border border-ink-200 overflow-hidden bg-white">
-              <div className="flex items-center gap-2 p-1.5 border-b border-ink-100">
+            <div key={a.caminho} className="rounded-lg border border-line overflow-hidden bg-white">
+              <div className="flex items-center gap-2 p-1.5 border-b border-line-soft">
                 <Miniatura caminho={a.caminho} />
                 <p className="text-xs text-ink-700 truncate flex-1" title={a.nome}>{a.nome}</p>
-                <button type="button" className="p-1 text-ink-400 hover:text-primary-700" title="Abrir" onClick={() => abrirArquivo(a.caminho)}><ExternalLink size={14} /></button>
-                <button type="button" className="p-1 text-ink-400 hover:text-red-600" title="Tirar" onClick={() => tirar(a.caminho)}><Trash2 size={14} /></button>
+                <button type="button" className="p-1.5 rounded text-ink-400 hover:text-primary-700" title="Abrir" aria-label="Abrir" onClick={() => abrirArquivo(a.caminho)}><ExternalLink size={14} /></button>
+                <button type="button" className="p-1.5 rounded text-ink-400 hover:text-red-700" title="Tirar" aria-label="Tirar" onClick={() => tirar(a.caminho)}><Trash2 size={14} /></button>
               </div>
               <textarea className="w-full text-sm px-2.5 py-2 bg-amber-50/40 focus:bg-white outline-none resize-y" rows={2} value={a.obs ?? ''}
                 placeholder="Observação (vai embaixo deste arquivo no PDF)" onChange={e => mudar(a.caminho, { obs: e.target.value || null })} />
@@ -868,8 +860,8 @@ function Chips({ opcoes, valor, mudar, rotulos }: { opcoes: readonly string[]; v
   return (
     <div className="flex flex-wrap gap-1.5 min-h-[42px] items-center">
       {opcoes.map(o => (
-        <button key={o} type="button" onClick={() => mudar(valor === o ? null : o)}
-          className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${valor === o ? 'bg-primary-600 text-white border-primary-600 font-medium' : 'bg-white text-ink-700 border-ink-200 hover:border-ink-300'}`}>
+        <button key={o} type="button" aria-pressed={valor === o} onClick={() => mudar(valor === o ? null : o)}
+          className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${valor === o ? 'bg-primary-50 text-primary-800 border-primary-700 font-medium' : 'bg-white text-ink-700 border-line hover:border-ink-300'}`}>
           {rotulos?.[o] || o}
         </button>
       ))}

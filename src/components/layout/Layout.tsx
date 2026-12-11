@@ -47,10 +47,10 @@ export default function Layout() {
       />
       <div className="flex-1 flex flex-col min-w-0 md:overflow-hidden">
         {/* Topo no celular: menu, busca sempre à vista e o sino */}
-        <div className="flex md:hidden items-center gap-2 px-3 py-2.5 bg-[#f4f5f4]/90 backdrop-blur border-b border-ink-200/70 flex-shrink-0 sticky top-0 z-20"
+        <div className="flex md:hidden items-center gap-2 px-3 py-2.5 bg-ground/95 backdrop-blur border-b border-line flex-shrink-0 sticky top-0 z-20"
           style={{ paddingTop: 'max(0.625rem, env(safe-area-inset-top))' }}>
           <button onClick={() => setMobileOpen(true)}
-            className="p-2 rounded-lg bg-primary-900 text-white active:scale-95 transition-all shrink-0"
+            className="p-2.5 rounded-lg bg-primary-800 text-white shrink-0"
             aria-label="Abrir menu">
             <Menu size={20} />
           </button>
@@ -58,7 +58,7 @@ export default function Layout() {
               uma pessoa exigia abrir o menu e rolar a lista inteira */}
           <button
             onClick={() => setSearchOpen(true)}
-            className="flex-1 min-w-0 flex items-center gap-2 px-3 py-2.5 rounded-lg bg-white border border-ink-200 text-ink-400 text-sm active:scale-[0.98] transition-all"
+            className="flex-1 min-w-0 flex items-center gap-2 px-3 h-11 rounded-lg bg-white border border-line text-ink-400 text-sm"
             aria-label="Buscar"
           >
             <Search size={16} className="shrink-0" />
@@ -68,14 +68,14 @@ export default function Layout() {
         </div>
 
         {/* Topo no computador: busca + sino */}
-        <div className="hidden md:flex items-center gap-3 px-6 py-3 bg-[#f4f5f4]/90 backdrop-blur border-b border-ink-200/70 flex-shrink-0 sticky top-0 z-20">
+        <div className="hidden md:flex items-center gap-3 px-6 h-14 bg-ground/95 backdrop-blur border-b border-line flex-shrink-0 sticky top-0 z-20">
           <button
             onClick={() => setSearchOpen(true)}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-ink-200 text-sm text-ink-400 hover:border-ink-300 transition-colors w-80"
+            className="flex items-center gap-2 px-3 h-9 rounded-lg bg-white border border-line text-sm text-ink-400 hover:border-line-strong transition-colors w-80"
           >
             <Search size={14} />
             <span>Buscar pessoa, CPF, cliente…</span>
-            <kbd className="ml-auto text-[11px] text-ink-400 px-1.5 py-0.5 rounded border border-ink-200 font-sans">Ctrl K</kbd>
+            <kbd className="ml-auto text-[11px] text-ink-400 px-1.5 py-0.5 rounded border border-line font-mono">Ctrl K</kbd>
           </button>
           <div className="ml-auto">
             <AvisosSino />
@@ -84,7 +84,7 @@ export default function Layout() {
 
         {/* Sem barra inferior: menu único no topo. Rodapé só respeita a área
             segura do iPhone (a faixa de gestos), sem roubar espaço da tela. */}
-        <main className="flex-1 md:overflow-y-auto overflow-x-hidden p-4 md:p-6 md:pb-6"
+        <main className="flex-1 md:overflow-y-auto overflow-x-hidden px-4 pt-5 md:px-8 md:pt-7"
           style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}>
           <div className="min-w-0 w-full max-w-7xl mx-auto">
             <TelaComErro chave={location.pathname}><Outlet /></TelaComErro>

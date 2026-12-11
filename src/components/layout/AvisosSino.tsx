@@ -83,16 +83,20 @@ export default function AvisosSino() {
   const temUrgente = avisos.some(a => a.urgente)
 
   return (
-    <div className="relative">
+    // Repaginação 12/2026: botão do mesmo tamanho da busca ao lado (44px no
+    // celular, 36 no computador); lista com contagens alinhadas à direita.
+    <div className="relative" onKeyDown={e => { if (e.key === 'Escape') setAberto(false) }}>
       <button
         onClick={() => setAberto(v => !v)}
-        className={`relative p-2 rounded-lg border transition-colors ${aberto ? 'bg-ink-100 border-ink-200' : 'bg-white border-ink-200 hover:bg-ink-50'}`}
+        className={`relative inline-flex items-center justify-center w-11 h-11 md:w-9 md:h-9 rounded-lg border transition-colors ${aberto ? 'bg-ink-100 border-line-strong' : 'bg-white border-line hover:border-line-strong hover:bg-ink-50'}`}
         aria-label={total ? `${total} avisos` : 'Avisos'}
+        aria-expanded={aberto}
+        aria-haspopup="true"
         title="Avisos"
       >
         <Bell size={18} className="text-ink-700" strokeWidth={1.75} />
         {total > 0 && (
-          <span className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold text-white flex items-center justify-center tnum ${temUrgente ? 'bg-red-600' : 'bg-amber-500'}`}>
+          <span className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tnum ring-2 ring-ground ${temUrgente ? 'bg-red-600 text-white' : 'bg-amber-400 text-amber-900'}`}>
             {total > 99 ? '99+' : total}
           </span>
         )}
@@ -101,23 +105,25 @@ export default function AvisosSino() {
       {aberto && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setAberto(false)} />
-          <div className="absolute right-0 top-full mt-2 z-50 w-[min(20rem,calc(100vw-1.5rem))] bg-white rounded-xl border border-ink-200 shadow-lift overflow-hidden animate-fade-in">
-            <div className="flex items-baseline justify-between px-4 py-3 border-b border-ink-100">
-              <span className="text-sm font-semibold text-ink-900">Avisos</span>
-              <span className="text-xs text-ink-400">{total ? `${total} pendente${total > 1 ? 's' : ''}` : 'nada pendente'}</span>
+          <div className="absolute right-0 top-full mt-2 z-50 w-[min(21rem,calc(100vw-1.5rem))] bg-white rounded-xl border border-line shadow-lift overflow-hidden animate-fade-in"
+            role="menu" aria-label="Avisos">
+            <div className="flex items-baseline justify-between gap-3 px-4 py-3 border-b border-line">
+              <span className="section-title">Avisos</span>
+              <span className="text-xs text-ink-500">{total ? `${total} pendente${total > 1 ? 's' : ''}` : 'nada pendente'}</span>
             </div>
             {avisos.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-ink-500 text-center">Tudo em dia.</p>
+              <p className="px-4 py-8 text-sm text-ink-500 text-center">Tudo em dia.</p>
             ) : (
-              <div className="divide-y divide-ink-100">
+              <div className="divide-y divide-line-soft max-h-[min(28rem,70vh)] overflow-y-auto overscroll-contain">
                 {avisos.map(a => (
                   <button key={a.chave}
+                    role="menuitem"
                     onClick={() => { setAberto(false); navigate(a.caminho) }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50 active:bg-ink-100 transition-colors">
+                    className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2.5 text-left hover:bg-ink-50 transition-colors focus-visible:outline-offset-[-2px]">
                     <a.icone size={16} className="text-ink-400 shrink-0" strokeWidth={1.75} />
-                    <span className="flex-1 text-sm text-ink-800">{a.rotulo}</span>
-                    <span className={`text-sm font-semibold tnum ${a.urgente ? 'text-red-600' : 'text-amber-600'}`}>{a.n}</span>
-                    <ChevronRight size={14} className="text-ink-300" />
+                    <span className="flex-1 min-w-0 text-sm text-ink-800">{a.rotulo}</span>
+                    <span className={`font-mono text-[13px] font-medium tnum ${a.urgente ? 'text-red-600' : 'text-amber-700'}`}>{a.n}</span>
+                    <ChevronRight size={14} className="text-ink-300 shrink-0" strokeWidth={1.75} />
                   </button>
                 ))}
               </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { AlertTriangle, X } from 'lucide-react'
 import { format, startOfWeek, addDays } from 'date-fns'
 import { supabase } from '../../lib/supabase'
 import { hojeISO } from '../../lib/utils'
@@ -65,7 +66,7 @@ export default function HorasDoContrato({ employeeId, principalId, clientes }: {
     if (v !== null && !(v > 0 && v <= 80)) { toast.error('Horas inválidas'); return }
     if ((v || 0) === (Number(c.horas_semana) || 0)) { setEditCli(p => { const n = { ...p }; delete n[c.id]; return n }); return }
     const outros = divididas - (Number(c.horas_semana) || 0)
-    if (total && v && outros + v > total) toast(`Atenção: a divisão passa do total do contrato (${h(outros + v)} de ${h(total)}).`, { icon: '⚠️' })
+    if (total && v && outros + v > total) toast(`Atenção: a divisão passa do total do contrato (${h(outros + v)} de ${h(total)}).`, { icon: <AlertTriangle size={16} strokeWidth={1.75} className="text-amber-600 shrink-0" /> })
     const { error } = await supabase.from('employee_client_links').update({ horas_semana: v }).eq('id', c.id)
     if (error) { toast.error(erroMigracao(error.message)); return }
     setEditCli(p => { const n = { ...p }; delete n[c.id]; return n })
@@ -73,52 +74,56 @@ export default function HorasDoContrato({ employeeId, principalId, clientes }: {
   }
 
   return (
-    <div className="rounded-lg bg-white border border-ink-200 p-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
+    <div className="rounded-lg bg-white border border-line p-3 md:p-4 space-y-3">
+      <div className="flex items-start justify-between gap-x-4 gap-y-2 flex-wrap">
         <div>
-          <p className="text-xs text-ink-500">Horas por semana do contrato</p>
+          <p className="lbl">Horas por semana do contrato</p>
           {editTotal === null ? (
-            <button className="flex items-baseline gap-2" onClick={() => setEditTotal(total ? String(total).replace('.', ',') : '')}>
+            <button type="button" className="flex items-baseline gap-2 mt-0.5 min-h-[32px]" onClick={() => setEditTotal(total ? String(total).replace('.', ',') : '')}>
               <span className="text-base font-semibold text-ink-900 tnum">{total ? `${h(total)} por semana` : 'Definir'}</span>
-              <span className="text-xs text-primary-700">editar</span>
+              <span className="link-action">editar</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <input className="input text-sm w-20 py-1" inputMode="decimal" autoFocus value={editTotal} onChange={e => setEditTotal(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="Ex.: 40" />
+            <div className="flex items-center gap-1.5 mt-1">
+              <input className="input w-20" inputMode="decimal" autoFocus value={editTotal} onChange={e => setEditTotal(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="Ex.: 40" aria-label="Horas por semana" />
               <span className="text-xs text-ink-500">h/semana</span>
-              <button className="btn-primary text-xs py-1" disabled={salvando} onClick={salvarTotal}>Salvar</button>
-              <button className="text-xs text-ink-500 px-1" onClick={() => setEditTotal(null)}>✕</button>
+              <button type="button" className="btn-primary" disabled={salvando} onClick={salvarTotal}>Salvar</button>
+              <button type="button" className="btn-icon max-md:h-11 max-md:w-11" onClick={() => setEditTotal(null)} aria-label="Cancelar" title="Cancelar"><X size={16} strokeWidth={1.75} /></button>
             </div>
           )}
         </div>
         {total > 0 && (
           <div className="text-right">
-            <p className="text-[11px] text-ink-500">Esta semana ({seg.slice(8, 10)}/{seg.slice(5, 7)} a {dom.slice(8, 10)}/{dom.slice(5, 7)})</p>
-            <p className={`text-sm font-semibold tnum ${feitoMin / 60 >= total ? 'text-green-700' : 'text-ink-900'}`}>{hm(feitoMin)} de {h(total)}</p>
+            <p className="lbl">Esta semana ({seg.slice(8, 10)}/{seg.slice(5, 7)} a {dom.slice(8, 10)}/{dom.slice(5, 7)})</p>
+            <p className={`mt-0.5 text-sm font-semibold tnum ${feitoMin / 60 >= total ? 'text-primary-700' : 'text-ink-900'}`}>{hm(feitoMin)} de {h(total)}</p>
           </div>
         )}
       </div>
-      {total > 0 && <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden"><div className="h-1.5 bg-primary-600 rounded-full" style={{ width: `${pct}%` }} /></div>}
+      {total > 0 && (
+        <div className="h-1.5 bg-line-soft rounded-full overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Horas feitas na semana">
+          <div className="h-1.5 bg-primary-700 rounded-full" style={{ width: `${pct}%` }} />
+        </div>
+      )}
 
       {total > 0 && (
         <>
-          <p className="text-[11px] text-ink-500">
-            Divida por cliente se quiser. Vazio = em aberto (ela escolhe para qual cliente vai). Divididas <b>{h(divididas)}</b> · em aberto <b>{h(emAberto)}</b>
+          <p className="hint">
+            Divida por cliente se quiser. Vazio = em aberto (ela escolhe para qual cliente vai). Divididas <b className="text-ink-900">{h(divididas)}</b> · em aberto <b className="text-ink-900">{h(emAberto)}</b>
             {divididas > total && <span className="text-amber-700 font-semibold"> · a divisão passa do total</span>}
           </p>
-          <div className="divide-y divide-ink-100 border border-ink-100 rounded-lg">
+          <div className="divide-y divide-line-soft border border-line rounded-lg">
             {clientes.map(c => {
               const feito = minDoCliente(c.client_id)
               const meta = Number(c.horas_semana) || 0
               return (
-                <div key={c.id} className="flex items-center gap-2 px-2.5 py-1.5">
+                <div key={c.id} className="flex items-center gap-2 px-3 py-1.5">
                   <p className="flex-1 min-w-0 text-sm text-ink-800 truncate">{c.nome}</p>
-                  <span className="text-[11px] text-ink-500 tnum shrink-0">{feito ? `fez ${hm(feito)}` : ''}</span>
-                  <input className={`w-16 h-8 rounded-md border px-2 text-right text-sm tnum ${meta ? 'border-ink-200 text-ink-900' : 'border-dashed border-ink-300 text-ink-400'}`}
-                    inputMode="decimal" placeholder="aberto" value={editCli[c.id] ?? (meta ? String(meta).replace('.', ',') : '')}
+                  <span className="text-xs text-ink-500 tnum shrink-0">{feito ? `fez ${hm(feito)}` : ''}</span>
+                  <input className={`w-16 h-10 md:h-8 rounded-md border bg-white px-2 text-right text-base md:text-sm tnum focus:outline-none focus:border-primary-700 focus:ring-2 focus:ring-primary-700/15 ${meta ? 'border-line text-ink-900' : 'border-dashed border-line-strong text-ink-400'}`}
+                    inputMode="decimal" placeholder="aberto" aria-label={`Horas por semana em ${c.nome}`} value={editCli[c.id] ?? (meta ? String(meta).replace('.', ',') : '')}
                     onChange={e => setEditCli(p => ({ ...p, [c.id]: e.target.value.replace(/[^\d,.]/g, '') }))}
                     onBlur={() => salvarCliente(c)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-                  <span className="text-[11px] text-ink-500 w-6">h/sem</span>
+                  <span className="text-xs text-ink-500 w-10">h/sem</span>
                 </div>
               )
             })}

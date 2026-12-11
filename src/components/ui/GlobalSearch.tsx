@@ -32,12 +32,9 @@ const guardarRecente = (r: Result) => {
   } catch { /* navegador sem armazenamento: só não lembra */ }
 }
 
+// Repaginação 12/2026: o tipo é dito por escrito na linha; o ícone fica cinza
+// (antes cada tipo tinha um quadradinho de cor, que não dizia nada a mais).
 const ICONES = { Colaborador: UserCheck, Candidato: UserPlus, Cliente: Building2 }
-const CORES: Record<Result['type'], string> = {
-  Colaborador: 'bg-primary-50 text-primary-700',
-  Candidato: 'bg-purple-50 text-purple-700',
-  Cliente: 'bg-blue-50 text-blue-700',
-}
 
 const ATALHOS = [
   { label: 'Colaboradores', path: '/colaboradores', icon: UserCheck },
@@ -158,81 +155,87 @@ export default function GlobalSearch({ open, onClose }: Props) {
     const Icone = ICONES[r.type]
     return (
       <button
-        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${i === ativo ? 'bg-ink-50' : 'hover:bg-ink-50'} active:bg-ink-100`}
+        className={`w-full min-h-[52px] flex items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-offset-[-2px] ${i === ativo ? 'bg-primary-50' : 'hover:bg-ink-50'}`}
         onMouseEnter={() => setAtivo(i)}
         onClick={() => abrir(r)}
       >
-        <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${CORES[r.type]}`}>
-          <Icone size={17} />
+        <span className="w-8 h-8 rounded-lg border border-line bg-white flex items-center justify-center shrink-0">
+          <Icone size={16} strokeWidth={1.75} className="text-ink-500" />
         </span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-semibold text-ink-900 truncate">{r.label}</span>
-          <span className="block text-xs text-ink-400 truncate">{r.type}{r.sub ? ` · ${r.sub}` : ''}</span>
+          <span className="block text-xs text-ink-500 truncate">{r.type}{r.sub ? ` · ${r.sub}` : ''}</span>
         </span>
-        <ChevronRight size={16} className="text-ink-300 shrink-0" />
+        <ChevronRight size={16} strokeWidth={1.75} className={`shrink-0 ${i === ativo ? 'text-ink-500' : 'text-ink-300'}`} />
       </button>
     )
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch sm:items-start justify-center sm:pt-20 bg-ink-900/50 backdrop-blur-[2px] animate-fade-in" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-xl sm:mx-4 sm:rounded-2xl shadow-lift flex flex-col max-h-full sm:max-h-[75vh]" onClick={e => e.stopPropagation()}
+    <div className="fixed inset-0 z-50 flex items-stretch sm:items-start justify-center sm:pt-20 bg-[rgba(16,32,29,.45)] animate-fade-in" onClick={onClose}>
+      <div className="bg-white w-full sm:max-w-xl sm:mx-4 sm:rounded-xl sm:border sm:border-line shadow-lift flex flex-col max-h-full sm:max-h-[75vh] overflow-hidden"
+        role="dialog" aria-modal="true" aria-label="Buscar"
+        onClick={e => e.stopPropagation()}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-100">
-          <Search size={20} className="text-primary-600 shrink-0" />
+        <div className="flex items-center gap-2 pl-4 pr-2 h-14 border-b border-line">
+          <Search size={18} strokeWidth={1.75} className="text-ink-400 shrink-0" />
           <input
             ref={inputRef}
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Nome, CPF, telefone ou cliente…"
-            className="flex-1 min-w-0 outline-none text-base py-1.5 bg-transparent placeholder:text-ink-400"
+            className="flex-1 min-w-0 h-full outline-none text-base bg-transparent text-ink-900 placeholder:text-ink-400"
+            aria-label="Buscar pessoa, CPF, telefone ou cliente"
             autoComplete="off"
             enterKeyHint="search"
           />
           {query && (
-            <button onClick={() => { setQuery(''); inputRef.current?.focus() }} className="p-1.5 rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Limpar">
-              <X size={16} />
+            <button onClick={() => { setQuery(''); inputRef.current?.focus() }} className="btn-icon shrink-0" aria-label="Limpar">
+              <X size={16} strokeWidth={1.75} />
             </button>
           )}
-          <button onClick={onClose} className="sm:hidden text-sm font-semibold text-primary-700 px-1">Fechar</button>
+          <button onClick={onClose} className="sm:hidden btn-ghost h-10 text-primary-700 font-semibold">Fechar</button>
+          <kbd className="hidden sm:inline-flex items-center h-6 px-1.5 mr-2 rounded border border-line text-[11px] font-mono text-ink-400">Esc</kbd>
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain">
           {!query.trim() ? (
-            <div className="p-4 space-y-5">
+            <div className="py-4 space-y-5">
               {recentes.length > 0 && (
                 <div>
-                  <p className="text-[11px] font-semibold text-ink-400 mb-1.5 flex items-center gap-1.5"><Clock size={12} />Abertos recentemente</p>
-                  <div className="-mx-4">
+                  <p className="lbl px-4 mb-1 flex items-center gap-1.5"><Clock size={12} strokeWidth={1.75} />Abertos recentemente</p>
+                  <div>
                     {recentes.map((r, i) => <Linha key={`${r.type}-${r.id}`} r={r} i={i} />)}
                   </div>
                 </div>
               )}
-              <div>
-                <p className="text-[11px] font-semibold text-ink-400 mb-2">Ir para</p>
+              <div className="px-4">
+                <p className="lbl mb-2">Ir para</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {ATALHOS.map(a => (
                     <button key={a.path} onClick={() => { navigate(a.path); onClose() }}
-                      className="flex items-center gap-2 px-3 py-3 rounded-xl border border-ink-100 bg-ink-50/50 text-sm font-semibold text-ink-700 hover:bg-ink-100 active:scale-[0.98] transition-all">
-                      <a.icon size={16} className="text-primary-600" />{a.label}
+                      className="flex items-center gap-2 h-11 px-3 rounded-lg border border-line bg-white text-sm font-medium text-ink-800 hover:border-line-strong hover:bg-ink-50 transition-colors">
+                      <a.icon size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" /><span className="truncate">{a.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
-              <p className="hidden sm:block text-xs text-ink-400 text-center">Dica: <kbd className="px-1 rounded bg-ink-100 border border-ink-200">Ctrl K</kbd> abre esta busca de qualquer tela</p>
+              <p className="hidden sm:block px-4 text-xs text-ink-400 text-center">
+                <kbd className="px-1.5 py-0.5 rounded border border-line font-mono text-[11px]">Ctrl K</kbd> abre esta busca de qualquer tela
+              </p>
             </div>
           ) : (
-            <>
+            <div className="py-1">
               {results.map((r, i) => <Linha key={`${r.type}-${r.id}`} r={r} i={i} />)}
               {loading && <div className="px-4 py-3 text-sm text-ink-400">Buscando candidatos…</div>}
               {!loading && results.length === 0 && (
-                <div className="p-8 text-center">
-                  <p className="text-sm font-semibold text-ink-700">Nada encontrado</p>
-                  <p className="text-xs text-ink-400 mt-1">Tente parte do nome, o CPF ou o nome do cliente.</p>
+                <div className="empty-state">
+                  <p className="empty-title">Nada encontrado</p>
+                  <p className="empty-text">Tente parte do nome, o CPF ou o nome do cliente.</p>
                 </div>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>

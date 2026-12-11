@@ -8,6 +8,7 @@ import { getSignedUrl } from '../../lib/storage'
 import { confirmar } from '../../components/ui/ConfirmDialog'
 import { comprimirImagem, extensaoDoArquivo } from '../../lib/imagem'
 import { baixarExcelBonito } from '../../lib/excelBonito'
+import { Fatos, Fato, Pill, Stamp } from '../../components/ui/kit'
 
 /**
  * Gastos com o cliente (migração 096, pedido de 16/10/2026): escolhe o cliente,
@@ -85,58 +86,87 @@ export default function GastosCliente({ mes, nomeMes }: { mes: string; nomeMes: 
     total: ['Total', '', '', '', total, ''],
   }]).catch(e => toast.error('Não gerou: ' + e.message))
 
-  if (semMigracao) return <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">Para usar os gastos do cliente, rode a migração 096 no Supabase.</div>
+  if (semMigracao) return <div className="notice">Para usar os gastos do cliente, rode a migração 096 no Supabase.</div>
 
   return (
-    <div className="space-y-4">
-      <div className="card p-4 space-y-3">
-        <label className="label flex items-center gap-1.5"><Building2 size={14} />Cliente</label>
-        <select className="input" value={cliente} onChange={e => escolher(e.target.value)}>
-          <option value="">Escolha o cliente…</option>
-          {(base?.clientes || []).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </select>
+    <div className="space-y-5">
+      <div className="toolbar">
+        <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+          <select className="input w-full sm:w-auto sm:min-w-[16rem]" aria-label="Cliente" value={cliente} onChange={e => escolher(e.target.value)}>
+            <option value="">Escolha o cliente…</option>
+            {(base?.clientes || []).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+          {cliente && (
+            <div className="segmented" role="group" aria-label="Período">
+              {([['mes', nomeMes], ['tudo', 'Todos os meses']] as const).map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={periodo === k} onClick={() => setPeriodo(k)} className="first-letter:uppercase">{t}</button>
+              ))}
+            </div>
+          )}
+        </div>
         {cliente && (
-          <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit">
-            {([['mes', nomeMes], ['tudo', 'Todos os meses']] as const).map(([k, t]) => (
-              <button key={k} onClick={() => setPeriodo(k)} className={`px-3 h-8 rounded-lg text-sm font-medium first-letter:uppercase ${periodo === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
-            ))}
+          <div className="flex gap-2 flex-wrap">
+            <button className="btn-secondary" disabled={!gastos.length || !!gerando} onClick={gerarPdf}><FileDown size={16} strokeWidth={1.75} />{gerando || 'Gerar PDF com comprovantes'}</button>
+            <button className="btn-secondary" disabled={!gastos.length} onClick={baixarExcel}><Download size={16} strokeWidth={1.75} />Excel</button>
+            <button className="btn-primary" onClick={() => setForm({ client_id: cliente, data: periodo === 'mes' && !hojeISO().startsWith(mes) ? ini : hojeISO() })}><Plus size={16} />Lançar gasto</button>
           </div>
         )}
       </div>
 
       {!cliente ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Escolha o cliente para ver e lançar os gastos.</div>
+        <div className="card empty-state"><p className="empty-text">Escolha o cliente para ver e lançar os gastos.</p></div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="card px-3 py-2.5"><p className="text-[11px] text-ink-500">Total</p><p className="text-lg font-semibold tnum text-ink-900">{formatCurrency(total)}</p></div>
-            <div className="card px-3 py-2.5"><p className="text-[11px] text-ink-500">Gastos</p><p className="text-lg font-semibold tnum text-ink-900">{gastos.length}</p></div>
-            <div className="card px-3 py-2.5"><p className="text-[11px] text-ink-500">Sem comprovante</p><p className={`text-lg font-semibold tnum ${semComprovante ? 'text-amber-700' : 'text-ink-400'}`}>{semComprovante}</p></div>
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            <button className="btn-primary text-sm" onClick={() => setForm({ client_id: cliente, data: periodo === 'mes' && !hojeISO().startsWith(mes) ? ini : hojeISO() })}><Plus size={15} />Lançar gasto</button>
-            <button className="btn-secondary text-sm" disabled={!gastos.length || !!gerando} onClick={gerarPdf}><FileDown size={15} />{gerando || 'Gerar PDF com comprovantes'}</button>
-            <button className="btn-secondary text-sm" disabled={!gastos.length} onClick={baixarExcel}><Download size={15} />Excel</button>
-          </div>
+          <Fatos>
+            <Fato rotulo="Total" valor={formatCurrency(total)} />
+            <Fato rotulo="Gastos" valor={gastos.length} />
+            <Fato rotulo="Sem comprovante" valor={semComprovante} tom={semComprovante ? 'attention' : 'muted'} />
+          </Fatos>
 
           {isLoading ? <p className="text-sm text-ink-500">Carregando…</p> : gastos.length === 0 ? (
-            <div className="card p-8 text-center text-sm text-ink-500">Nenhum gasto de {nomeCliente} {periodo === 'mes' ? `em ${nomeMes}` : 'ainda'}. Toque em <b>Lançar gasto</b>.</div>
+            <div className="card empty-state"><p className="empty-text">Nenhum gasto de {nomeCliente} {periodo === 'mes' ? `em ${nomeMes}` : 'ainda'}. Toque em <b>Lançar gasto</b>.</p></div>
           ) : (
-            <div className="card overflow-hidden divide-y divide-ink-100">
-              {gastos.map(g => (
-                <button key={g.id} onClick={() => setForm(g)} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-ink-50/60">
-                  <span className="w-9 h-9 rounded-lg bg-ink-100 text-ink-600 flex items-center justify-center shrink-0"><Receipt size={16} /></span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-ink-900 truncate">{g.nome}</p>
-                    <p className="text-xs text-ink-500 truncate">{formatDate(g.data)}{g.employee_id ? ` · ${nomePessoa.get(g.employee_id) || ''}` : ''}{g.observacao ? ` · ${g.observacao}` : ''}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(g.valor)}</p>
-                    <p className={`text-[11px] ${g.comprovante_url ? 'text-green-700' : 'text-amber-700'}`}>{g.comprovante_url ? <><Paperclip size={10} className="inline -mt-0.5" /> comprovante</> : 'sem comprovante'}</p>
-                  </div>
-                </button>
-              ))}
-              <div className="px-4 py-2.5 bg-ink-50 flex justify-between text-sm font-semibold text-ink-800"><span>Total</span><span className="tnum">{formatCurrency(total)}</span></div>
+            <div className="card overflow-hidden">
+              <div className="md:overflow-x-auto">
+                <table className="rtable">
+                  <thead>
+                    <tr>
+                      <th>Gasto</th>
+                      <th>Data</th>
+                      <th>Para quem</th>
+                      <th className="num">Valor</th>
+                      <th>Comprovante</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gastos.map(g => (
+                      <tr key={g.id} className="cursor-pointer" onClick={() => setForm(g)} title="Abrir o gasto">
+                        <td data-label="">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink-900">{g.nome}</p>
+                            {g.observacao && <p className="text-xs font-normal text-ink-500">{g.observacao}</p>}
+                          </div>
+                        </td>
+                        <td data-label="Data"><span className="stamp stamp-plain">{formatDate(g.data)}</span></td>
+                        <td data-label="Para quem" className="text-ink-600">{g.employee_id ? nomePessoa.get(g.employee_id) || '—' : '—'}</td>
+                        <td data-label="Valor" className="num"><Stamp>{formatCurrency(g.valor)}</Stamp></td>
+                        <td data-label="Comprovante">
+                          {g.comprovante_url
+                            ? <span className="inline-flex items-center gap-1 text-xs font-medium text-primary-700"><Paperclip size={12} strokeWidth={1.75} />comprovante</span>
+                            : <Pill tom="attention" className="text-xs">sem comprovante</Pill>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={3}>Total</td>
+                      <td className="num tnum">{formatCurrency(total)}</td>
+                      <td className="hidden md:table-cell" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           )}
         </>
@@ -208,7 +238,7 @@ function FormGasto({ inicial, pessoas, cliente, fechar, salvo }: {
             <h3 className="text-lg font-semibold text-ink-900">{editando ? 'Gasto' : 'Lançar gasto'}</h3>
             <p className="text-xs text-ink-500">{cliente}</p>
           </div>
-          <button onClick={fechar} className="p-2 -mr-2 text-ink-400" aria-label="Fechar"><X size={18} /></button>
+          <button onClick={fechar} className="btn-icon -mr-2" aria-label="Fechar"><X size={18} /></button>
         </div>
         <div><label className="label">Nome do gasto *</label>
           <input className="input" value={f.nome || ''} onChange={e => muda({ nome: e.target.value })} placeholder="Ex.: Airbnb da equipe" autoFocus={!editando} /></div>
@@ -228,16 +258,16 @@ function FormGasto({ inicial, pessoas, cliente, fechar, salvo }: {
         <div>
           <label className="label">Comprovante</label>
           <div className="flex items-center gap-2 flex-wrap">
-            {f.comprovante_url && !arquivo && <button type="button" className="btn-secondary text-sm" onClick={verComprovante}><Paperclip size={14} />Ver comprovante</button>}
-            <button type="button" className="btn-ghost text-sm border border-dashed border-ink-300" onClick={() => arqRef.current?.click()}>
-              <Paperclip size={14} />{arquivo ? arquivo.name.slice(0, 28) : f.comprovante_url ? 'Trocar' : 'Anexar foto ou PDF'}
+            {f.comprovante_url && !arquivo && <button type="button" className="btn-secondary" onClick={verComprovante}><Paperclip size={16} strokeWidth={1.75} />Ver comprovante</button>}
+            <button type="button" className="btn-ghost border border-dashed border-ink-300" onClick={() => arqRef.current?.click()}>
+              <Paperclip size={16} strokeWidth={1.75} />{arquivo ? arquivo.name.slice(0, 28) : f.comprovante_url ? 'Trocar' : 'Anexar foto ou PDF'}
             </button>
             {arquivo && <button type="button" className="text-xs text-ink-500 underline" onClick={() => setArquivo(null)}>tirar</button>}
             <input ref={arqRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" onChange={e => setArquivo(e.target.files?.[0] || null)} />
           </div>
         </div>
         <div className="flex gap-2">
-          {editando && <button className="btn-ghost text-red-600 text-sm mr-auto" onClick={excluir}><Trash2 size={15} />Excluir</button>}
+          {editando && <button className="btn-ghost text-red-700 mr-auto" onClick={excluir}><Trash2 size={16} strokeWidth={1.75} />Excluir</button>}
           <button className="btn-secondary flex-1" onClick={fechar}>Cancelar</button>
           <button className="btn-primary flex-1" disabled={salvando || !!falta} onClick={salvar}>{salvando ? 'Salvando…' : editando ? 'Salvar' : 'Lançar'}</button>
         </div>

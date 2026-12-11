@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { Pill } from '../../components/ui/kit'
 
 export type Observacao = { id: string; employee_id: string; texto: string; destaque: boolean; criado_por: string | null; criado_em: string }
 
@@ -32,17 +33,21 @@ export function FaixaObservacoes({ employeeId, abrir }: { employeeId: string; ab
   const { data } = useObservacoes(employeeId)
   const destaques = (data || []).filter(o => o.destaque)
   if (!destaques.length) return null
+  // Aviso âmbar (precisa de atenção), no padrão `notice` da repaginação 12/2026
   return (
-    <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
-      <div className="flex items-center justify-between gap-3 mb-1.5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-amber-900"><StickyNote size={15} /> Atenção</p>
-        <button onClick={abrir} className="text-xs font-medium text-amber-800 underline underline-offset-2">Ver observações</button>
+    <div className="notice">
+      <StickyNote size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" aria-hidden />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-start justify-between gap-3">
+          <p className="font-semibold">Atenção</p>
+          <button type="button" onClick={abrir} className="text-xs font-semibold underline underline-offset-2 whitespace-nowrap">Ver observações</button>
+        </div>
+        <ul className="mt-1 space-y-1 list-disc pl-4 marker:text-amber-500">
+          {destaques.map(o => (
+            <li key={o.id} className="leading-snug whitespace-pre-line">{o.texto}</li>
+          ))}
+        </ul>
       </div>
-      <ul className="space-y-1">
-        {destaques.map(o => (
-          <li key={o.id} className="text-sm text-amber-900 leading-snug whitespace-pre-line">• {o.texto}</li>
-        ))}
-      </ul>
     </div>
   )
 }
@@ -82,45 +87,53 @@ export function AbaObservacoes({ employeeId }: { employeeId: string }) {
     onError: e => toast.error('Não apagou: ' + (e as Error).message),
   })
 
+  // Botão só-ícone: 40px de toque no celular
+  const icone = 'btn-icon max-md:h-10 max-md:w-10'
+
   return (
-    <div className="space-y-4">
-      <div className="card p-4 space-y-3">
+    <div className="space-y-5">
+      <div className="card p-4 md:p-5 space-y-3">
         <textarea className="input resize-none" rows={3} value={texto} onChange={e => setTexto(e.target.value)}
+          aria-label="Nova observação"
           placeholder="Ex.: atualizar o valor no contrato dela · metade o cliente paga, metade a gente paga" />
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <label className="flex items-center gap-2 text-sm text-ink-700 cursor-pointer">
-            <input type="checkbox" className="rounded" checked={destaque} onChange={e => setDestaque(e.target.checked)} />
+          <label className="flex items-center gap-2 text-sm text-ink-700 cursor-pointer select-none min-h-[40px]">
+            <input type="checkbox" className="h-4 w-4 rounded border-line accent-primary-700" checked={destaque} onChange={e => setDestaque(e.target.checked)} />
             Destacar no topo do colaborador
           </label>
-          <button className="btn-primary text-sm" disabled={!texto.trim() || salvar.isPending} onClick={() => salvar.mutate()}>
+          <button className="btn-primary max-sm:w-full" disabled={!texto.trim() || salvar.isPending} onClick={() => salvar.mutate()}>
             {salvar.isPending ? 'Salvando…' : 'Salvar observação'}
           </button>
         </div>
       </div>
 
       {error ? (
-        <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">
+        <div className="notice">
           {faltaMigracao(error) ? 'Falta rodar a migração 094 (observações) no Supabase.' : 'Não carregou: ' + (error as Error).message}
         </div>
       ) : isLoading ? <p className="text-sm text-ink-500">Carregando…</p>
-      : !data?.length ? <div className="card p-6 text-center text-sm text-ink-500">Nenhuma observação ainda.</div>
+      : !data?.length ? <div className="card empty-state"><p className="empty-text">Nenhuma observação ainda.</p></div>
       : (
-        <div className="card divide-y divide-ink-100 overflow-hidden">
+        <div className="card divide-y divide-line-soft overflow-hidden">
           {data.map(o => (
-            <div key={o.id} className={`flex items-start gap-3 px-4 py-3 ${o.destaque ? 'bg-amber-50/60' : ''}`}>
-              <div className="flex-1 min-w-0">
+            <div key={o.id} className={`flex items-start gap-2 pl-4 pr-2 py-3 ${o.destaque ? 'bg-amber-50' : ''}`}>
+              <div className="flex-1 min-w-0 py-1">
                 <p className="text-sm text-ink-900 whitespace-pre-line">{o.texto}</p>
-                <p className="text-xs text-ink-400 mt-1">{quando(o.criado_em)}{o.criado_por ? ` · ${o.criado_por}` : ''}{o.destaque ? ' · em destaque' : ''}</p>
+                <div className="mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-1 text-xs text-ink-500">
+                  <span className="font-mono">{quando(o.criado_em)}</span>
+                  {o.criado_por && <><span aria-hidden>·</span><span>{o.criado_por}</span></>}
+                  {o.destaque && <Pill tom="attention" className="text-xs">em destaque</Pill>}
+                </div>
               </div>
-              <button title={o.destaque ? 'Tirar do destaque' : 'Destacar no topo'} onClick={() => alternar.mutate(o)}
-                className={`p-2 rounded-lg hover:bg-ink-100 ${o.destaque ? 'text-amber-600' : 'text-ink-400'}`}>
-                {o.destaque ? <PinOff size={16} /> : <Pin size={16} />}
+              <button type="button" title={o.destaque ? 'Tirar do destaque' : 'Destacar no topo'} aria-label={o.destaque ? 'Tirar do destaque' : 'Destacar no topo'}
+                onClick={() => alternar.mutate(o)} className={icone}>
+                {o.destaque ? <PinOff size={16} strokeWidth={1.75} /> : <Pin size={16} strokeWidth={1.75} />}
               </button>
-              <button title="Apagar" className="p-2 rounded-lg text-red-500 hover:bg-red-50"
+              <button type="button" title="Apagar" aria-label="Apagar observação" className={`${icone} hover:!text-red-700 hover:!bg-red-50`}
                 onClick={async () => {
                   if (await confirmar({ titulo: 'Apagar observação?', texto: o.texto, confirmar: 'Apagar', cancelar: 'Cancelar' })) apagar.mutate(o.id)
                 }}>
-                <Trash2 size={16} />
+                <Trash2 size={16} strokeWidth={1.75} />
               </button>
             </div>
           ))}

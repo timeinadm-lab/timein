@@ -5,6 +5,7 @@ import { ArrowLeft, Camera } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { BRAZIL_STATES, DEFAULT_DOCUMENTS } from '../../lib/utils'
 import { SignedImage } from '../../components/ui/SignedFile'
+import { PageHeader } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 type Tab = 'pessoal' | 'profissional' | 'bancario'
@@ -159,82 +160,89 @@ export default function EmployeeForm() {
   }
 
   const TABS: { key: Tab; label: string }[] = [
-    { key: 'pessoal', label: 'Dados Pessoais' },
+    { key: 'pessoal', label: 'Dados pessoais' },
     { key: 'profissional', label: 'Profissional' },
     { key: 'bancario', label: 'Bancário' },
   ]
 
-  return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">{isEdit ? 'Editar Colaborador' : 'Novo Colaborador'}</h1>
-      </div>
+  // Repaginação 12/2026: cada aba é um cartão; dentro, seções com título e
+  // campos em 2 colunas no computador (1 no celular)
+  const secao = 'p-4 md:p-5 space-y-4'
+  const grade = 'grid grid-cols-1 sm:grid-cols-2 gap-4'
 
-      <div className="flex gap-1 border-b border-gray-200">
+  return (
+    <div className="max-w-2xl mx-auto space-y-5">
+      <PageHeader
+        voltar={<button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2.5 max-md:h-10"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>}
+        title={isEdit ? 'Editar colaborador' : 'Novo colaborador'}
+      />
+
+      <div className="tabbar" role="tablist">
         {TABS.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${tab === t.key ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+            className={`tab ${tab === t.key ? 'tab-on' : ''}`}>
             {t.label}
           </button>
         ))}
       </div>
 
       {isEdit && empLoading && (
-        <div className="card p-10 text-center text-gray-400">
-          <p className="text-sm">Carregando dados...</p>
+        <div className="card empty-state">
+          <p className="empty-text">Carregando dados…</p>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className={isEdit && empLoading ? 'hidden' : ''}>
+      <form onSubmit={handleSubmit} className={isEdit && empLoading ? 'hidden' : 'space-y-5'}>
         {/* ── DADOS PESSOAIS ── */}
         {tab === 'pessoal' && (
-          <div className="card p-6 space-y-5">
+          <div className="card divide-y divide-line-soft">
             {/* Foto */}
-            <div className="flex items-center gap-4">
-              <div
-                className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer overflow-hidden border-2 border-dashed border-gray-300 hover:border-primary-400"
+            <div className="p-4 md:p-5 flex items-center gap-4">
+              <button
+                type="button"
+                aria-label="Escolher foto"
+                className="w-20 h-20 rounded-full bg-ink-50 flex items-center justify-center overflow-hidden border border-dashed border-line-strong hover:border-primary-700 transition-colors shrink-0"
                 onClick={() => fileRef.current?.click()}
               >
                 <SignedImage value={form.photo_url} bucket="fotos de funcionários" alt="foto" className="w-full h-full object-cover"
-                  fallback={<Camera size={24} className="text-gray-400" />} />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Foto 3x4</p>
-                <p className="text-xs text-gray-400">PNG, JPG — máx 5MB</p>
-                {uploading && <p className="text-xs text-primary-600">Enviando...</p>}
+                  fallback={<Camera size={22} strokeWidth={1.75} className="text-ink-400" />} />
+              </button>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink-900">Foto 3x4</p>
+                <p className="hint mt-0.5">PNG, JPG — máx 5MB</p>
+                {uploading && <p className="hint text-primary-700">Enviando…</p>}
               </div>
               <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && handlePhoto(e.target.files[0])} />
             </div>
 
             {/* Identificação */}
-            <div>
-              <p className="text-xs font-semibold text-gray-400 mb-3">Identificação</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <section className={secao}>
+              <h2 className="section-title">Identificação</h2>
+              <div className={grade}>
                 <div className="col-span-full">
-                  <label className="label">Nome Completo *</label>
+                  <label className="label">Nome completo *</label>
                   <input className="input" required value={form.full_name} onChange={e => set('full_name', e.target.value)} />
                 </div>
                 <div>
-                  <label className="label">CPF <span className="text-orange-500 text-xs">(login do portal)</span></label>
-                  <input className={`input ${!form.cpf ? 'border-orange-300 bg-orange-50' : ''}`} placeholder="Só os números" inputMode="numeric" value={form.cpf} onChange={e => set('cpf', e.target.value.replace(/\D/g, ''))} />
-                  {!form.cpf && <p className="text-xs text-orange-500 mt-1">Sem o CPF a pessoa não entra no portal</p>}
+                  <label className="label">CPF <span className="font-normal text-ink-500">(login do portal)</span></label>
+                  <input className={`input ${!form.cpf ? 'border-amber-400' : ''}`} placeholder="Só os números" inputMode="numeric" value={form.cpf} onChange={e => set('cpf', e.target.value.replace(/\D/g, ''))} />
+                  {!form.cpf && <p className="hint text-amber-700">Sem o CPF a pessoa não entra no portal</p>}
                 </div>
                 <div>
                   <label className="label">RG</label>
                   <input className="input" placeholder="00.000.000-0" value={form.rg} onChange={e => set('rg', e.target.value)} />
                 </div>
                 <div>
-                  <label className="label">Data de Nascimento</label>
+                  <label className="label">Data de nascimento</label>
                   <input className="input" type="date" value={form.birth_date} onChange={e => set('birth_date', e.target.value)} />
                 </div>
               </div>
-            </div>
+            </section>
 
             {/* Contato */}
-            <div>
-              <p className="text-xs font-semibold text-gray-400 mb-3">Contato</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <section className={secao}>
+              <h2 className="section-title">Contato</h2>
+              <div className={grade}>
                 <div>
                   <label className="label">Telefone</label>
                   <input className="input" placeholder="(00) 0000-0000" value={form.phone} onChange={e => set('phone', e.target.value)} />
@@ -248,16 +256,16 @@ export default function EmployeeForm() {
                   <input className="input" type="email" value={form.email} onChange={e => set('email', e.target.value)} />
                 </div>
                 <div className="col-span-full">
-                  <label className="label">Telefone de Emergência</label>
+                  <label className="label">Telefone de emergência</label>
                   <input className="input" placeholder="Nome e telefone do contato de emergência" value={form.emergency_phone} onChange={e => set('emergency_phone', e.target.value)} />
                 </div>
               </div>
-            </div>
+            </section>
 
             {/* Endereço */}
-            <div>
-              <p className="text-xs font-semibold text-gray-400 mb-3">Endereço</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <section className={secao}>
+              <h2 className="section-title">Endereço</h2>
+              <div className={grade}>
                 <div className="col-span-full">
                   <label className="label">Rua / Avenida</label>
                   <input className="input" placeholder="Ex: Rua das Flores" value={form.address_street} onChange={e => set('address_street', e.target.value)} />
@@ -279,38 +287,40 @@ export default function EmployeeForm() {
                   <input className="input" value={form.address_city} onChange={e => set('address_city', e.target.value)} />
                 </div>
               </div>
-            </div>
+            </section>
           </div>
         )}
 
         {/* ── PROFISSIONAL ── */}
         {tab === 'profissional' && (
-          <div className="card p-6 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div><label className="label">Número CRN</label><input className="input" value={form.crn_number} onChange={e => set('crn_number', e.target.value)} /></div>
-              <div>
-                <label className="label">Região CRN</label>
-                <select className="input" value={form.crn_region} onChange={e => set('crn_region', e.target.value)}>
-                  <option value="">Selecionar</option>
-                  {BRAZIL_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+          <div className="card divide-y divide-line-soft">
+            <section className={secao}>
+              <div className={grade}>
+                <div><label className="label">Número CRN</label><input className="input" value={form.crn_number} onChange={e => set('crn_number', e.target.value)} /></div>
+                <div>
+                  <label className="label">Região CRN</label>
+                  <select className="input" value={form.crn_region} onChange={e => set('crn_region', e.target.value)}>
+                    <option value="">Selecionar</option>
+                    {BRAZIL_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div><label className="label">Cargo / Função</label><input className="input" placeholder="Ex: Nutricionista Clínica" value={form.role} onChange={e => set('role', e.target.value)} /></div>
+                <div><label className="label">Data de admissão</label><input className="input" type="date" value={form.admission_date} onChange={e => set('admission_date', e.target.value)} /></div>
+                <div>
+                  <label className="label">Status</label>
+                  <select className="input" value={form.status} onChange={e => set('status', e.target.value as 'Ativo' | 'Inativo' | 'Ocioso')}>
+                    <option>Ativo</option>
+                    <option>Inativo</option>
+                    <option>Ocioso</option>
+                  </select>
+                </div>
               </div>
-              <div><label className="label">Cargo / Função</label><input className="input" placeholder="Ex: Nutricionista Clínica" value={form.role} onChange={e => set('role', e.target.value)} /></div>
-              <div><label className="label">Data de Admissão</label><input className="input" type="date" value={form.admission_date} onChange={e => set('admission_date', e.target.value)} /></div>
-              <div>
-                <label className="label">Status</label>
-                <select className="input" value={form.status} onChange={e => set('status', e.target.value as 'Ativo' | 'Inativo' | 'Ocioso')}>
-                  <option>Ativo</option>
-                  <option>Inativo</option>
-                  <option>Ocioso</option>
-                </select>
-              </div>
-            </div>
+            </section>
             {form.status === 'Inativo' && (
-              <div className="bg-gray-50 p-4 rounded-lg space-y-3">
-                <p className="text-xs font-semibold text-gray-500">Informações de Saída</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div><label className="label">Data de Saída</label><input className="input" type="date" value={form.dismissal_date} onChange={e => set('dismissal_date', e.target.value)} /></div>
+              <section className={secao}>
+                <h2 className="section-title">Informações de saída</h2>
+                <div className={grade}>
+                  <div><label className="label">Data de saída</label><input className="input" type="date" value={form.dismissal_date} onChange={e => set('dismissal_date', e.target.value)} /></div>
                   <div>
                     <label className="label">Motivo</label>
                     <select className="input" value={form.dismissal_reason} onChange={e => set('dismissal_reason', e.target.value)}>
@@ -322,36 +332,38 @@ export default function EmployeeForm() {
                     </select>
                   </div>
                 </div>
-              </div>
+              </section>
             )}
           </div>
         )}
 
         {/* ── BANCÁRIO ── */}
         {tab === 'bancario' && (
-          <div className="card p-6 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="col-span-full"><label className="label">Banco</label><input className="input" placeholder="Ex: Nubank, Itaú, Bradesco..." value={form.bank_name} onChange={e => set('bank_name', e.target.value)} /></div>
-              <div><label className="label">Agência</label><input className="input" placeholder="0000-0" value={form.bank_agency} onChange={e => set('bank_agency', e.target.value)} /></div>
-              <div><label className="label">Conta Corrente</label><input className="input" placeholder="00000-0" value={form.bank_account} onChange={e => set('bank_account', e.target.value)} /></div>
-              <div>
-                <label className="label">Tipo de Conta</label>
-                <select className="input" value={form.bank_account_type} onChange={e => set('bank_account_type', e.target.value as 'Corrente' | 'Poupança')}>
-                  <option>Corrente</option>
-                  <option>Poupança</option>
-                </select>
+          <div className="card">
+            <section className={secao}>
+              <div className={grade}>
+                <div className="col-span-full"><label className="label">Banco</label><input className="input" placeholder="Ex: Nubank, Itaú, Bradesco..." value={form.bank_name} onChange={e => set('bank_name', e.target.value)} /></div>
+                <div><label className="label">Agência</label><input className="input" placeholder="0000-0" value={form.bank_agency} onChange={e => set('bank_agency', e.target.value)} /></div>
+                <div><label className="label">Conta corrente</label><input className="input" placeholder="00000-0" value={form.bank_account} onChange={e => set('bank_account', e.target.value)} /></div>
+                <div>
+                  <label className="label">Tipo de conta</label>
+                  <select className="input" value={form.bank_account_type} onChange={e => set('bank_account_type', e.target.value as 'Corrente' | 'Poupança')}>
+                    <option>Corrente</option>
+                    <option>Poupança</option>
+                  </select>
+                </div>
+                <div><label className="label">Chave PIX</label><input className="input" placeholder="CPF, e-mail, telefone ou aleatória" value={form.pix} onChange={e => set('pix', e.target.value)} /></div>
               </div>
-              <div><label className="label">Chave PIX</label><input className="input" placeholder="CPF, e-mail, telefone ou aleatória" value={form.pix} onChange={e => set('pix', e.target.value)} /></div>
-            </div>
-            <div className="bg-blue-50 rounded-lg p-3 text-xs text-blue-600">
+            </section>
+            <div className="card-foot">
               Os dados bancários são usados para geração de relatórios de pagamento. Mantenha sempre atualizado.
             </div>
           </div>
         )}
 
-        <div className="flex gap-3 mt-4">
-          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando...' : 'Salvar'}</button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancelar</button>
+          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando…' : 'Salvar'}</button>
         </div>
       </form>
     </div>

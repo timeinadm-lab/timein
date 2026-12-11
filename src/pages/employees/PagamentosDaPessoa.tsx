@@ -8,6 +8,8 @@ import { supabase } from '../../lib/supabase'
 import { formatCurrency, formatDate } from '../../lib/utils'
 import { getSignedUrl } from '../../lib/storage'
 import { extensaoDoArquivo, comprimirImagem } from '../../lib/imagem'
+import { Fatos, Fato, Pill, Stamp } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 
 /**
  * Pagamentos da pessoa, separados (pedido de 05/10/2026: "dividir a área de
@@ -15,7 +17,9 @@ import { extensaoDoArquivo, comprimirImagem } from '../../lib/imagem'
  * entram como sub-abas em Colaborador → Pagamentos.
  */
 
-const statusCor: Record<string, string> = { Pago: 'bg-green-50 text-green-700', Pendente: 'bg-amber-50 text-amber-700', Cancelado: 'bg-ink-100 text-ink-500' }
+// Situação de cada lançamento (repaginação 12/2026): pago = verde, pendente =
+// âmbar, cancelado = apagado. Valores em carimbo.
+const tomStatus: Record<string, Tom> = { Pago: 'done', Pendente: 'attention', Cancelado: 'muted' }
 
 /** Ajuda de custo da pessoa no mês (Pagamentos → Ajuda de custo, migração 083) */
 export function AjudaDaPessoa({ employeeId, mes }: { employeeId: string; mes: string }) {
@@ -33,42 +37,53 @@ export function AjudaDaPessoa({ employeeId, mes }: { employeeId: string; mes: st
       return (a.data || []).map(x => ({ ...x, valor: Number(x.valor), cliente: cli.get(x.client_id) || '—' }))
     },
   })
-  if (error) return <p className="text-sm text-amber-700">{/ajudas_custo/.test((error as Error).message) ? 'Rode a migração 083 para usar a ajuda de custo.' : (error as Error).message}</p>
+  if (error) return <div className="notice">{/ajudas_custo/.test((error as Error).message) ? 'Rode a migração 083 para usar a ajuda de custo.' : (error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
   const total = data.reduce((s, a) => s + a.valor, 0), pago = data.filter(a => a.status === 'Pago').reduce((s, a) => s + a.valor, 0)
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        {[['Total', total, 'text-ink-900'], ['Pago', pago, 'text-green-700'], ['A pagar', total - pago, 'text-amber-700']].map(([r, v, c]) => (
-          <div key={r as string} className="rounded-xl border border-ink-100 px-3 py-2"><p className="text-[11px] text-ink-500">{r as string}</p><p className={`font-semibold tnum ${c}`}>{formatCurrency(v as number)}</p></div>
-        ))}
-      </div>
-      {!data.length ? <p className="text-sm text-ink-400">Nenhuma ajuda de custo neste mês.</p> : (
-        <div className="divide-y divide-ink-100 rounded-xl border border-ink-100 overflow-hidden">
+    <div className="space-y-4">
+      {/* Os números do mês numa faixa só; o que vale zero não aparece */}
+      {total !== 0 && (
+        <Fatos>
+          <Fato rotulo="Total" valor={formatCurrency(total)} />
+          {pago !== 0 && <Fato rotulo="Pago" valor={formatCurrency(pago)} tom="done" />}
+          {total - pago !== 0 && <Fato rotulo="A pagar" valor={formatCurrency(total - pago)} tom="attention" />}
+        </Fatos>
+      )}
+      {!data.length ? <p className="text-sm text-ink-500">Nenhuma ajuda de custo neste mês.</p> : (
+        <div className="divide-y divide-line-soft rounded-lg border border-line overflow-hidden">
           {data.map(a => (
-            <div key={a.id} className="px-3 py-2.5 flex items-center gap-3">
+            <div key={a.id} className="px-3 md:px-4 py-2.5 flex items-center gap-3">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-ink-900 truncate">{a.tipo}{a.descricao ? ` · ${a.descricao}` : ''}</p>
+                <p className="text-sm font-semibold text-ink-900 truncate">{a.tipo}{a.descricao ? ` · ${a.descricao}` : ''}</p>
                 <p className="text-xs text-ink-500 truncate">{a.cliente} · {a.periodo === 'mes' ? 'mês inteiro' : `semana ${formatDate(a.inicio)} a ${formatDate(a.fim)}`}</p>
               </div>
-              <div className="text-right shrink-0">
-                <p className="text-sm font-semibold tnum">{formatCurrency(a.valor)}</p>
-                <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${statusCor[a.status] || ''}`}>{a.status === 'Pago' ? 'Pago' : 'A pagar'}</span>
+              <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
+                <Stamp>{formatCurrency(a.valor)}</Stamp>
+                <Pill tom={tomStatus[a.status]} className="text-xs">{a.status === 'Pago' ? 'Pago' : 'A pagar'}</Pill>
               </div>
             </div>
           ))}
         </div>
       )}
-      <button className="btn-ghost text-sm" onClick={() => navigate('/pagamentos?aba=ajuda')}>Lançar ou marcar pago em Pagamentos <ArrowRight size={14} /></button>
+      <div className="flex justify-end">
+        <button type="button" className="btn-ghost btn-sm max-md:h-10" onClick={() => navigate('/pagamentos?aba=ajuda')}>
+          Lançar ou marcar pago em Pagamentos <ArrowRight size={14} strokeWidth={1.75} />
+        </button>
+      </div>
     </div>
   )
 }
 
 type Lanc = { id: string; description: string; amount: number; due_date: string; status: string; reference_month: string | null; paid_at: string | null; comprovante_url?: string | null }
 
+// Lista longa: mostra os primeiros e o que está pendente; o resto a um clique
+const VISIVEIS = 15
+
 /** Todos os lançamentos da pessoa (últimos), com o comprovante de cada um */
 export function LancamentosDaPessoa({ employeeId }: { employeeId: string }) {
   const qc = useQueryClient()
+  const [todos, setTodos] = useState(false)
   const { data, error, isLoading } = useQuery({
     queryKey: ['lancamentos-pessoa', employeeId],
     queryFn: async () => {
@@ -83,16 +98,26 @@ export function LancamentosDaPessoa({ employeeId }: { employeeId: string }) {
       return r.data || []
     },
   })
-  if (error) return <p className="text-sm text-red-700">{(error as Error).message}</p>
+  if (error) return <div className="notice">{(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
-  if (!data.length) return <p className="text-sm text-ink-400">Nenhum lançamento ainda. Eles são criados na folha (Pagamentos → Folha do mês).</p>
+  if (!data.length) return <p className="text-sm text-ink-500">Nenhum lançamento ainda. Eles são criados na folha (Pagamentos → Folha do mês).</p>
   const temColuna = data.some(p => 'comprovante_url' in p)
+  // Pendência nunca some: os pendentes aparecem mesmo com a lista recolhida
+  const visiveis = todos ? data : data.filter((p, i) => i < VISIVEIS || p.status === 'Pendente')
+  const escondidos = data.length - visiveis.length
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <p className="text-xs text-ink-500">Últimos {data.length} lançamentos · o que já saiu e o que falta pagar</p>
-      <div className="divide-y divide-ink-100 rounded-xl border border-ink-100 overflow-hidden">
-        {data.map(p => <LinhaLanc key={p.id} p={p} temColuna={temColuna} atualizou={() => qc.invalidateQueries({ queryKey: ['lancamentos-pessoa', employeeId] })} />)}
+      <div className="divide-y divide-line-soft rounded-lg border border-line overflow-hidden">
+        {visiveis.map(p => <LinhaLanc key={p.id} p={p} temColuna={temColuna} atualizou={() => qc.invalidateQueries({ queryKey: ['lancamentos-pessoa', employeeId] })} />)}
       </div>
+      {(escondidos > 0 || todos) && data.length > VISIVEIS && (
+        <div className="flex justify-center">
+          <button type="button" className="btn-ghost btn-sm max-md:h-10" onClick={() => setTodos(t => !t)}>
+            {todos ? 'Ver menos' : `Ver mais (${escondidos})`}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -115,19 +140,24 @@ function LinhaLanc({ p, temColuna, atualizou }: { p: Lanc; temColuna: boolean; a
   }
   const ver = async () => { const u = await getSignedUrl(p.comprovante_url!, 'arquivos'); if (u) window.open(u, '_blank') }
   return (
-    <div className="px-3 py-2.5 flex items-center gap-3">
+    <div className="pl-3 md:pl-4 pr-2 py-2.5 flex items-center gap-3">
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-ink-900 truncate">{p.description}</p>
-        <p className="text-xs text-ink-500">{p.status === 'Pago' && p.paid_at ? `Pago em ${formatDate(p.paid_at.slice(0, 10))}` : `Vence ${formatDate(p.due_date)}`}</p>
+        <p className="text-sm font-semibold text-ink-900 truncate">{p.description}</p>
+        <p className="text-xs text-ink-500">{p.status === 'Pago' && p.paid_at ? <>Pago em <span className="font-mono">{formatDate(p.paid_at.slice(0, 10))}</span></> : <>Vence <span className="font-mono">{formatDate(p.due_date)}</span></>}</p>
       </div>
-      <div className="text-right shrink-0">
-        <p className="text-sm font-semibold tnum">{formatCurrency(Number(p.amount) || 0)}</p>
-        <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${statusCor[p.status] || ''}`}>{p.status}</span>
+      <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
+        <Stamp>{formatCurrency(Number(p.amount) || 0)}</Stamp>
+        <Pill tom={tomStatus[p.status]} className="text-xs">{p.status}</Pill>
       </div>
-      {temColuna && p.status === 'Pago' && (
-        p.comprovante_url
-          ? <button className="p-2 text-primary-700 shrink-0" onClick={ver} title="Ver comprovante"><Paperclip size={16} /></button>
-          : <button className="p-2 text-ink-400 hover:text-primary-700 shrink-0" disabled={enviando} onClick={() => ref.current?.click()} title="Anexar comprovante">{enviando ? '…' : <Upload size={16} />}</button>
+      {/* Coluna do comprovante sempre com a mesma largura: os valores ficam alinhados */}
+      {temColuna && (
+        <div className="w-10 shrink-0 flex justify-center">
+          {p.status === 'Pago' && (
+            p.comprovante_url
+              ? <button type="button" className="btn-icon w-10 h-10 text-primary-700" onClick={ver} title="Ver comprovante" aria-label="Ver comprovante"><Paperclip size={16} strokeWidth={1.75} /></button>
+              : <button type="button" className="btn-icon w-10 h-10" disabled={enviando} onClick={() => ref.current?.click()} title="Anexar comprovante" aria-label="Anexar comprovante">{enviando ? '…' : <Upload size={16} strokeWidth={1.75} />}</button>
+          )}
+        </div>
       )}
       <input ref={ref} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => anexar(e.target.files?.[0])} />
     </div>

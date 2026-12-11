@@ -2,7 +2,7 @@ import { LucideIcon } from 'lucide-react'
 
 // Bloco cinza pulsante — base de todos os skeletons
 export function Bone({ className = '' }: { className?: string }) {
-  return <div className={`animate-pulse bg-ink-100 rounded-lg ${className}`} />
+  return <div className={`animate-pulse bg-ink-100 rounded-md ${className}`} />
 }
 
 // Lista em grade (ClientList, EmployeeList, VacancyList...) — cards fantasma
@@ -81,12 +81,10 @@ export function EmptyState({ icon: Icon, title, hint, actionLabel, onAction }: {
   onAction?: () => void
 }) {
   return (
-    <div className="card p-10 md:p-14 text-center">
-      <div className="w-16 h-16 rounded-3xl bg-primary-50 flex items-center justify-center mx-auto mb-4">
-        <Icon size={28} className="text-primary-400" />
-      </div>
-      <p className="font-display font-bold text-ink-900">{title}</p>
-      {hint && <p className="text-sm text-ink-400 mt-1 max-w-sm mx-auto">{hint}</p>}
+    <div className="card empty-state">
+      <Icon size={22} strokeWidth={1.75} className="text-ink-400 mx-auto mb-3" />
+      <p className="empty-title">{title}</p>
+      {hint && <p className="empty-text">{hint}</p>}
       {actionLabel && onAction && (
         <button onClick={onAction} className="btn-primary text-sm mt-5">{actionLabel}</button>
       )}

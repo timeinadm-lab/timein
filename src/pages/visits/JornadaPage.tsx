@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { ChevronLeft, ChevronRight, Search, FileDown, Save, FileText, Paperclip } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, Search, FileDown, Save, FileText, Paperclip, CalendarCheck, Users } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
-import { formatDate, formatCurrency, corDoAvatar, hojeISO, semAcento, rotuloDoVinculo, tipoDoVinculo, pagaPorDiaria, salarioConsultoria } from '../../lib/utils'
+import { formatDate, formatCurrency, hojeISO, semAcento, rotuloDoVinculo, tipoDoVinculo, pagaPorDiaria, salarioConsultoria } from '../../lib/utils'
 import { semanasDoContrato, totalDoContrato } from '../../lib/horasContrato'
 import { buscarForaDaJornada, textoDoDesvio, TOLERANCIA_MIN } from '../../lib/jornada'
 import type { DiaForaDaJornada } from '../../lib/jornada'
@@ -14,6 +15,28 @@ import { limitesDoMes } from '../../lib/pagamentosPorDia'
 import { gerarPdfJornada } from '../../lib/jornadaPdf'
 import { useAuth } from '../../contexts/AuthContext'
 import { SignedLink } from '../../components/ui/SignedFile'
+import { SkeletonRows, EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Fatos, Fato, Secao, Cartao, Pill, Stamp, Segmentos } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
+
+// Repaginação 12/2026 (visual "Cartão de ponto"): só apresentação.
+/** Frase de situação com pontinho; "neutro" = azul-ardósia (informação, ex.: a mais) */
+type TomMarca = Tom | 'neutro'
+const COR_MARCA: Record<TomMarca, string> = {
+  late: 'text-red-700', attention: 'text-amber-700', done: 'text-primary-700', today: 'text-ink-900',
+  muted: 'text-ink-500', info: 'text-ink-700', neutro: 'text-sky-700',
+}
+function Marca({ tom, children }: { tom: TomMarca; children: ReactNode }) {
+  return (
+    <span className={`inline-flex items-start gap-1.5 text-left text-[13px] leading-[18px] ${COR_MARCA[tom]}`}>
+      <span className={`dot mt-[5px] ${tom === 'neutro' ? 'bg-sky-500' : `dot-${tom}`}`} />
+      <span className="min-w-0">{children}</span>
+    </span>
+  )
+}
+const Erro = ({ erro }: { erro: unknown }) => (
+  <div className="notice notice-late" role="alert">Não carregou: {(erro as Error).message}</div>
+)
 
 /**
  * Dias em que a pessoa trabalhou a menos ou a mais que a jornada do vínculo
@@ -61,65 +84,53 @@ function AvisosJornada() {
   const nMais = dias.filter(d => d.desvio.difMin > TOLERANCIA_MIN).length
 
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-ink-500">Dias ainda não vistos · mês atual e anterior · tolerância de {TOLERANCIA_MIN} minutos.</p>
-
-      <div className="flex items-center gap-2 flex-wrap">
-        {([['todos', `Todos (${dias.length})`], ['menos', `A menos / atraso (${nMenos})`], ['mais', `A mais (${nMais})`]] as const).map(([k, t]) => (
-          <button key={k} onClick={() => setFiltro(k)}
-            className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${filtro === k ? 'bg-ink-900 text-white border-ink-900' : 'bg-white border-ink-200 text-ink-700 hover:bg-ink-50'}`}>
-            {t}
-          </button>
-        ))}
+    <div className="space-y-5">
+      <div className="toolbar">
+        <Segmentos<typeof filtro> rotulo="Filtrar dias" valor={filtro} onChange={setFiltro} opcoes={[
+          { valor: 'todos', rotulo: 'Todos', contagem: dias.length },
+          { valor: 'menos', rotulo: 'A menos / atraso', contagem: nMenos },
+          { valor: 'mais', rotulo: 'A mais', contagem: nMais },
+        ]} />
+        <p className="text-xs text-ink-500">Dias ainda não vistos · mês atual e anterior · tolerância de {TOLERANCIA_MIN} minutos</p>
       </div>
 
-      {erro ? (
-        <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(erro as Error).message}</div>
-      ) : isLoading ? (
-        <p className="text-sm text-ink-500">Carregando…</p>
-      ) : grupos.length === 0 ? (
-        <div className="card p-8 text-center">
-          <p className="text-sm text-ink-600">Nenhum dia fora da jornada.</p>
-          <p className="text-xs text-ink-400 mt-1">Só entra aqui quem tem "Horas por dia" (ou horário) cadastrado no vínculo.</p>
-        </div>
+      {erro ? <Erro erro={erro} /> : isLoading ? <SkeletonRows count={4} /> : grupos.length === 0 ? (
+        <EmptyState icon={CalendarCheck} title="Nenhum dia fora da jornada."
+          hint={'Só entra aqui quem tem "Horas por dia" (ou horário) cadastrado no vínculo.'} />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {grupos.map(g => {
             const p = g[0]
             return (
-              <div key={`${p.employeeId}|${p.clientId}`} className="card overflow-hidden">
-                <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-100">
-                  <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${corDoAvatar(p.pessoa)}`}>
-                    {p.pessoa.split(' ').filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase()}
-                  </span>
-                  <button className="flex-1 min-w-0 text-left" onClick={() => navigate(`/jornada?pessoa=${p.employeeId}&mes=${p.data.slice(0, 7)}`)}>
-                    <p className="text-sm font-semibold text-ink-900 truncate hover:underline">{p.pessoa}</p>
-                    <p className="text-xs text-ink-500 truncate">
+              <section key={`${p.employeeId}|${p.clientId}`} className="card overflow-hidden">
+                <div className="card-head">
+                  <button className="min-w-0 flex-1 text-left" onClick={() => navigate(`/jornada?pessoa=${p.employeeId}&mes=${p.data.slice(0, 7)}`)}>
+                    <p className="section-title truncate hover:underline">{p.pessoa}</p>
+                    <p className="truncate text-xs text-ink-500">
                       {p.cliente} · jornada {p.jornada.entrada && p.jornada.saida ? `${p.jornada.entrada}–${p.jornada.saida}` : `${p.jornada.minutos / 60}h por dia (horário livre)`}
                     </p>
                   </button>
                   {g.length > 1 && (
-                    <button className="btn-secondary text-xs py-1.5" disabled={ciente.isPending}
+                    <button className="btn-secondary btn-sm" disabled={ciente.isPending}
                       onClick={() => ciente.mutate(g.map(d => d.visitId))}>Ciente em todos</button>
                   )}
                 </div>
-                <div className="divide-y divide-ink-100">
+                <ul className="divide-y divide-line-soft">
                   {g.map(d => (
-                    <div key={d.visitId} className="flex items-center gap-3 px-4 py-2.5">
-                      <span className={`dot shrink-0 ${abaixo(d) ? 'bg-amber-500' : 'bg-sky-500'}`} />
-                      <div className="flex-1 min-w-0">
+                    <li key={d.visitId} className="flex items-center gap-3 px-4 py-2.5 md:px-5">
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm text-ink-800">
-                          <span className="font-medium tnum">{formatDate(d.data)}</span>
-                          <span className="text-ink-500 tnum"> · {d.entrada}–{d.saida}</span>
+                          <span className="font-mono font-medium">{formatDate(d.data)}</span>
+                          <span className="font-mono text-ink-500"> · {d.entrada}–{d.saida}</span>
                         </p>
-                        <p className={`text-xs ${abaixo(d) ? 'text-amber-700' : 'text-sky-700'}`}>{textoDoDesvio(d.desvio, d.jornada)}</p>
+                        <Marca tom={abaixo(d) ? 'attention' : 'neutro'}>{textoDoDesvio(d.desvio, d.jornada)}</Marca>
                       </div>
-                      <button className="btn-ghost text-xs py-1.5" disabled={ciente.isPending}
+                      <button className="btn-ghost btn-sm" disabled={ciente.isPending}
                         onClick={() => ciente.mutate([d.visitId])}>Ciente</button>
-                    </div>
+                    </li>
                   ))}
-                </div>
-              </div>
+                </ul>
+              </section>
             )
           })}
         </div>
@@ -150,7 +161,6 @@ const andarMes = (mes: string, n: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 const nomeDoMes = (mes: string) => new Date(`${mes}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-const iniciais = (nome: string) => nome.split(' ').filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase()
 const horasTxt = (min: number) => `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, '0') : ''}`
 const diaCurto = (ds: string) => `${ds.slice(8, 10)}/${ds.slice(5, 7)}`
 
@@ -228,16 +238,17 @@ function rotuloVinculo(r: ResumoVinculo): string {
   return partes.join(' · ')
 }
 
-const COR_STATUS: Record<StatusDia, string> = {
-  feito: 'bg-green-50 text-green-800 border-green-200',
-  coberto: 'bg-sky-50 text-sky-800 border-sky-200',
-  folga: 'bg-amber-50 text-amber-800 border-amber-200',
-  extra: 'bg-violet-50 text-violet-800 border-violet-200',
-  fora: 'bg-violet-50 text-violet-800 border-violet-200',
-  faltou: 'bg-red-50 text-red-700 border-red-200',
-  falta_registrada: 'bg-red-50 text-red-700 border-red-200',
-  previsto: 'bg-ink-50 text-ink-600 border-ink-200',
-  feriado: 'bg-sky-50 text-sky-700 border-sky-200',
+// Situação do dia: uma cor = um significado (feito, registrado, falta, ainda vai acontecer)
+const TOM_STATUS: Record<StatusDia, Tom> = {
+  feito: 'done',
+  coberto: 'done',
+  folga: 'muted',
+  extra: 'info',
+  fora: 'info',
+  faltou: 'late',
+  falta_registrada: 'late',
+  previsto: 'muted',
+  feriado: 'muted',
 }
 
 // ── Lista de pessoas do mês ──────────────────────────────────────────────
@@ -278,16 +289,16 @@ function ListaPessoas({ mes, abrir, filtroInicial }: { mes: string; abrir: (id: 
     (!termo || semAcento(`${p.nome} ${p.resumos.map(r => nomeCliente(r.link.client_id)).join(' ')}`).includes(termo))
     && (filtro === 'todos' || (filtro === 'atencao' && p.atencao) || (filtro === 'faltas' && p.faltas > 0) || (filtro === 'trocas' && p.trocas > 0)))
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <Erro erro={error} />
   return (
-    <div className="space-y-3">
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9" placeholder="Buscar pessoa ou cliente…" value={busca} onChange={e => setBusca(e.target.value)} />
-        </div>
+    <div className="space-y-5">
+      <div className="toolbar">
+        <label className="search-field max-sm:min-w-0 max-sm:flex-1">
+          <Search size={16} strokeWidth={1.75} className="shrink-0 text-ink-400" />
+          <input placeholder="Buscar pessoa ou cliente…" aria-label="Buscar pessoa ou cliente" value={busca} onChange={e => setBusca(e.target.value)} />
+        </label>
         {/* Panorama de todas as folhas de ponto do mês (15/10/2026) — respeita a busca e o filtro */}
-        <button className="btn-secondary text-sm shrink-0" disabled={gerandoPdf || isLoading || !visiveis.length} onClick={async () => {
+        <button className="btn-secondary shrink-0" disabled={gerandoPdf || isLoading || !visiveis.length} onClick={async () => {
           setGerandoPdf(true)
           try {
             const { baixarPanoramaJornada } = await import('../../lib/jornadaGeralPdf')
@@ -307,53 +318,66 @@ function ListaPessoas({ mes, abrir, filtroInicial }: { mes: string; abrir: (id: 
               ].filter(Boolean).join(' · ') || (p.atencao ? 'Precisa de atenção' : 'OK'),
             })), rotulos[filtro] || 'Todos', profile?.full_name)
           } catch (e) { toast.error('Não consegui gerar o PDF: ' + (e as Error).message) } finally { setGerandoPdf(false) }
-        }}><FileDown size={15} />{gerandoPdf ? 'Gerando…' : 'PDF geral'}</button>
+        }}><FileDown size={16} strokeWidth={1.75} />{gerandoPdf ? 'Gerando…' : 'PDF geral'}</button>
       </div>
-      <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-        {([
-          ['todos', 'Todos', pessoas.length], ['atencao', 'Precisa de atenção', pessoas.filter(p => p.atencao).length],
-          ['faltas', 'Com faltas', pessoas.filter(p => p.faltas > 0).length], ['trocas', 'Com trocas', pessoas.filter(p => p.trocas > 0).length],
-        ] as const).map(([k, t, n]) => (
-          <button key={k} onClick={() => setFiltro(k)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${filtro === k ? 'bg-ink-900 text-white' : 'bg-white border border-ink-200 text-ink-600'}`}>
-            {t}<span className={`tnum rounded-full px-1.5 text-[10px] ${filtro === k ? 'bg-white/25' : 'bg-ink-100 text-ink-500'}`}>{n}</span>
-          </button>
-        ))}
+      <div className="-mx-1 overflow-x-auto px-1 scrollbar-none [&>.segmented]:flex-nowrap">
+        <Segmentos<typeof filtro> rotulo="Filtrar pessoas" valor={filtro} onChange={setFiltro} opcoes={[
+          { valor: 'todos', rotulo: 'Todos', contagem: pessoas.length },
+          { valor: 'atencao', rotulo: 'Precisa de atenção', contagem: pessoas.filter(p => p.atencao).length },
+          { valor: 'faltas', rotulo: 'Com faltas', contagem: pessoas.filter(p => p.faltas > 0).length },
+          { valor: 'trocas', rotulo: 'Com trocas', contagem: pessoas.filter(p => p.trocas > 0).length },
+        ]} />
       </div>
 
-      {isLoading ? <p className="text-sm text-ink-500">Carregando…</p> : visiveis.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Ninguém por aqui com esse filtro.</div>
+      {isLoading ? <SkeletonRows /> : visiveis.length === 0 ? (
+        <EmptyState icon={Users} title="Ninguém por aqui com esse filtro." />
       ) : (
-        <div className="card divide-y divide-ink-100 overflow-hidden">
-          {visiveis.map(p => {
-            const pct = p.previstos ? Math.min(100, Math.round((p.feitos / p.previstos) * 100)) : null
-            const clientes = p.resumos.map(r => nomeCliente(r.link.client_id)).filter(Boolean)
-            return (
-              <button key={p.id} onClick={() => abrir(p.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/70 active:bg-ink-100">
-                <span className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${corDoAvatar(p.nome)}`}>{iniciais(p.nome)}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-ink-900 truncate">{p.nome}</p>
-                  <p className="text-xs text-ink-500 truncate">{clientes.length > 2 ? `${clientes.length} clientes` : clientes.join(' · ')}</p>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {p.faltas > 0 && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700">{p.faltas} falta{p.faltas > 1 ? 's' : ''}</span>}
-                    {p.extras > 0 && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">+{p.extras} extra{p.extras > 1 ? 's' : ''}</span>}
-                    {p.trocasNaoVistas > 0 && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-pink-50 text-pink-700">{p.trocasNaoVistas} troca{p.trocasNaoVistas > 1 ? 's' : ''} nova{p.trocasNaoVistas > 1 ? 's' : ''}</span>}
-                    {p.abaixo > 0 && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">{p.abaixo} abaixo da jornada</span>}
-                    {p.semValor > 0 && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700">{p.semValor} sem valor</span>}
-                  </div>
-                </div>
-                <div className="text-right shrink-0 w-24">
-                  <p className="text-base font-semibold text-ink-900 tnum leading-tight">{p.previstos != null ? `${p.feitos}/${p.previstos}` : p.feitos}</p>
-                  {pct != null && (
-                    <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden mt-1">
-                      <div className={`h-1.5 rounded-full ${p.faltas ? 'bg-amber-500' : 'bg-primary-600'}`} style={{ width: `${pct}%` }} />
-                    </div>
-                  )}
-                  <p className="text-[10px] text-ink-400 mt-0.5">{p.minutos ? horasTxt(p.minutos) : ''}</p>
-                </div>
-              </button>
-            )
-          })}
+        <div className="card overflow-hidden">
+          <table className="rtable">
+            <thead>
+              <tr>
+                <th>Pessoa</th>
+                <th>Situação</th>
+                <th className="num">Feitos</th>
+                <th className="num">Horas</th>
+                <th><span className="sr-only">Abrir</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiveis.map(p => {
+                const clientes = p.resumos.map(r => nomeCliente(r.link.client_id)).filter(Boolean)
+                const temMarca = p.faltas > 0 || p.extras > 0 || p.trocasNaoVistas > 0 || p.abaixo > 0 || p.semValor > 0
+                return (
+                  <tr key={p.id} onClick={() => abrir(p.id)} className="cursor-pointer">
+                    <td>
+                      <div className="min-w-0">
+                        <button className="text-left font-semibold text-ink-900 hover:underline" onClick={e => { e.stopPropagation(); abrir(p.id) }}>{p.nome}</button>
+                        <p className="truncate text-xs font-normal text-ink-500">{clientes.length > 2 ? `${clientes.length} clientes` : clientes.join(' · ')}</p>
+                      </div>
+                    </td>
+                    <td data-label="Situação" className={temMarca ? undefined : 'max-md:!hidden'}>
+                      <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 md:justify-start">
+                        {p.faltas > 0 && <Pill tom="late">{p.faltas} falta{p.faltas > 1 ? 's' : ''}</Pill>}
+                        {p.extras > 0 && <Pill tom="info">+{p.extras} extra{p.extras > 1 ? 's' : ''}</Pill>}
+                        {p.trocasNaoVistas > 0 && <Pill tom="attention">{p.trocasNaoVistas} troca{p.trocasNaoVistas > 1 ? 's' : ''} nova{p.trocasNaoVistas > 1 ? 's' : ''}</Pill>}
+                        {p.abaixo > 0 && <Pill tom="attention">{p.abaixo} abaixo da jornada</Pill>}
+                        {p.semValor > 0 && <Pill tom="attention">{p.semValor} sem valor</Pill>}
+                      </div>
+                    </td>
+                    <td className="num" data-label="Feitos">
+                      <span className="font-semibold">{p.previstos != null ? `${p.feitos}/${p.previstos}` : p.feitos}</span>
+                    </td>
+                    <td className={`num${p.minutos ? '' : ' max-md:!hidden'}`} data-label="Horas">
+                      <span className="text-ink-700">{p.minutos ? horasTxt(p.minutos) : ''}</span>
+                    </td>
+                    <td className="actions max-md:!hidden">
+                      <ChevronRight size={16} strokeWidth={1.75} className="inline text-ink-400" />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
@@ -409,7 +433,6 @@ function PerfilJornada({ pessoa, mes, voltar }: { pessoa: string; mes: string; v
   const todosResumos = data ? resumosDaPessoa(data, pessoa, mes, hoje, nomeCliente) : []
   const resumos = todosResumos.filter(temMovimento)
   const semMovimento = todosResumos.filter(r => !temMovimento(r))
-  const [verSemMovimento, setVerSemMovimento] = useState(false)
   const nome = emp?.full_name || data?.links[0]?.employee?.full_name || 'Colaborador'
   const varios = resumos.length > 1
   const dias = resumos.flatMap(r => r.dias).sort((a, b) => a.data.localeCompare(b.data))
@@ -490,45 +513,39 @@ function PerfilJornada({ pessoa, mes, voltar }: { pessoa: string; mes: string; v
     } catch (e) { toast.error((e as Error).message) } finally { setGerando('') }
   }
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <Erro erro={error} />
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Pessoa + ações */}
-      <div className="card p-4 flex items-start gap-3 flex-wrap">
-        <button onClick={voltar} className="btn-ghost p-2 -ml-2 shrink-0" aria-label="Todas as pessoas"><ChevronLeft size={18} /></button>
-        <span className={`w-11 h-11 rounded-full flex items-center justify-center text-sm font-semibold shrink-0 ${corDoAvatar(nome)}`}>{iniciais(nome)}</span>
-        <div className="flex-1 min-w-[10rem]">
-          <p className="text-lg font-semibold text-ink-900 leading-tight">{nome}</p>
-          <p className="text-xs text-ink-500 mt-0.5">
+      <header className="page-head">
+        <div className="min-w-0">
+          <button onClick={voltar} className="btn-ghost btn-sm -ml-2.5 mb-1"><ChevronLeft size={16} strokeWidth={1.75} />Todas as pessoas</button>
+          <h2 className="page-title-sm">{nome}</h2>
+          <p className="page-sub">
             {todosResumos.length} vínculo{todosResumos.length !== 1 ? 's' : ''} no mês
             {semMovimento.length > 0 && ` · ${resumos.length} com agenda ou registro`}
-            {emp?.status && emp.status !== 'Ativo' && <span className="text-red-600"> · {emp.status}</span>}
+            {emp?.status && emp.status !== 'Ativo' && <span className="font-medium text-red-700"> · {emp.status}</span>}
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <button className="btn-secondary text-sm" onClick={() => navigate(`/colaboradores/${pessoa}`)}>Ficha</button>
-          <button className="btn-secondary text-sm" onClick={() => navigate(`/pagamentos?mes=${mes}`)}>Pagamentos</button>
-          <button className="btn-secondary text-sm" disabled={!!gerando || isLoading} onClick={baixarPdf}><FileDown size={15} />{gerando === 'pdf' ? 'Gerando…' : 'PDF'}</button>
-          <button className="btn-primary text-sm" disabled={!!gerando || isLoading} onClick={salvarNoHistorico}><Save size={15} />{gerando === 'salvar' ? 'Salvando…' : 'Salvar no histórico'}</button>
+        <div className="page-actions">
+          <button className="btn-secondary" onClick={() => navigate(`/colaboradores/${pessoa}`)}>Ficha</button>
+          <button className="btn-secondary" onClick={() => navigate(`/pagamentos?mes=${mes}`)}>Pagamentos</button>
+          <button className="btn-secondary" disabled={!!gerando || isLoading} onClick={baixarPdf}><FileDown size={16} strokeWidth={1.75} />{gerando === 'pdf' ? 'Gerando…' : 'PDF'}</button>
+          <button className="btn-primary" disabled={!!gerando || isLoading} onClick={salvarNoHistorico}><Save size={16} strokeWidth={1.75} />{gerando === 'salvar' ? 'Salvando…' : 'Salvar no histórico'}</button>
         </div>
-      </div>
+      </header>
 
       {/* Clientes sem agenda nem registro no mês: uma linha só (consultor em muitos clientes) */}
       {!isLoading && semMovimento.length > 0 && (
-        <div className="card overflow-hidden">
-          <button type="button" onClick={() => setVerSemMovimento(v => !v)} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left">
-            <span className="text-sm text-ink-700">{resumos.length > 0 ? 'Outros clientes' : 'Clientes'} sem agenda nem registro em {nomeDoMes(mes)} <span className="text-ink-400">· {semMovimento.length}</span></span>
-            <span className="text-xs text-ink-500">{verSemMovimento ? 'esconder' : 'ver'}</span>
-          </button>
-          {verSemMovimento && (
-            <p className="px-4 pb-3 text-xs text-ink-500 leading-relaxed">{semMovimento.map(r => nomeCliente(r.link.client_id) || 'Cliente').join(' · ')}</p>
-          )}
-        </div>
+        <Secao titulo={<span className="text-sm font-medium text-ink-700">{resumos.length > 0 ? 'Outros clientes' : 'Clientes'} sem agenda nem registro em {nomeDoMes(mes)}</span>}
+          resumo={semMovimento.length}>
+          <p className="text-xs leading-relaxed text-ink-500">{semMovimento.map(r => nomeCliente(r.link.client_id) || 'Cliente').join(' · ')}</p>
+        </Secao>
       )}
 
-      {isLoading ? <p className="text-sm text-ink-500">Carregando…</p> : resumos.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Nada na agenda nem registrado em {nomeDoMes(mes)}.</div>
+      {isLoading ? <SkeletonRows count={4} /> : resumos.length === 0 ? (
+        <EmptyState icon={CalendarCheck} title={`Nada na agenda nem registrado em ${nomeDoMes(mes)}.`} />
       ) : (
         <>
           {/* Total de horas trabalhadas no mês (todos os clientes) */}
@@ -537,14 +554,11 @@ function PerfilJornada({ pessoa, mes, voltar }: { pessoa: string; mes: string; v
             const cota = resumos.reduce((s, r) => s + (Number(r.link.monthly_hours_quota) || 0), 0)
             if (!total && !cota) return null
             return (
-              <div className="card px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-1">
-                <div>
-                  <p className="text-[11px] text-ink-500">Horas trabalhadas em {nomeDoMes(mes)}</p>
-                  <p className="text-2xl font-semibold text-ink-900 tnum">{horasTxt(total)}</p>
-                </div>
-                {cota > 0 && <p className="text-sm text-ink-600">Combinado nos clientes com total no mês: <strong className="tnum">{String(cota).replace('.', ',')}h</strong></p>}
-                {resumos.length > 1 && <p className="text-xs text-ink-500">{resumos.filter(r => r.minutos > 0).map(r => `${nomeCliente(r.link.client_id) || 'Cliente'} ${horasTxt(r.minutos)}`).join(' · ')}</p>}
-              </div>
+              <Fatos>
+                <Fato rotulo="Horas trabalhadas no mês" valor={horasTxt(total)}
+                  dica={resumos.length > 1 ? resumos.filter(r => r.minutos > 0).map(r => `${nomeCliente(r.link.client_id) || 'Cliente'} ${horasTxt(r.minutos)}`).join(' · ') : undefined} />
+                {cota > 0 && <Fato rotulo="Combinado nos clientes com total no mês" valor={`${String(cota).replace('.', ',')}h`} />}
+              </Fatos>
             )
           })()}
 
@@ -557,306 +571,295 @@ function PerfilJornada({ pessoa, mes, voltar }: { pessoa: string; mes: string; v
             if (!semanas.length) return null
             const divididas = grupo.reduce((t2, l) => t2 + (Number((l as { horas_semana?: number }).horas_semana) || 0), 0)
             return (
-              <div className="card p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div>
-                    <p className="text-[11px] text-ink-500">Contrato de consultor fixo</p>
-                    <p className="text-lg font-semibold text-ink-900">{String(total).replace('.', ',')}h por semana <span className="text-sm font-normal text-ink-500">· {grupo.length} cliente{grupo.length > 1 ? 's' : ''}</span></p>
-                    <p className="text-xs text-ink-500">{divididas > 0 ? `Divididas ${String(divididas).replace('.', ',')}h · em aberto ${String(Math.max(0, total - divididas)).replace('.', ',')}h` : 'Todas em aberto: ela escolhe o cliente'}</p>
-                  </div>
-                  <p className="text-sm text-ink-600">Semanas fechadas: <b className="tnum">{semanas.filter(x => x.status === 'cumpriu').length} de {semanas.filter(x => x.status === 'cumpriu' || x.status === 'faltou').length}</b></p>
+              <Cartao semPadding titulo="Contrato de consultor fixo"
+                acao={<span className="text-sm text-ink-600">Semanas fechadas: <b className="tnum text-ink-900">{semanas.filter(x => x.status === 'cumpriu').length} de {semanas.filter(x => x.status === 'cumpriu' || x.status === 'faltou').length}</b></span>}>
+                <div className="px-4 py-3 md:px-5">
+                  <p className="font-semibold text-ink-900">{String(total).replace('.', ',')}h por semana <span className="text-sm font-normal text-ink-500">· {grupo.length} cliente{grupo.length > 1 ? 's' : ''}</span></p>
+                  <p className="text-xs text-ink-500">{divididas > 0 ? `Divididas ${String(divididas).replace('.', ',')}h · em aberto ${String(Math.max(0, total - divididas)).replace('.', ',')}h` : 'Todas em aberto: ela escolhe o cliente'}</p>
                 </div>
-                <div className="rounded-lg border border-ink-100 divide-y divide-ink-100 text-xs">
-                  {semanas.map(x => (
-                    <div key={x.ini} className="px-2.5 py-2 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-ink-600 tnum">{diaCurto(x.ini)} a {diaCurto(x.fim)}</span>
-                        <span className={`tnum font-medium ${x.status === 'cumpriu' ? 'text-emerald-700' : x.status === 'faltou' ? 'text-red-700' : 'text-ink-700'}`}>
-                          {horasTxt(x.feitoMin)} de {horasTxt(x.metaMin)}
-                          {x.status === 'cumpriu' && ' · fechou'}
-                          {x.status === 'faltou' && ` · faltaram ${horasTxt(x.metaMin - x.feitoMin)}`}
-                          {x.status === 'andamento' && x.feitoMin < x.metaMin && ` · faltam ${horasTxt(x.metaMin - x.feitoMin)} até ${diaCurto(x.fim)}`}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-ink-500">
-                        {x.porCliente.map(c => `${nomeCliente(c.client_id) || 'Cliente'} ${horasTxt(c.feitoMin)}${c.metaMin ? ` de ${horasTxt(c.metaMin)}` : ''}`).join(' · ')}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                <table className="rtable">
+                  <thead>
+                    <tr><th>Semana</th><th className="num">Horas</th><th>Situação</th><th>Por cliente</th></tr>
+                  </thead>
+                  <tbody>
+                    {semanas.map(x => (
+                      <tr key={x.ini} className={x.status === 'faltou' ? 'row-late' : x.status === 'andamento' ? 'row-today' : undefined}>
+                        <td><span className="font-mono text-[13px]">{diaCurto(x.ini)} a {diaCurto(x.fim)}</span></td>
+                        <td className="num" data-label="Horas">{horasTxt(x.feitoMin)} de {horasTxt(x.metaMin)}</td>
+                        <td data-label="Situação" className={x.status === 'andamento' && x.feitoMin >= x.metaMin ? 'max-md:!hidden' : undefined}>
+                          {x.status === 'cumpriu' && <Pill tom="done">fechou</Pill>}
+                          {x.status === 'faltou' && <Pill tom="late">faltaram {horasTxt(x.metaMin - x.feitoMin)}</Pill>}
+                          {x.status === 'andamento' && x.feitoMin < x.metaMin && <Pill tom="today">faltam {horasTxt(x.metaMin - x.feitoMin)} até {diaCurto(x.fim)}</Pill>}
+                        </td>
+                        <td data-label="Por cliente" className="text-xs text-ink-500">
+                          {x.porCliente.map(c => `${nomeCliente(c.client_id) || 'Cliente'} ${horasTxt(c.feitoMin)}${c.metaMin ? ` de ${horasTxt(c.metaMin)}` : ''}`).join(' · ')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Cartao>
             )
           })()}
 
           {/* Um cartão por vínculo: previsto × feito */}
-          <div className={`grid gap-3 ${varios ? 'md:grid-cols-2' : ''}`}>
+          <div className={`grid gap-5 ${varios ? 'md:grid-cols-2' : ''}`}>
             {resumos.map(r => {
               const fechadas = r.semanas.filter(x => x.status === 'cumpriu' || x.status === 'faltou')
               const cumpridas = fechadas.filter(x => x.status === 'cumpriu').length
-              const pct = r.modo === 'horas' ? (fechadas.length ? Math.round((cumpridas / fechadas.length) * 100) : null)
-                : r.previstos ? Math.min(100, Math.round((r.feitos / r.previstos) * 100)) : null
               const l = r.link
               const salario = Number(l.monthly_amount) || 0
               const ajuda = Number(l.cost_assistance) || 0
               return (
-                <div key={l.id} className={`card p-4 space-y-3 ${temAtencao(r) ? 'border-amber-200' : ''}`}>
-                  <div className="flex items-start justify-between gap-3">
+                <section key={l.id} className={`card flex flex-col ${temAtencao(r) ? 'border-amber-200' : ''}`}>
+                  <div className="flex items-start justify-between gap-3 p-4 md:p-5">
                     <div className="min-w-0">
-                      <p className="font-semibold text-ink-900 truncate">{nomeCliente(l.client_id) || 'Cliente'}</p>
-                      <p className="text-[11px] text-ink-500 mt-0.5">{rotuloVinculo(r)}</p>
+                      <h3 className="section-title truncate">{nomeCliente(l.client_id) || 'Cliente'}</h3>
+                      <p className="mt-0.5 text-xs text-ink-500">{rotuloVinculo(r)}</p>
                     </div>
                     {r.modo === 'horas' ? (
-                      <div className="text-right shrink-0">
-                        <p className="text-2xl font-semibold text-ink-900 tnum leading-none">
-                          {cumpridas}<span className="text-base text-ink-400 font-normal"> de {fechadas.length}</span>
+                      <div className="shrink-0 text-right">
+                        <p className="text-2xl font-semibold leading-none text-ink-900 tnum">
+                          {cumpridas}<span className="text-base font-normal text-ink-400"> de {fechadas.length}</span>
                         </p>
-                        <p className="text-[11px] text-ink-500 mt-1">semanas fechadas</p>
+                        <p className="mt-1 text-xs text-ink-500">semanas fechadas</p>
                       </div>
-                    ) : <div className="text-right shrink-0">
-                      <p className="text-2xl font-semibold text-ink-900 tnum leading-none">
-                        {r.feitos}{r.previstos != null && <span className="text-base text-ink-400 font-normal"> de {r.previstos}</span>}
+                    ) : <div className="shrink-0 text-right">
+                      <p className="text-2xl font-semibold leading-none text-ink-900 tnum">
+                        {r.feitos}{r.previstos != null && <span className="text-base font-normal text-ink-400"> de {r.previstos}</span>}
                       </p>
-                      <p className="text-[11px] text-ink-500 mt-1">{r.unidade}{r.extras > 0 && <span className="text-violet-700 font-medium"> + {r.extras} {r.modo === 'agenda' ? 'fora da agenda' : 'extra'}</span>}</p>
+                      <p className="mt-1 text-xs text-ink-500">{r.unidade}{r.extras > 0 && <span className="font-medium text-ink-800"> + {r.extras} {r.modo === 'agenda' ? 'fora da agenda' : 'extra'}</span>}</p>
                     </div>}
                   </div>
-                  {pct != null && (
-                    <div className="h-2 bg-ink-100 rounded-full overflow-hidden">
-                      <div className={`h-2 rounded-full ${r.faltas.length || cumpridas < fechadas.length ? 'bg-amber-500' : 'bg-primary-600'}`} style={{ width: `${pct}%` }} />
-                    </div>
-                  )}
                   {r.modo === 'horas' && r.semanas.some(x => x.status !== 'futura') && (
                     // Semana a semana (seg→dom): fechou, faltou quanto, ou quanto falta na de agora
-                    <div className="rounded-lg border border-ink-100 divide-y divide-ink-100 text-xs">
+                    <ul className="mx-4 mb-4 divide-y divide-line-soft rounded-lg border border-line text-[13px] md:mx-5">
                       {r.semanas.filter(x => x.status !== 'futura').map(x => (
-                        <div key={x.ini} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                          <span className="text-ink-600 tnum">{diaCurto(x.ini)} a {diaCurto(x.fim)}</span>
-                          <span className={`tnum font-medium ${x.status === 'cumpriu' ? 'text-emerald-700' : x.status === 'faltou' ? 'text-red-700' : 'text-ink-700'}`}>
-                            {horasTxt(x.feitoMin)} de {horasTxt(x.metaMin)}
-                            {x.status === 'cumpriu' && ' · fechou'}
-                            {x.status === 'faltou' && ` · faltaram ${horasTxt(x.faltaMin)}`}
-                            {x.status === 'andamento' && ` · faltam ${horasTxt(x.faltaMin)} até ${diaCurto(x.fim)}`}
+                        <li key={x.ini} className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 ${x.status === 'faltou' ? 'bg-red-50' : ''}`}>
+                          <span className="font-mono text-ink-600">{diaCurto(x.ini)} a {diaCurto(x.fim)}</span>
+                          <span className="flex items-center gap-3">
+                            <span className="tnum text-ink-800">{horasTxt(x.feitoMin)} de {horasTxt(x.metaMin)}</span>
+                            {x.status === 'cumpriu' && <Pill tom="done">fechou</Pill>}
+                            {x.status === 'faltou' && <Pill tom="late">faltaram {horasTxt(x.faltaMin)}</Pill>}
+                            {x.status === 'andamento' && <Pill tom="today">faltam {horasTxt(x.faltaMin)} até {diaCurto(x.fim)}</Pill>}
                           </span>
-                        </div>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   )}
-                  <div className="flex flex-wrap gap-1.5 text-[11px]">
-                    {r.faltas.length > 0 && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-medium">{r.faltas.length} {r.unidade === 'visitas' ? 'não registrada' : 'sem registro'}{r.faltas.length > 1 ? 's' : ''}: {r.faltas.map(diaCurto).join(', ')}</span>}
-                    {r.restantes > 0 && <span className="px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">{r.restantes} por vir</span>}
-                    {r.trocas > 0 && <span className="px-2 py-0.5 rounded-full bg-pink-50 text-pink-700">{r.trocas} troca{r.trocas > 1 ? 's' : ''}{r.trocasNaoVistas ? ` · ${r.trocasNaoVistas} nova${r.trocasNaoVistas > 1 ? 's' : ''}` : ''}</span>}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 px-4 pb-4 md:px-5">
+                    {r.faltas.length > 0 && <Marca tom="late">{r.faltas.length} {r.unidade === 'visitas' ? 'não registrada' : 'sem registro'}{r.faltas.length > 1 ? 's' : ''}: {r.faltas.map(diaCurto).join(', ')}</Marca>}
+                    {r.restantes > 0 && <Marca tom="muted">{r.restantes} por vir</Marca>}
+                    {r.trocas > 0 && <Marca tom={r.trocasNaoVistas ? 'attention' : 'muted'}>{r.trocas} troca{r.trocas > 1 ? 's' : ''}{r.trocasNaoVistas ? ` · ${r.trocasNaoVistas} nova${r.trocasNaoVistas > 1 ? 's' : ''}` : ''}</Marca>}
                     {(r.minutos > 0 || Number(r.link.monthly_hours_quota) > 0) && (() => {
                       // Combinado em horas no mês: mostra quanto já fez do total
                       const cota = Number(r.link.monthly_hours_quota) || 0
-                      if (!cota) return <span className="px-2 py-0.5 rounded-full bg-ink-100 text-ink-600">{horasTxt(r.minutos)} no mês</span>
+                      if (!cota) return <Marca tom="muted">{horasTxt(r.minutos)} no mês</Marca>
                       const falta = Math.max(0, cota * 60 - r.minutos)
-                      return <span className={`px-2 py-0.5 rounded-full font-medium ${falta ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+                      return <Marca tom={falta ? 'attention' : 'done'}>
                         {horasTxt(r.minutos)} de {String(cota).replace('.', ',')}h no mês{falta ? ` · faltam ${horasTxt(falta)}` : ' · fechou'}
-                      </span>
+                      </Marca>
                     })()}
-                    {r.abaixoJornada > 0 && <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">{r.abaixoJornada} abaixo da jornada</span>}
-                    {r.acimaJornada > 0 && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800">{r.acimaJornada} acima da jornada</span>}
-                    {r.semValor > 0 && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-medium">{r.semValor} visita{r.semValor > 1 ? 's' : ''} sem valor</span>}
+                    {r.abaixoJornada > 0 && <Marca tom="attention">{r.abaixoJornada} abaixo da jornada</Marca>}
+                    {r.acimaJornada > 0 && <Marca tom="neutro">{r.acimaJornada} acima da jornada</Marca>}
+                    {r.semValor > 0 && <Marca tom="attention">{r.semValor} visita{r.semValor > 1 ? 's' : ''} sem valor</Marca>}
                   </div>
-                  <div className="text-xs text-ink-600 border-t border-ink-100 pt-2 flex flex-wrap gap-x-4 gap-y-1">
-                    {salario > 0 && <span>Salário <strong className="tnum">{formatCurrency(salario)}</strong></span>}
-                    {ajuda > 0 && <span>Ajuda de custo <strong className="tnum">{formatCurrency(ajuda)}</strong>{(l as { cost_assistance_periodo?: string }).cost_assistance_periodo === 'semana' ? ' por semana' : ''}</span>}
-                    {r.valorVisitas > 0 && <span>Visitas registradas <strong className="tnum">{formatCurrency(r.valorVisitas)}</strong></span>}
+                  <div className="card-foot mt-auto justify-start gap-x-5">
+                    {salario > 0 && <span>Salário <Stamp>{formatCurrency(salario)}</Stamp></span>}
+                    {ajuda > 0 && <span>Ajuda de custo <Stamp>{formatCurrency(ajuda)}</Stamp>{(l as { cost_assistance_periodo?: string }).cost_assistance_periodo === 'semana' ? ' por semana' : ''}</span>}
+                    {r.valorVisitas > 0 && <span>Visitas registradas <Stamp>{formatCurrency(r.valorVisitas)}</Stamp></span>}
                     {salario <= 0 && r.valorVisitas <= 0 && ajuda <= 0 && <span className="text-ink-400">Sem valor definido no vínculo</span>}
                   </div>
-                </div>
+                </section>
               )
             })}
           </div>
 
           {/* Dia a dia */}
-          <div className="card overflow-hidden">
-            <div className="px-4 py-3 border-b border-ink-100 space-y-2">
-              <p className="text-sm font-semibold text-ink-900">Dia a dia</p>
+          <section className="card overflow-hidden">
+            <div className="space-y-3 border-b border-line px-4 py-3.5 md:px-5">
+              <h3 className="section-title">Dia a dia</h3>
               {varios && (
-                <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-                  {[{ id: '', nome: 'Todos os clientes' }, ...resumos.map(r => ({ id: r.link.client_id || '', nome: nomeCliente(r.link.client_id) || 'Cliente' }))]
-                    .filter((c, i, arr) => arr.findIndex(x => x.id === c.id) === i)
-                    .map(c => (
-                      <button key={c.id || 'todos'} onClick={() => setClienteDia(c.id)}
-                        className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap font-medium ${clienteDia === c.id ? 'bg-primary-700 text-white' : 'bg-primary-50 text-primary-800 hover:bg-primary-100'}`}>
-                        {c.nome}
-                      </button>
-                    ))}
+                <div className="-mx-1 overflow-x-auto px-1 scrollbar-none [&>.segmented]:flex-nowrap">
+                  <Segmentos rotulo="Cliente" valor={clienteDia} onChange={setClienteDia}
+                    opcoes={[{ id: '', nome: 'Todos os clientes' }, ...resumos.map(r => ({ id: r.link.client_id || '', nome: nomeCliente(r.link.client_id) || 'Cliente' }))]
+                      .filter((c, i, arr) => arr.findIndex(x => x.id === c.id) === i)
+                      .map(c => ({ valor: c.id, rotulo: c.nome }))} />
                 </div>
               )}
-              <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-                {([
-                  ['todos', 'Todos', diasDoCliente.length],
-                  ['faltas', 'Faltas', diasDoCliente.filter(d => d.status === 'faltou' || d.status === 'falta_registrada').length],
-                  ['extras', 'Extras', diasDoCliente.filter(d => d.status === 'extra' || d.status === 'fora').length],
-                  ['trocas', 'Trocas', diasDoCliente.filter(d => d.troca).length],
-                  ['jornada', 'Fora da jornada', diasDoCliente.filter(d => d.desvio).length],
-                  ['relatorios', 'Com relatório', diasDoCliente.filter(comRelatorio).length],
-                  ['semRelatorio', 'Sem relatório', diasDoCliente.filter(semRelatorio).length],
-                ] as const).map(([k, t, n]) => (
-                  <button key={k} onClick={() => setFiltroDia(k)}
-                    className={`px-2.5 py-1 rounded-lg text-xs whitespace-nowrap ${filtroDia === k ? 'bg-ink-900 text-white' : 'bg-white border border-ink-200 text-ink-600'}`}>
-                    {t} <span className="opacity-60 tnum">{n}</span>
-                  </button>
-                ))}
+              <div className="-mx-1 overflow-x-auto px-1 scrollbar-none [&>.segmented]:flex-nowrap">
+                <Segmentos<typeof filtroDia> rotulo="Filtrar dias" valor={filtroDia} onChange={setFiltroDia} opcoes={[
+                  { valor: 'todos', rotulo: 'Todos', contagem: diasDoCliente.length },
+                  { valor: 'faltas', rotulo: 'Faltas', contagem: diasDoCliente.filter(d => d.status === 'faltou' || d.status === 'falta_registrada').length },
+                  { valor: 'extras', rotulo: 'Extras', contagem: diasDoCliente.filter(d => d.status === 'extra' || d.status === 'fora').length },
+                  { valor: 'trocas', rotulo: 'Trocas', contagem: diasDoCliente.filter(d => d.troca).length },
+                  { valor: 'jornada', rotulo: 'Fora da jornada', contagem: diasDoCliente.filter(d => d.desvio).length },
+                  { valor: 'relatorios', rotulo: 'Com relatório', contagem: diasDoCliente.filter(comRelatorio).length },
+                  { valor: 'semRelatorio', rotulo: 'Sem relatório', contagem: diasDoCliente.filter(semRelatorio).length },
+                ]} />
               </div>
             </div>
-            {diasFiltrados.length === 0 ? <p className="px-4 py-6 text-sm text-ink-500 text-center">Nada aqui.</p> : (
-              <div className="divide-y divide-ink-100">
+            {diasFiltrados.length === 0 ? <p className="px-4 py-6 text-center text-sm text-ink-500">Nada aqui.</p> : (
+              <ul className="divide-y divide-line-soft">
                 {diasFiltrados.map((d, i) => (
-                  <div key={`${d.data}-${d.linkId}-${i}`} className="flex items-start gap-3 px-4 py-2.5">
-                    <div className="w-11 shrink-0 text-center">
-                      <p className="text-sm font-semibold text-ink-900 tnum leading-none">{d.data.slice(8, 10)}</p>
-                      <p className="text-[10px] text-ink-400 mt-0.5">{DIAS_SEMANA[new Date(d.data + 'T12:00:00').getDay()]}</p>
+                  <li key={`${d.data}-${d.linkId}-${i}`}
+                    className={`flex items-start gap-3 px-4 py-2.5 md:px-5 ${d.status === 'faltou' ? 'bg-red-50' : d.data === hoje ? 'bg-[var(--today-bg)]' : ''}`}>
+                    <div className="w-10 shrink-0 text-center">
+                      <p className="font-mono text-sm font-semibold leading-none text-ink-900">{d.data.slice(8, 10)}</p>
+                      <p className="mt-1 text-[11px] text-ink-500">{DIAS_SEMANA[new Date(d.data + 'T12:00:00').getDay()]}</p>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${COR_STATUS[d.status]}`}>{d.titulo}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Pill tom={TOM_STATUS[d.status]}>{d.titulo}</Pill>
                         {(varios && !clienteDia) || d.registro?.unit_name ? (
-                          <span className="text-xs text-ink-500 truncate">{[varios && !clienteDia ? nomeCliente(d.clientId) : null, d.registro?.unit_name].filter(Boolean).join(' · ')}</span>
+                          <span className="truncate text-xs text-ink-500">{[varios && !clienteDia ? nomeCliente(d.clientId) : null, d.registro?.unit_name].filter(Boolean).join(' · ')}</span>
                         ) : null}
-                        {d.troca && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-pink-50 text-pink-700">troca</span>}
-                        {semRelatorio(d) && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">sem relatório</span>}
+                        {d.troca && <Pill tom="info">troca</Pill>}
+                        {semRelatorio(d) && <Pill tom="attention">sem relatório</Pill>}
                       </div>
-                      {d.detalhe && <p className="text-xs text-ink-600 mt-0.5">{d.detalhe}</p>}
+                      {d.detalhe && <p className="mt-0.5 text-xs text-ink-600">{d.detalhe}</p>}
                       {d.desvio && (() => {
                         const j = resumos.find(r => r.link.id === d.linkId)?.jornada
-                        return j ? <p className="text-xs text-amber-700 mt-0.5">{textoDoDesvio(d.desvio, j)}</p> : null
+                        return j ? <p className="mt-0.5 text-xs text-amber-700">{textoDoDesvio(d.desvio, j)}</p> : null
                       })()}
-                      {d.registro?.observations && <p className="text-[11px] text-ink-400 mt-0.5 italic">"{d.registro.observations}"</p>}
+                      {d.registro?.observations && <p className="mt-0.5 text-xs italic text-ink-500">"{d.registro.observations}"</p>}
                     </div>
-                    <div className="flex flex-col gap-1 shrink-0 items-end">
+                    <div className="flex shrink-0 flex-col items-end gap-1">
                       {d.registro?.report_url && (
-                        <SignedLink value={d.registro.report_url} bucket="arquivos" className="btn-secondary text-[11px] py-1 px-2 inline-flex items-center gap-1"><FileText size={12} />Relatório</SignedLink>
+                        <SignedLink value={d.registro.report_url} bucket="arquivos" className="btn-secondary btn-sm"><FileText size={14} strokeWidth={1.75} />Relatório</SignedLink>
                       )}
                       {d.registro?.atestado_url && (
-                        <SignedLink value={d.registro.atestado_url} bucket="arquivos" className="btn-ghost text-[11px] py-1 px-2 inline-flex items-center gap-1"><Paperclip size={12} />Atestado</SignedLink>
+                        <SignedLink value={d.registro.atestado_url} bucket="arquivos" className="btn-ghost btn-sm"><Paperclip size={14} strokeWidth={1.75} />Atestado</SignedLink>
                       )}
                       {d.trocaNaoVista && d.agenda && (
-                        <button className="btn-secondary text-[11px] py-1 px-2" disabled={cienteTroca.isPending} onClick={() => cienteTroca.mutate(d.agenda!.id)}>Ciente da troca</button>
+                        <button className="btn-secondary btn-sm" disabled={cienteTroca.isPending} onClick={() => cienteTroca.mutate(d.agenda!.id)}>Ciente da troca</button>
                       )}
                       {d.desvio && d.registro && !d.registro.jornada_seen_at && (
-                        <button className="btn-ghost text-[11px] py-1 px-2" disabled={cienteJornada.isPending} onClick={() => cienteJornada.mutate(d.registro!.id)}>Ciente</button>
+                        <button className="btn-ghost btn-sm" disabled={cienteJornada.isPending} onClick={() => cienteJornada.mutate(d.registro!.id)}>Ciente</button>
                       )}
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </div>
+          </section>
 
           {/* Relatórios do mês: o histórico do que ela anexou (o mês muda no topo) */}
-          <div className="card overflow-hidden">
-            <div className="px-4 py-3 border-b border-ink-100 flex items-baseline justify-between gap-3 flex-wrap">
-              <p className="text-sm font-semibold text-ink-900">
-                Relatórios de {nomeDoMes(mes)}
-                {clienteDia && <span className="font-normal text-ink-500"> · {nomeCliente(clienteDia)}</span>}
-              </p>
-              <p className="text-xs text-ink-500">
-                <span className="text-green-700 font-medium">{relatoriosMes.length} anexado{relatoriosMes.length !== 1 ? 's' : ''}</span>
-                {relatoriosPendentes.length > 0 && <> · <span className="text-amber-700 font-medium">{relatoriosPendentes.length} sem relatório</span></>}
-              </p>
-            </div>
+          <Secao semPadding aberta={relatoriosPendentes.length > 0}
+            titulo={<>Relatórios de {nomeDoMes(mes)}{clienteDia && <span className="font-normal text-ink-500"> · {nomeCliente(clienteDia)}</span>}</>}
+            resumo={<>
+              {relatoriosMes.length} anexado{relatoriosMes.length !== 1 ? 's' : ''}
+              {relatoriosPendentes.length > 0 && <> · <span className="font-medium text-amber-700">{relatoriosPendentes.length} sem relatório</span></>}
+            </>}>
             {relatoriosMes.length === 0 && relatoriosPendentes.length === 0 ? (
-              <p className="px-4 py-4 text-sm text-ink-500">Nenhum relatório neste mês.</p>
+              <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Nenhum relatório neste mês.</p>
             ) : (
-              <div className="divide-y divide-ink-100">
+              <ul className="divide-y divide-line-soft">
                 {[...relatoriosMes, ...relatoriosPendentes].sort((a, b) => a.data.localeCompare(b.data)).map((d, i) => (
-                  <div key={`rel-${d.data}-${d.linkId}-${i}`} className="flex items-center gap-3 px-4 py-2.5">
-                    <FileText size={16} className={d.registro?.report_url ? 'text-primary-700 shrink-0' : 'text-amber-500 shrink-0'} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-ink-800 truncate">
-                        <span className="tnum font-medium">{diaCurto(d.data)}</span> · {nomeCliente(d.clientId)}{d.registro?.unit_name ? ` · ${d.registro.unit_name}` : ''}
+                  <li key={`rel-${d.data}-${d.linkId}-${i}`} className="flex items-center gap-3 px-4 py-2.5 md:px-5">
+                    <FileText size={16} strokeWidth={1.75} className="shrink-0 text-ink-400" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-ink-800">
+                        <span className="font-mono font-medium">{diaCurto(d.data)}</span> · {nomeCliente(d.clientId)}{d.registro?.unit_name ? ` · ${d.registro.unit_name}` : ''}
                       </p>
-                      <p className="text-[11px] text-ink-500">{d.detalhe || ''}</p>
+                      <p className="text-xs text-ink-500">{d.detalhe || ''}</p>
                     </div>
                     {d.registro?.report_url
-                      ? <SignedLink value={d.registro.report_url} bucket="arquivos" className="btn-secondary text-xs py-1.5">Abrir</SignedLink>
-                      : <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">pendente</span>}
-                  </div>
+                      ? <SignedLink value={d.registro.report_url} bucket="arquivos" className="btn-secondary btn-sm">Abrir</SignedLink>
+                      : <Pill tom="attention">pendente</Pill>}
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </div>
+          </Secao>
         </>
       )}
 
       {/* Pagamentos do mês */}
-      <div className="card overflow-hidden">
-        <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-ink-900">Pagamentos de {nomeDoMes(mes)}</p>
-          {pagamentos.length > 0 && <p className="text-sm font-semibold text-ink-900 tnum">{formatCurrency(totalPagamentos)}</p>}
-        </div>
+      <Secao semPadding titulo={`Pagamentos de ${nomeDoMes(mes)}`}
+        aberta={pagamentos.some(p => p.status !== 'Pago' && p.due_date < hoje)}
+        resumo={pagamentos.length > 0 ? <Stamp>{formatCurrency(totalPagamentos)}</Stamp> : 'nada lançado'}>
         {pagamentos.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-ink-500">Nada lançado ainda. <button className="underline" onClick={() => navigate(`/pagamentos?mes=${mes}`)}>Abrir Pagamentos</button></p>
+          <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Nada lançado ainda. <button className="link-action" onClick={() => navigate(`/pagamentos?mes=${mes}`)}>Abrir Pagamentos</button></p>
         ) : (
-          <div className="divide-y divide-ink-100">
-            {pagamentos.map(p => (
-              <div key={p.id} className="flex items-center gap-3 px-4 py-2.5">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-ink-800 truncate">{p.description}</p>
-                  <p className="text-[11px] text-ink-500">vence {formatDate(p.due_date)}</p>
-                </div>
-                <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(Number(p.amount) || 0)}</p>
-                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${p.status === 'Pago' ? 'bg-green-50 text-green-700' : p.due_date < hoje ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
-                  {p.status === 'Pago' ? 'Pago' : p.due_date < hoje ? 'Atrasado' : 'A pagar'}
-                </span>
-              </div>
-            ))}
-          </div>
+          <table className="rtable">
+            <thead>
+              <tr><th>Descrição</th><th>Vencimento</th><th className="num">Valor</th><th>Situação</th></tr>
+            </thead>
+            <tbody>
+              {pagamentos.map(p => {
+                const atrasado = p.status !== 'Pago' && p.due_date < hoje
+                return (
+                  <tr key={p.id} className={atrasado ? 'row-late' : p.status === 'Pago' ? 'row-done' : undefined}>
+                    <td>{p.description}</td>
+                    <td data-label="Vencimento"><span className="font-mono text-[13px]">{formatDate(p.due_date)}</span></td>
+                    <td className="num" data-label="Valor"><Stamp>{formatCurrency(Number(p.amount) || 0)}</Stamp></td>
+                    <td data-label="Situação">
+                      {p.status === 'Pago' ? <Pill tom="done">Pago</Pill> : atrasado ? <Pill tom="late">Atrasado</Pill> : <Pill tom="attention">A pagar</Pill>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         )}
-      </div>
+      </Secao>
 
       {/* Reembolsos: histórico completo, o mês em destaque */}
-      <div className="card overflow-hidden">
-        <div className="px-4 py-3 border-b border-ink-100">
-          <p className="text-sm font-semibold text-ink-900">Reembolsos <span className="text-xs font-normal text-ink-400">· histórico de pedidos</span></p>
-        </div>
-        {reembolsos.length === 0 ? <p className="px-4 py-4 text-sm text-ink-500">Nenhum pedido de reembolso.</p> : (
-          <div className="divide-y divide-ink-100">
-            {reembolsos.slice(0, 30).map(e => {
-              const doMes = (e.reference_month || (e.created_at || '').slice(0, 7)) === mes
-              return (
-                <div key={e.id} className={`flex items-center gap-3 px-4 py-2.5 ${doMes ? 'bg-primary-50/40' : ''}`}>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-ink-800 truncate">{e.description || e.category}</p>
-                    <p className="text-[11px] text-ink-500">{e.created_at ? formatDate(e.created_at.slice(0, 10)) : ''}{e.category ? ` · ${e.category}` : ''}{doMes ? ' · deste mês' : ''}</p>
-                  </div>
-                  {e.receipt_url && <SignedLink value={e.receipt_url} bucket="arquivos" className="text-[11px] underline text-ink-500">nota</SignedLink>}
-                  <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(Number(e.amount) || 0)}</p>
-                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${e.status === 'pendente' ? 'bg-amber-50 text-amber-700' : e.status === 'negado' ? 'bg-ink-100 text-ink-500' : 'bg-green-50 text-green-700'}`}>
-                    {e.status === 'pendente' ? 'Para analisar' : e.status === 'negado' ? 'Negado' : 'Aprovado'}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
+      <Secao semPadding titulo="Reembolsos" aberta={reembolsos.some(e => e.status === 'pendente')}
+        resumo={reembolsos.length > 0 ? `histórico de pedidos · ${reembolsos.length}` : 'histórico de pedidos'}>
+        {reembolsos.length === 0 ? <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Nenhum pedido de reembolso.</p> : (
+          <table className="rtable">
+            <thead>
+              <tr><th>Pedido</th><th>Data</th><th>Nota</th><th className="num">Valor</th><th>Situação</th></tr>
+            </thead>
+            <tbody>
+              {reembolsos.slice(0, 30).map(e => {
+                const doMes = (e.reference_month || (e.created_at || '').slice(0, 7)) === mes
+                return (
+                  <tr key={e.id} className={doMes ? 'row-today' : undefined}>
+                    <td>
+                      <div className="min-w-0">
+                        <p>{e.description || e.category}</p>
+                        <p className="text-xs font-normal text-ink-500">{e.category}{doMes ? `${e.category ? ' · ' : ''}deste mês` : ''}</p>
+                      </div>
+                    </td>
+                    <td data-label="Data"><span className="font-mono text-[13px]">{e.created_at ? formatDate(e.created_at.slice(0, 10)) : ''}</span></td>
+                    <td data-label="Nota" className={e.receipt_url ? undefined : 'max-md:!hidden'}>
+                      {e.receipt_url && <SignedLink value={e.receipt_url} bucket="arquivos" className="link-action">nota</SignedLink>}
+                    </td>
+                    <td className="num" data-label="Valor"><Stamp>{formatCurrency(Number(e.amount) || 0)}</Stamp></td>
+                    <td data-label="Situação">
+                      {e.status === 'pendente' ? <Pill tom="attention">Para analisar</Pill> : e.status === 'negado' ? <Pill tom="muted">Negado</Pill> : <Pill tom="done">Aprovado</Pill>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         )}
-      </div>
+      </Secao>
 
       {/* Histórico de PDFs salvos */}
-      <div className="card overflow-hidden">
-        <div className="px-4 py-3 border-b border-ink-100">
-          <p className="text-sm font-semibold text-ink-900">Histórico salvo</p>
-        </div>
+      <Secao semPadding titulo="Histórico salvo" resumo={historico?.length || undefined}>
         {erroHist ? (
-          <p className="px-4 py-4 text-sm text-amber-700">Para salvar o histórico, rode a migração 073 no Supabase.</p>
+          <p className="px-4 py-4 text-sm text-amber-700 md:px-5">Para salvar o histórico, rode a migração 073 no Supabase.</p>
         ) : !historico?.length ? (
-          <p className="px-4 py-4 text-sm text-ink-500">Nenhum PDF salvo ainda. Use "Salvar no histórico" para guardar o mês.</p>
+          <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Nenhum PDF salvo ainda. Use "Salvar no histórico" para guardar o mês.</p>
         ) : (
-          <div className="divide-y divide-ink-100">
+          <ul className="divide-y divide-line-soft">
             {historico.map(h => (
-              <div key={h.id} className="flex items-center gap-3 px-4 py-2.5">
-                <div className="flex-1 min-w-0">
+              <li key={h.id} className="flex items-center gap-3 px-4 py-2.5 md:px-5">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm text-ink-800 first-letter:uppercase">{nomeDoMes(h.mes)}</p>
-                  <p className="text-[11px] text-ink-500 truncate">salvo em {new Date(h.criado_em).toLocaleString('pt-BR')}{h.resumo?.texto ? ` · ${h.resumo.texto}` : ''}</p>
+                  <p className="truncate text-xs text-ink-500">salvo em {new Date(h.criado_em).toLocaleString('pt-BR')}{h.resumo?.texto ? ` · ${h.resumo.texto}` : ''}</p>
                 </div>
-                <SignedLink value={h.arquivo} bucket="arquivos" className="btn-secondary text-xs py-1.5">Abrir</SignedLink>
-              </div>
+                <SignedLink value={h.arquivo} bucket="arquivos" className="btn-secondary btn-sm">Abrir</SignedLink>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </Secao>
     </div>
   )
 }
@@ -875,23 +878,21 @@ export default function JornadaPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="eyebrow mb-1">Operação</p>
-          <h1 className="page-title">Jornada</h1>
-          <p className="text-sm text-ink-500 mt-1">Tudo o que cada pessoa registra no portal: previsto × feito, trocas, horas, reembolsos e pagamentos.</p>
-        </div>
-        <div className="flex items-center gap-1 card p-1">
-          <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Mês anterior" onClick={() => ir({ mes: andarMes(mes, -1) })}><ChevronLeft size={16} /></button>
-          <span className="px-2 text-sm font-medium text-ink-800 min-w-[9rem] text-center first-letter:uppercase">{nomeDoMes(mes)}</span>
-          <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Próximo mês" onClick={() => ir({ mes: andarMes(mes, 1) })}><ChevronRight size={16} /></button>
-        </div>
-      </div>
-      <div className="flex gap-1 border-b border-ink-200">
-        {([['pessoas', 'Pessoas'], ['avisos', `Fora do combinado${avisos.length ? ` (${avisos.length})` : ''}`]] as const).map(([k, t]) => (
-          <button key={k} onClick={() => ir({ aba: k === 'avisos' ? 'avisos' : null })}
-            className={`px-3 py-2 text-sm -mb-px border-b-2 transition-colors ${aba === k ? 'border-primary-700 text-ink-900 font-medium' : 'border-transparent text-ink-500 hover:text-ink-800'}`}>
+      <PageHeader
+        title="Jornada"
+        actions={
+          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-white p-0.5">
+            <button className="btn-icon" aria-label="Mês anterior" onClick={() => ir({ mes: andarMes(mes, -1) })}><ChevronLeft size={18} strokeWidth={1.75} /></button>
+            <span className="min-w-[9rem] px-1 text-center text-sm font-semibold text-ink-900 first-letter:uppercase">{nomeDoMes(mes)}</span>
+            <button className="btn-icon" aria-label="Próximo mês" onClick={() => ir({ mes: andarMes(mes, 1) })}><ChevronRight size={18} strokeWidth={1.75} /></button>
+          </div>
+        }
+      />
+      <div className="tabbar">
+        {([['pessoas', 'Pessoas', 0], ['avisos', 'Fora do combinado', avisos.length]] as const).map(([k, t, n]) => (
+          <button key={k} onClick={() => ir({ aba: k === 'avisos' ? 'avisos' : null })} className={`tab ${aba === k ? 'tab-on' : ''}`}>
             {t}
+            {n > 0 && <span className="font-mono text-[11.5px] text-amber-700">{n}</span>}
           </button>
         ))}
       </div>

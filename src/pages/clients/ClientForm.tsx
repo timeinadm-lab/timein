@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Plus, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { comprimirImagem, extensaoDoArquivo } from '../../lib/imagem'
+import { PageHeader } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 export default function ClientForm() {
@@ -179,35 +180,25 @@ export default function ClientForm() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">{isEdit ? 'Editar Cliente' : 'Novo Cliente'}</h1>
-      </div>
+    <div className="max-w-3xl mx-auto space-y-5">
+      <PageHeader
+        voltar={
+          <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm max-md:h-10 -ml-2.5">
+            <ArrowLeft size={16} strokeWidth={1.75} /> Voltar
+          </button>
+        }
+        title={isEdit ? 'Editar cliente' : 'Novo cliente'}
+      />
 
       <form onSubmit={handleSubmit} className="space-y-5">
 
         {/* Dados da Empresa */}
-        <div className="card p-5 space-y-4">
-          <h3 className="font-semibold text-gray-900">Dados da Empresa</h3>
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Dados da empresa</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="col-span-full">
               <label className="label">Nome *</label>
               <input className="input" required value={form.name} onChange={e => set('name', e.target.value)} placeholder="Ex: Hospital Santa Casa" />
-            </div>
-            <div className="col-span-full">
-              <label className="label">Logo do cliente</label>
-              <div className="flex items-center gap-3 flex-wrap">
-                {logo
-                  ? <img src={supabase.storage.from('arquivos').getPublicUrl(logo).data.publicUrl} alt="Logo do cliente" className="h-14 max-w-[10rem] object-contain rounded-lg border border-ink-200 bg-white p-1" />
-                  : <div className="h-14 w-28 rounded-lg border border-dashed border-ink-300 flex items-center justify-center text-xs text-ink-400">Sem logo</div>}
-                <label className="btn-secondary text-sm cursor-pointer">
-                  {enviandoLogo ? 'Enviando…' : logo ? 'Trocar a logo' : 'Escolher a logo'}
-                  <input type="file" accept="image/*" className="hidden" disabled={enviandoLogo} onChange={e => { void enviarLogo(e.target.files?.[0]); e.target.value = '' }} />
-                </label>
-                {logo && <button type="button" className="text-xs text-ink-500 underline" onClick={() => setLogo(null)}>Tirar</button>}
-              </div>
-              <p className="text-xs text-ink-400 mt-1">Aparece no canto direito do relatório de visita em PDF. Sem logo, o relatório sai só com a nossa.</p>
             </div>
             <div>
               <label className="label">CNPJ</label>
@@ -217,32 +208,47 @@ export default function ClientForm() {
               <label className="label">Endereço</label>
               <input className="input" value={form.address} onChange={e => set('address', e.target.value)} />
             </div>
+            <div className="col-span-full">
+              <span className="label">Logo do cliente</span>
+              <div className="flex items-center gap-3 flex-wrap">
+                {logo
+                  ? <img src={supabase.storage.from('arquivos').getPublicUrl(logo).data.publicUrl} alt="Logo do cliente" className="h-14 max-w-[10rem] object-contain rounded-lg border border-line bg-white p-1" />
+                  : <div className="h-14 w-28 rounded-lg border border-dashed border-line-strong flex items-center justify-center text-xs text-ink-500">Sem logo</div>}
+                <label className="btn-secondary cursor-pointer">
+                  {enviandoLogo ? 'Enviando…' : logo ? 'Trocar a logo' : 'Escolher a logo'}
+                  <input type="file" accept="image/*" className="hidden" disabled={enviandoLogo} onChange={e => { void enviarLogo(e.target.files?.[0]); e.target.value = '' }} />
+                </label>
+                {logo && <button type="button" className="btn-ghost" onClick={() => setLogo(null)}>Tirar</button>}
+              </div>
+              <p className="hint">Sai no canto direito do relatório de visita em PDF. Sem logo, sai só a nossa.</p>
+            </div>
           </div>
-        </div>
+        </section>
 
         {/* Unidades — opcional na criação, pode adicionar depois */}
-        <div className="card p-5 space-y-3">
+        <section className="card p-4 md:p-5 space-y-3">
           <div>
-            <h3 className="font-semibold text-gray-900">Unidades</h3>
-            <p className="text-xs text-gray-400 mt-0.5">Locais onde o cliente opera. Pode adicionar depois — mas é necessário ter ao menos uma unidade para vincular colaboradores.</p>
+            <h2 className="section-title">Unidades</h2>
+            <p className="hint !mt-0.5">Pode adicionar depois, mas é preciso ao menos uma para vincular colaboradores.</p>
           </div>
 
           {units.length > 0 && (
-            <div className="flex flex-wrap gap-2">
+            <ul className="border border-line rounded-lg divide-y divide-line-soft">
               {units.map((name, i) => (
-                <div key={i} className="flex items-center gap-1.5 px-3 py-1.5 bg-primary-50 border border-primary-200 rounded-full text-sm text-primary-800 font-medium">
-                  <span>{name}</span>
-                  <button type="button" onClick={() => removeUnit(i)} className="text-primary-400 hover:text-red-500">
-                    <X size={13} />
+                <li key={i} className="flex items-center justify-between gap-3 pl-3 pr-1 py-1">
+                  <span className="text-sm text-ink-900 min-w-0 truncate">{name}</span>
+                  <button type="button" onClick={() => removeUnit(i)} className="btn-icon max-md:w-11 max-md:h-11 hover:!text-red-700" aria-label={`Tirar a unidade ${name}`} title="Tirar">
+                    <X size={16} strokeWidth={1.75} />
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
           <div className="flex gap-2">
             <input
-              className="input flex-1"
+              className="input flex-1 min-w-0"
+              aria-label="Nome da unidade"
               placeholder="Ex: UAN Central, Refeitório Norte..."
               value={unitInput}
               onChange={e => setUnitInput(e.target.value)}
@@ -250,22 +256,21 @@ export default function ClientForm() {
             />
             <button
               type="button"
-              className="btn-primary flex items-center gap-1 whitespace-nowrap"
+              className="btn-secondary shrink-0"
               onClick={addUnit}
               disabled={!unitInput.trim()}
             >
-              <Plus size={16} /> Adicionar
+              <Plus size={16} strokeWidth={1.75} /> Adicionar
             </button>
           </div>
-
-        </div>
+        </section>
 
         {/* Contato */}
-        <div className="card p-5 space-y-4">
-          <h3 className="font-semibold text-gray-900">Contato</h3>
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Contato</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Nome do Contato</label>
+              <label className="label">Nome do contato</label>
               <input className="input" value={form.contact_name} onChange={e => set('contact_name', e.target.value)} />
             </div>
             <div>
@@ -277,61 +282,63 @@ export default function ClientForm() {
               <input className="input" type="email" value={form.contact_email} onChange={e => set('contact_email', e.target.value)} />
             </div>
           </div>
-        </div>
+        </section>
 
         {/* Contrato */}
-        <div className="card p-5 space-y-4">
-          <h3 className="font-semibold text-gray-900">Contrato</h3>
+        <section className="card p-4 md:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h2 className="section-title">Contrato</h2>
+            {form.contract_start && form.contract_end && form.contract_end !== '__indeterminate__' && (() => {
+              const months = Math.round((new Date(form.contract_end).getTime() - new Date(form.contract_start).getTime()) / (1000 * 60 * 60 * 24 * 30.44))
+              return months > 0 ? (
+                <span className="text-[13px] text-ink-500">
+                  Duração: <strong className="font-semibold text-ink-900 tnum">{months} meses</strong>
+                </span>
+              ) : null
+            })()}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Data Início</label>
+              <label className="label">Data início</label>
               <input className="input" type="date" value={form.contract_start} onChange={e => set('contract_start', e.target.value)} />
             </div>
             {form.contract_end !== '__indeterminate__' && (
               <div>
-                <label className="label">Data Fim</label>
+                <label className="label">Data fim</label>
                 <input className="input" type="date" value={form.contract_end} onChange={e => set('contract_end', e.target.value)} />
               </div>
             )}
             <div className="col-span-full">
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
-                  className="rounded"
+                  className="rounded mt-0.5"
                   checked={form.contract_end === '__indeterminate__'}
                   onChange={e => set('contract_end', e.target.checked ? '__indeterminate__' : '')}
                 />
-                <span className="text-sm">Contrato por tempo indeterminado</span>
+                <span className="text-sm text-ink-900">
+                  Contrato por tempo indeterminado
+                  <span className="hint !mt-0.5">Sem data de vencimento — pode ser rescindido a qualquer momento.</span>
+                </span>
               </label>
-              <p className="text-xs text-gray-400 mt-0.5 ml-6">Sem data de vencimento — pode ser rescindido a qualquer momento.</p>
             </div>
-            {form.contract_start && form.contract_end && form.contract_end !== '__indeterminate__' && (() => {
-              const months = Math.round((new Date(form.contract_end).getTime() - new Date(form.contract_start).getTime()) / (1000 * 60 * 60 * 24 * 30.44))
-              return months > 0 ? (
-                <div className="col-span-full bg-blue-50 rounded-lg px-3 py-2 text-xs text-blue-700">
-                  Duração: <strong>{months} meses</strong>
-                </div>
-              ) : null
-            })()}
           </div>
-        </div>
+        </section>
 
         {/* Supervisão */}
-        <div className="card p-5 space-y-4">
-          <h3 className="font-semibold text-gray-900">Supervisão</h3>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={form.requires_supervision} onChange={e => set('requires_supervision', e.target.checked)} className="rounded" />
-            <span className="text-sm">Este cliente requer supervisão periódica</span>
-          </label>
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Supervisão</h2>
           {/* Meta de cobertura — alimenta o sinal verde/amarelo/vermelho na lista */}
           <div>
             <label className="label">Quantos colaboradores este cliente precisa?</label>
             <input className="input sm:w-40" type="number" min={1} placeholder="1"
               value={form.target_employees} onChange={e => set('target_employees', e.target.value)} />
-            <p className="text-xs text-ink-400 mt-1">
-              A lista de Clientes mostra em vermelho quem não tem ninguém vinculado, em amarelo quem está abaixo da meta e em verde quem atingiu.
-            </p>
+            <p className="hint">Na lista de clientes: vermelho sem ninguém vinculado, amarelo abaixo da meta, verde na meta.</p>
           </div>
+          <label className="flex items-center gap-2.5 cursor-pointer">
+            <input type="checkbox" checked={form.requires_supervision} onChange={e => set('requires_supervision', e.target.checked)} className="rounded" />
+            <span className="text-sm text-ink-900">Este cliente requer supervisão periódica</span>
+          </label>
 
           {form.requires_supervision && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -350,19 +357,19 @@ export default function ClientForm() {
               </div>
             </div>
           )}
-        </div>
+        </section>
 
         {/* Observações */}
-        <div className="card p-5">
-          <label className="label">Observações</label>
-          <textarea className="input" rows={3} value={form.observations} onChange={e => set('observations', e.target.value)} />
-        </div>
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Observações</h2>
+          <textarea className="input" rows={3} aria-label="Observações" value={form.observations} onChange={e => set('observations', e.target.value)} />
+        </section>
 
-        <div className="flex gap-3">
-          <button type="submit" className="btn-primary" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Salvando...' : isEdit ? 'Salvar Alterações' : 'Criar Cliente'}
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+          <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => navigate(-1)}>Cancelar</button>
+          <button type="submit" className="btn-primary w-full sm:w-auto" disabled={mutation.isPending}>
+            {mutation.isPending ? 'Salvando...' : isEdit ? 'Salvar alterações' : 'Criar cliente'}
           </button>
-          <button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancelar</button>
         </div>
       </form>
     </div>

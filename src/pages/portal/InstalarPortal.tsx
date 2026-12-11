@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Smartphone, X, Share, PlusSquare, MoreVertical } from 'lucide-react'
+import { Smartphone, X, Share, PlusSquare, MoreVertical, ChevronRight } from 'lucide-react'
 
 type Convite = { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 
@@ -37,17 +37,18 @@ export default function InstalarPortal({ variante = 'link' }: { variante?: 'link
     <>
       {variante === 'cartao' ? (
         <button type="button" onClick={instalar}
-          className="card w-full p-4 flex items-center gap-3 text-left active:bg-ink-50">
-          <span className="w-10 h-10 rounded-full bg-primary-50 text-primary-700 flex items-center justify-center shrink-0"><Smartphone size={18} /></span>
-          <span className="min-w-0">
-            <span className="block text-sm font-medium text-ink-900">Instalar no celular</span>
-            <span className="block text-xs text-ink-500">Deixe o portal na tela de início, como um app.</span>
+          className="card card-interactive w-full min-h-[60px] px-4 py-3 flex items-center gap-3 text-left">
+          <Smartphone size={18} strokeWidth={1.75} className="text-ink-400 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-ink-900">Instalar no celular</span>
+            <span className="block text-[13px] text-ink-500">Deixe o portal na tela de início, como um app.</span>
           </span>
+          <ChevronRight size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
         </button>
       ) : (
         <button type="button" onClick={instalar}
-          className="w-full flex items-center justify-center gap-2 text-sm font-medium text-white/90 py-2.5 active:opacity-70">
-          <Smartphone size={16} /> Instalar no celular
+          className="btn-ghost w-full h-11 text-primary-700 hover:text-primary-800">
+          <Smartphone size={16} strokeWidth={1.75} /> Instalar no celular
         </button>
       )}
 
@@ -55,24 +56,24 @@ export default function InstalarPortal({ variante = 'link' }: { variante?: 'link
         <div className="modal-overlay" onClick={() => setAjuda(false)}>
           <div className="modal-box max-w-sm space-y-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
-              <h3 className="font-semibold text-lg text-ink-900">Instalar no celular</h3>
-              <button type="button" onClick={() => setAjuda(false)} aria-label="Fechar" className="p-2 -mr-2 -mt-1 rounded-full text-ink-400 active:bg-ink-100"><X size={20} /></button>
+              <h3 className="section-title">Instalar no celular</h3>
+              <button type="button" onClick={() => setAjuda(false)} aria-label="Fechar" className="btn-icon w-11 h-11 -mr-2.5 -mt-2.5 shrink-0"><X size={20} strokeWidth={1.75} /></button>
             </div>
             {iphone ? (
               <ol className="space-y-3 text-sm text-ink-700">
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">1.</span><span>Abra o portal no <strong>Safari</strong>.</span></li>
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">2.</span><span className="flex items-center gap-1 flex-wrap">Toque em <Share size={16} className="text-primary-700" /> <strong>Compartilhar</strong> (na barra de baixo).</span></li>
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">3.</span><span className="flex items-center gap-1 flex-wrap">Escolha <PlusSquare size={16} className="text-primary-700" /> <strong>Adicionar à Tela de Início</strong> e toque em <strong>Adicionar</strong>.</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">1</span><span>Abra o portal no <strong>Safari</strong>.</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">2</span><span className="flex items-center gap-1 flex-wrap">Toque em <Share size={16} strokeWidth={1.75} className="text-ink-900" /> <strong>Compartilhar</strong> (na barra de baixo).</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">3</span><span className="flex items-center gap-1 flex-wrap">Escolha <PlusSquare size={16} strokeWidth={1.75} className="text-ink-900" /> <strong>Adicionar à Tela de Início</strong> e toque em <strong>Adicionar</strong>.</span></li>
               </ol>
             ) : (
               <ol className="space-y-3 text-sm text-ink-700">
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">1.</span><span>Abra o portal no <strong>Chrome</strong>.</span></li>
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">2.</span><span className="flex items-center gap-1 flex-wrap">Toque em <MoreVertical size={16} className="text-primary-700" /> (canto de cima).</span></li>
-                <li className="flex gap-3"><span className="font-semibold text-ink-900">3.</span><span>Escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">1</span><span>Abra o portal no <strong>Chrome</strong>.</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">2</span><span className="flex items-center gap-1 flex-wrap">Toque em <MoreVertical size={16} strokeWidth={1.75} className="text-ink-900" /> (canto de cima).</span></li>
+                <li className="flex gap-3"><span className="stamp stamp-plain text-ink-900">3</span><span>Escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</span></li>
               </ol>
             )}
-            <p className="text-xs text-ink-500">Pronto: o ícone <strong>Portal TIN</strong> fica na tela de início e abre direto no portal.</p>
-            <button type="button" className="btn-primary w-full py-3" onClick={() => setAjuda(false)}>Entendi</button>
+            <p className="text-[13px] text-ink-500">Pronto: o ícone <strong>Portal TIN</strong> fica na tela de início e abre direto no portal.</p>
+            <button type="button" className="btn-primary w-full h-12" onClick={() => setAjuda(false)}>Entendi</button>
           </div>
         </div>
       )}

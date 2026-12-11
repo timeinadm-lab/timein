@@ -186,16 +186,16 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
     rodape: 'Uma linha por vínculo no mês. Vermelho = não preencheu nada na folha. Amarelo = faltando preencher (dia de trabalho ou visita da agenda que já passou sem registro). "Valor do mês" = lançamentos de Pagamentos do mês trabalhado.',
   }]).catch(e => toast.error('Não gerou: ' + e.message))
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Filtros */}
-      <div className="card p-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative sm:col-span-2 lg:col-span-4">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9" placeholder="Buscar pessoa, cliente ou CPF" value={f.busca} onChange={e => setF(x => ({ ...x, busca: e.target.value }))} />
+      <div className="card p-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="search-field sm:col-span-2 lg:col-span-4">
+          <Search size={16} strokeWidth={1.75} className="shrink-0" />
+          <input placeholder="Buscar pessoa, cliente ou CPF" aria-label="Buscar pessoa, cliente ou CPF" value={f.busca} onChange={e => setF(x => ({ ...x, busca: e.target.value }))} />
         </div>
         <select className="input" value={f.formatos.length === 1 ? f.formatos[0] : f.formatos.length ? (grupoDoFormato(f.formatos) || '__varios') : ''} onChange={e => setF(x => ({ ...x, formatos: GRUPOS_FORMATO[e.target.value] || (e.target.value ? [e.target.value as Formato] : []) }))}>
           <option value="">Todos os formatos</option>
@@ -230,27 +230,29 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
       </div>
 
       {/* Resumo + ações */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="toolbar">
         <p className="text-sm text-ink-700 flex-1 min-w-[14rem]">
-          <b>{visiveis.length}</b> de {linhas.length} vínculo(s){descricaoFiltro && <span className="text-ink-500"> · {descricaoFiltro}</span>}
-          {visiveis.length > 0 && <span className="text-ink-500"> · valor do mês <b className="text-ink-900 tnum">{formatCurrency(soma('lancado'))}</b> · pago <b className="text-green-700 tnum">{formatCurrency(soma('pago'))}</b></span>}
+          <b className="tnum">{visiveis.length}</b> de {linhas.length} vínculo(s){descricaoFiltro && <span className="text-ink-500"> · {descricaoFiltro}</span>}
+          {visiveis.length > 0 && <span className="text-ink-500"> · valor do mês <b className="text-ink-900 tnum">{formatCurrency(soma('lancado'))}</b> · pago <b className="text-primary-700 tnum">{formatCurrency(soma('pago'))}</b></span>}
         </p>
-        {filtrando && <button className="btn-ghost text-sm" onClick={() => setF(FILTRO_VAZIO)}><RotateCcw size={14} />Limpar</button>}
-        <button className="btn-secondary text-sm" onClick={() => setVerColunas(v => !v)}><Columns3 size={15} />Colunas ({colsAtivas.length})</button>
-        <button className="btn-primary text-sm" disabled={!visiveis.length || !colsAtivas.length} onClick={baixar}><Download size={15} />Baixar Excel</button>
+        <div className="flex gap-2 flex-wrap">
+          {filtrando && <button className="btn-ghost" onClick={() => setF(FILTRO_VAZIO)}><RotateCcw size={16} strokeWidth={1.75} />Limpar</button>}
+          <button className={`btn-secondary ${verColunas ? 'bg-ink-100' : ''}`} aria-expanded={verColunas} onClick={() => setVerColunas(v => !v)}><Columns3 size={16} strokeWidth={1.75} />Colunas ({colsAtivas.length})</button>
+          <button className="btn-secondary" disabled={!visiveis.length || !colsAtivas.length} onClick={baixar}><Download size={16} strokeWidth={1.75} />Baixar Excel</button>
+        </div>
       </div>
 
       {verColunas && (
-        <div className="card p-3">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-semibold text-ink-700">Colunas da planilha (vale para a tela e para o Excel)</p>
-            <div className="flex gap-3 text-xs">
-              <button className="text-primary-700 hover:underline" onClick={() => salvarCols(new Set(COLUNAS.map(c => c.k)))}>Todas</button>
-              <button className="text-primary-700 hover:underline" onClick={() => salvarCols(new Set(COLUNAS.filter(c => c.padrao).map(c => c.k)))}>Padrão</button>
-              <button className="text-ink-400" onClick={() => setVerColunas(false)} aria-label="Fechar"><X size={14} /></button>
+        <div className="card p-4">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <p className="text-[13px] font-semibold text-ink-800">Colunas da planilha (vale para a tela e para o Excel)</p>
+            <div className="flex items-center gap-4">
+              <button className="link-action text-[13px]" onClick={() => salvarCols(new Set(COLUNAS.map(c => c.k)))}>Todas</button>
+              <button className="link-action text-[13px]" onClick={() => salvarCols(new Set(COLUNAS.filter(c => c.padrao).map(c => c.k)))}>Padrão</button>
+              <button className="btn-icon md:w-8 md:h-8" onClick={() => setVerColunas(false)} aria-label="Fechar"><X size={16} /></button>
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-3 gap-y-2">
             {COLUNAS.map(c => (
               <label key={c.k} className="flex items-center gap-2 text-sm text-ink-700 cursor-pointer">
                 <input type="checkbox" className="w-4 h-4 accent-primary-700" checked={cols.has(c.k)} disabled={c.k === 'pessoa'}
@@ -263,19 +265,19 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
       )}
 
       {visiveis.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Ninguém com esses filtros.</div>
+        <div className="card empty-state"><p className="empty-text">Ninguém com esses filtros.</p></div>
       ) : (
         <div className="card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="md:overflow-x-auto">
+            <table className="rtable">
               <thead>
-                <tr className="bg-primary-900 text-white text-xs">
-                  {colsAtivas.map(c => <th key={c.k} className={`font-semibold px-3 py-2.5 whitespace-nowrap ${c.tipo === 'dinheiro' || c.tipo === 'numero' ? 'text-right' : c.tipo === 'centro' || c.tipo === 'data' ? 'text-center' : 'text-left'} ${c.k === 'pessoa' ? 'sticky left-0 bg-primary-900' : ''}`}>{c.titulo}</th>)}
+                <tr>
+                  {colsAtivas.map(c => <th key={c.k} className={`${c.tipo === 'dinheiro' || c.tipo === 'numero' ? 'num' : c.tipo === 'centro' || c.tipo === 'data' ? 'text-center' : ''} ${c.k === 'pessoa' ? 'sticky left-0 z-[1]' : ''}`}>{c.titulo}</th>)}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-ink-100">
+              <tbody>
                 {visiveis.map(l => (
-                  <tr key={l.id} className={`hover:bg-ink-50/70 cursor-pointer ${l.folha === 'nada' ? 'bg-red-50/40' : l.folha === 'faltando' ? 'bg-amber-50/40' : ''}`} onClick={() => navigate(`/jornada?pessoa=${l.empId}&mes=${mes}`)}>
+                  <tr key={l.id} className={`cursor-pointer ${l.folha === 'nada' ? 'row-late' : l.folha === 'faltando' ? 'bg-amber-50' : ''}`} onClick={() => navigate(`/jornada?pessoa=${l.empId}&mes=${mes}`)}>
                     {colsAtivas.map(c => {
                       const v = c.valor(l)
                       const txt = c.tipo === 'dinheiro' ? formatCurrency(Number(v) || 0) : v === null || v === '' ? '—' : String(v)
@@ -283,7 +285,7 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
                         : c.k === 'sitPgto' ? (l.sitPgto === 'pago' ? 'text-green-700' : l.sitPgto === 'sem_lancamento' ? 'text-ink-400' : 'text-amber-700')
                         : c.k === 'semRegistro' && l.semRegistro ? 'text-amber-700 font-semibold' : ''
                       return (
-                        <td key={c.k} className={`px-3 py-2 whitespace-nowrap ${c.tipo === 'dinheiro' || c.tipo === 'numero' ? 'text-right tnum' : c.tipo === 'centro' || c.tipo === 'data' ? 'text-center' : ''} ${c.k === 'pessoa' ? `sticky left-0 font-medium text-ink-900 ${l.folha === 'nada' ? 'bg-red-50' : l.folha === 'faltando' ? 'bg-amber-50' : 'bg-white'}` : ''} ${cor}`}>{txt}</td>
+                        <td key={c.k} data-label={c.k === 'pessoa' ? '' : c.titulo} className={`md:whitespace-nowrap ${c.tipo === 'dinheiro' || c.tipo === 'numero' ? 'num' : c.tipo === 'centro' || c.tipo === 'data' ? 'md:text-center' : ''} ${c.k === 'pessoa' ? `md:sticky left-0 font-semibold text-ink-900 ${l.folha === 'nada' ? '' : l.folha === 'faltando' ? 'bg-amber-50' : 'bg-white'}` : ''} ${cor}`}>{txt}</td>
                       )
                     })}
                   </tr>
@@ -293,7 +295,7 @@ export default function PlanilhaCompleta({ mes, nomeMes }: { mes: string; nomeMe
           </div>
         </div>
       )}
-      <p className="text-[11px] text-ink-500">Uma linha por vínculo no mês (quem tem dois clientes aparece duas vezes). Toque na linha para abrir a Jornada. "Faltando preencher" = dia de trabalho da escala ou visita da agenda que já passou sem registro. "Valor do mês" = lançamentos de Pagamentos do mês trabalhado.</p>
+      <p className="text-xs text-ink-500 px-1">Uma linha por vínculo no mês (quem tem dois clientes aparece duas vezes). Toque na linha para abrir a Jornada. "Faltando preencher" = dia de trabalho da escala ou visita da agenda que já passou sem registro. "Valor do mês" = lançamentos de Pagamentos do mês trabalhado.</p>
     </div>
   )
 }

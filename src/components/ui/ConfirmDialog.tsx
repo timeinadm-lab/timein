@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, HelpCircle } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 
 /**
  * Janela de confirmação do próprio sistema. Substitui o window.confirm do
@@ -52,24 +52,24 @@ export function ConfirmHost() {
     setPedido(null)
   }
 
-  const Icone = pedido.perigo ? AlertTriangle : HelpCircle
+  // Repaginação 12/2026: sem quadrado colorido atrás do ícone; o vermelho só
+  // aparece quando a ação apaga algo. Botões à direita, o principal por último.
   return (
     <div className="modal-overlay z-[70]" onClick={() => fechar(false)}>
-      <div className="modal-box max-w-sm space-y-4" role="alertdialog" aria-modal="true" onClick={e => e.stopPropagation()}>
-        <div className="flex items-start gap-3">
-          <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${pedido.perigo ? 'bg-red-100' : 'bg-primary-50'}`}>
-            <Icone size={22} className={pedido.perigo ? 'text-red-600' : 'text-primary-700'} />
-          </div>
-          <div className="flex-1 min-w-0 pt-0.5">
-            <h3 className="font-display font-bold text-lg text-ink-900 leading-snug">{pedido.titulo}</h3>
-            {pedido.texto && <p className="text-sm text-ink-500 mt-1 whitespace-pre-line">{pedido.texto}</p>}
-          </div>
+      <div className="modal-box max-w-sm space-y-5" role="alertdialog" aria-modal="true" aria-labelledby="confirmar-titulo"
+        onClick={e => e.stopPropagation()}>
+        <div className="space-y-1.5">
+          <h3 id="confirmar-titulo" className="flex items-start gap-2 text-base font-semibold leading-snug text-ink-900">
+            {pedido.perigo && <AlertTriangle size={18} strokeWidth={1.75} className="text-red-600 shrink-0 mt-0.5" aria-hidden />}
+            <span>{pedido.titulo}</span>
+          </h3>
+          {pedido.texto && <p className="text-sm text-ink-500 whitespace-pre-line">{pedido.texto}</p>}
         </div>
-        <div className="flex flex-col-reverse sm:flex-row gap-2 sm:gap-3">
-          <button className="btn-secondary flex-1" onClick={() => fechar(false)}>{pedido.cancelar || 'Cancelar'}</button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <button className="btn-secondary" onClick={() => fechar(false)}>{pedido.cancelar || 'Cancelar'}</button>
           <button
             autoFocus
-            className={`btn-primary flex-1 ${pedido.perigo ? 'bg-red-600 hover:bg-red-700 hover:shadow-none' : ''}`}
+            className={pedido.perigo ? 'btn-danger' : 'btn-primary'}
             onClick={() => fechar(true)}
           >
             {pedido.confirmar || (pedido.perigo ? 'Excluir' : 'Confirmar')}

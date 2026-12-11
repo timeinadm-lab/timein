@@ -7,6 +7,7 @@ import { supabase } from '../../lib/supabase'
 import { formatCurrency, formatDate, semAcento } from '../../lib/utils'
 import { getSignedUrl } from '../../lib/storage'
 import { extensaoDoArquivo, comprimirImagem } from '../../lib/imagem'
+import { Fatos, Fato, Segmentos } from '../../components/ui/kit'
 
 /**
  * Comprovantes de pagamento (migração 083) — pedido de 05/10/2026: um lugar
@@ -60,8 +61,8 @@ export default function Comprovantes({ mes }: { mes: string }) {
   const [busca, setBusca] = useState('')
   const semMigracao = error && /comprovante_url/.test((error as Error).message)
 
-  if (semMigracao) return <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">Para guardar comprovantes, rode a migração 083 no Supabase.</div>
-  if (error) return <div className="card p-4 text-sm text-red-700 bg-red-50 border-red-200">Não carregou: {(error as Error).message}</div>
+  if (semMigracao) return <div className="notice">Para guardar comprovantes, rode a migração 083 no Supabase.</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
 
   const semComp = data.filter(l => !l.comprovante).length
@@ -71,36 +72,36 @@ export default function Comprovantes({ mes }: { mes: string }) {
     .filter(l => !b || semAcento(`${l.nome} ${l.descricao}`.toLowerCase()).includes(b))
 
   return (
-    <div className="space-y-4">
-      <div className="card p-4 flex items-center gap-3">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${semComp ? 'bg-amber-50 text-amber-700' : 'bg-green-50 text-green-700'}`}>
-          {semComp ? <Paperclip size={18} /> : <CheckCircle2 size={18} />}
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-ink-900">{semComp ? `${semComp} pagamento(s) sem comprovante` : 'Todos os pagamentos têm comprovante'}</p>
-          <p className="text-xs text-ink-500">{data.length} pago(s) neste mês · folha e ajuda de custo</p>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <Fatos>
+        <Fato rotulo="Sem comprovante" valor={semComp} tom={semComp ? 'attention' : 'done'}
+          dica={semComp ? `${semComp} pagamento(s) sem comprovante` : 'Todos os pagamentos têm comprovante'} />
+        <Fato rotulo="Pagos neste mês" valor={data.length} dica="folha e ajuda de custo" />
+      </Fatos>
 
-      <div className="flex gap-2 flex-wrap">
-        <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70">
-          {([['falta', `Sem comprovante (${semComp})`], ['com', `Com (${data.length - semComp})`], ['todos', 'Todos']] as const).map(([k, t]) => (
-            <button key={k} onClick={() => setFiltro(k)} className={`px-3 h-9 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap ${filtro === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
-          ))}
-        </div>
-        <div className="relative flex-1 min-w-[12rem]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9 pr-9" placeholder="Buscar pessoa…" value={busca} onChange={e => setBusca(e.target.value)} />
-          {busca && <button onClick={() => setBusca('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-400" aria-label="Limpar"><X size={14} /></button>}
+      <div className="toolbar">
+        <Segmentos<'falta' | 'com' | 'todos'> rotulo="Filtrar comprovantes" valor={filtro} onChange={setFiltro}
+          opcoes={[
+            { valor: 'falta', rotulo: 'Sem comprovante', contagem: semComp },
+            { valor: 'com', rotulo: 'Com', contagem: data.length - semComp },
+            { valor: 'todos', rotulo: 'Todos' },
+          ]} />
+        <div className="search-field w-full sm:w-auto">
+          <Search size={16} strokeWidth={1.75} className="shrink-0" />
+          <input placeholder="Buscar pessoa…" aria-label="Buscar pessoa" value={busca} onChange={e => setBusca(e.target.value)} />
+          {busca && <button onClick={() => setBusca('')} className="p-1 rounded text-ink-400 hover:text-ink-700" aria-label="Limpar"><X size={14} /></button>}
         </div>
       </div>
 
       {!lista.length ? (
-        <div className="card p-8 text-center text-sm text-ink-500">
-          {data.length ? 'Nada aqui.' : <>Nenhum pagamento marcado como pago neste mês.<br /><span className="text-xs">Quando marcar como Pago na folha, ele aparece aqui para anexar o comprovante.</span></>}
+        <div className="card empty-state">
+          {data.length ? <p className="empty-text">Nada aqui.</p> : <>
+            <p className="empty-title">Nenhum pagamento marcado como pago neste mês.</p>
+            <p className="empty-text">Quando marcar como Pago na folha, ele aparece aqui para anexar o comprovante.</p>
+          </>}
         </div>
       ) : (
-        <div className="card divide-y divide-ink-100 overflow-hidden">
+        <div className="card divide-y divide-line-soft overflow-hidden">
           {lista.map(l => <LinhaComprovante key={l.chave} l={l} atualizou={() => qc.invalidateQueries({ queryKey: ['comprovantes'] })} />)}
         </div>
       )}
@@ -129,15 +130,15 @@ function LinhaComprovante({ l, atualizou }: { l: Linha; atualizou: () => void })
   }
   const ver = async () => { const u = await getSignedUrl(l.comprovante!, 'arquivos'); if (u) window.open(u, '_blank'); else toast.error('Não abriu o arquivo') }
   return (
-    <div className="px-4 py-3 flex items-center gap-3">
+    <div className="px-4 md:px-5 py-3 flex items-center gap-3 flex-wrap sm:flex-nowrap">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-ink-900 truncate">{l.nome}</p>
         <p className="text-xs text-ink-500 truncate">{l.descricao}</p>
-        <p className="text-[11px] text-ink-400">{l.data ? `Pago em ${formatDate(l.data)}` : 'Pago'} · <span className="tnum font-medium text-ink-700">{formatCurrency(l.valor)}</span></p>
+        <p className="text-xs text-ink-500 mt-0.5">{l.data ? `Pago em ${formatDate(l.data)}` : 'Pago'} · <span className="stamp">{formatCurrency(l.valor)}</span></p>
       </div>
-      {l.comprovante && <button className="btn-secondary text-xs shrink-0" onClick={ver}><Paperclip size={13} />Ver</button>}
-      <button className={`${l.comprovante ? 'btn-ghost' : 'btn-primary'} text-xs shrink-0`} disabled={enviando} onClick={() => ref.current?.click()}>
-        <Upload size={13} />{enviando ? 'Enviando…' : l.comprovante ? 'Trocar' : 'Anexar'}
+      {l.comprovante && <button className="btn-secondary btn-sm shrink-0" onClick={ver}><Paperclip size={13} strokeWidth={1.75} />Ver</button>}
+      <button className={`${l.comprovante ? 'btn-ghost' : 'btn-primary'} btn-sm shrink-0`} disabled={enviando} onClick={() => ref.current?.click()}>
+        <Upload size={13} strokeWidth={1.75} />{enviando ? 'Enviando…' : l.comprovante ? 'Trocar' : 'Anexar'}
       </button>
       <input ref={ref} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => anexar(e.target.files?.[0])} />
     </div>

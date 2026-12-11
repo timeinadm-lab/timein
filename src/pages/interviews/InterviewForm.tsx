@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { isMeetingLink } from '../../lib/utils'
 import toast from 'react-hot-toast'
+import { PageHeader } from '../../components/ui/kit'
 
 export default function InterviewForm() {
   const { id } = useParams()
@@ -212,13 +213,18 @@ export default function InterviewForm() {
 
   const hasLinks = !!(employeeIds.length || form.candidate_id)
 
+  // Repaginação 12/2026: botões de escolha com a mesma forma do sistema todo
+  // (8px, borda fina, escolhido em verde cheio) e alvo de 40px no celular.
+  const escolha = (on: boolean) =>
+    `inline-flex items-center h-9 max-sm:h-10 px-3 rounded-lg text-[13px] font-medium border transition-colors ${on ? 'bg-primary-700 border-primary-700 text-white' : 'bg-white border-line text-ink-700 hover:border-line-strong hover:bg-ink-50'}`
+
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">{isEdit ? 'Editar Compromisso' : 'Novo Compromisso'}</h1>
-      </div>
-      <form onSubmit={handleSubmit} className="card p-6 space-y-4">
+    <div className="max-w-2xl mx-auto space-y-5">
+      <PageHeader
+        voltar={<button onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2.5"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>}
+        title={isEdit ? 'Editar compromisso' : 'Novo compromisso'}
+      />
+      <form onSubmit={handleSubmit} className="card p-4 sm:p-6 space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="col-span-full">
             <label className="label">Tipo</label>
@@ -226,7 +232,8 @@ export default function InterviewForm() {
               {['Reunião', 'Compromisso', 'Visita', 'Treinamento', 'Ligação', 'Entrevista', 'Outro'].map(c => (
                 <button key={c} type="button"
                   onClick={() => setForm(p => ({ ...p, category: c, modality: c === 'Visita' ? 'Presencial' : c === 'Ligação' ? 'Telefone' : p.modality }))}
-                  className={`px-3 py-1.5 rounded-xl text-sm font-medium border-2 transition-colors ${form.category === c ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-ink-200 text-ink-500 hover:border-ink-300'}`}>
+                  aria-pressed={form.category === c}
+                  className={escolha(form.category === c)}>
                   {c}
                 </button>
               ))}
@@ -246,28 +253,28 @@ export default function InterviewForm() {
             </div>
           )}
           <div>
-            <label className="label">Data e Hora {noDate ? <span className="text-gray-400 font-normal">(a agendar)</span> : '*'}</label>
+            <label className="label">Data e hora {noDate ? <span className="text-ink-400 font-normal">(a agendar)</span> : '*'}</label>
             <input className="input" type="datetime-local" required={!noDate} disabled={noDate} value={form.scheduled_at} onChange={e => set('scheduled_at', e.target.value)} />
-            <label className="flex items-center gap-2 mt-1.5 text-xs text-ink-600 cursor-pointer select-none">
-              <input type="checkbox" checked={noDate} onChange={e => { setNoDate(e.target.checked); if (e.target.checked) set('scheduled_at', '') }} className="rounded" />
+            <label className="flex items-start gap-2 mt-2 text-xs text-ink-600 cursor-pointer select-none">
+              <input type="checkbox" checked={noDate} onChange={e => { setNoDate(e.target.checked); if (e.target.checked) set('scheduled_at', '') }} className="mt-px h-4 w-4 rounded border-ink-300 text-primary-700" />
               Sem data definida <span className="text-ink-400">(a pessoa só precisa saber que tem que fazer)</span>
             </label>
             {noDate && (
               <div className="mt-2">
-                <label className="label">De qual mês? <span className="text-gray-400 font-normal">(prazo pra agendar)</span></label>
+                <label className="label">De qual mês? <span className="text-ink-400 font-normal">(prazo pra agendar)</span></label>
                 <input type="month" className="input" value={targetMonth} onChange={e => setTargetMonth(e.target.value)} />
               </div>
             )}
           </div>
           {/* Repetir: várias datas (ex.: toda terça de junho e julho) */}
           {!isEdit && !noDate && form.scheduled_at && (
-            <div className="col-span-full rounded-xl border border-ink-200 p-3 space-y-3">
+            <div className="col-span-full rounded-lg border border-line bg-ink-50 p-3 sm:p-4 space-y-3">
               <div>
                 <label className="label">Repetir</label>
                 <div className="flex flex-wrap gap-1.5">
                   {([['nao', 'Só este dia'], ['semanal', 'Toda semana'], ['datas', 'Escolher datas']] as const).map(([v, t]) => (
-                    <button key={v} type="button" onClick={() => setRepetir(v)}
-                      className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${repetir === v ? 'border-primary-600 bg-primary-50 text-primary-800 font-medium' : 'border-ink-200 text-ink-600 hover:border-ink-300'}`}>{t}</button>
+                    <button key={v} type="button" onClick={() => setRepetir(v)} aria-pressed={repetir === v}
+                      className={escolha(repetir === v)}>{t}</button>
                   ))}
                 </div>
               </div>
@@ -282,7 +289,8 @@ export default function InterviewForm() {
                         return (
                           <button key={dia} type="button" title={['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][dia]}
                             onClick={() => setDiasSemana(p => { const base = p.length ? p : [padrao]; return base.includes(dia) ? base.filter(x => x !== dia) : [...base, dia] })}
-                            className={`w-8 h-8 rounded-full text-xs font-semibold border ${on ? 'bg-primary-600 text-white border-primary-600' : 'border-ink-200 text-ink-500'}`}>{l}</button>
+                            aria-pressed={on}
+                            className={`w-10 h-10 sm:w-9 sm:h-9 rounded-full text-xs font-semibold border transition-colors ${on ? 'bg-primary-700 text-white border-primary-700' : 'bg-white border-line text-ink-600 hover:border-line-strong'}`}>{l}</button>
                         )
                       })}
                     </div>
@@ -295,25 +303,25 @@ export default function InterviewForm() {
               )}
               {repetir === 'datas' && (
                 <div>
-                  <label className="label">Outras datas <span className="text-gray-400 font-normal">(mesmo horário)</span></label>
+                  <label className="label">Outras datas <span className="text-ink-400 font-normal">(mesmo horário)</span></label>
                   <div className="flex gap-2">
-                    <input className="input flex-1" type="date" value={novaData} onChange={e => setNovaData(e.target.value)} />
-                    <button type="button" className="btn-secondary" disabled={!novaData}
+                    <input className="input flex-1 min-w-0" type="date" value={novaData} onChange={e => setNovaData(e.target.value)} />
+                    <button type="button" className="btn-secondary shrink-0" disabled={!novaData}
                       onClick={() => { if (novaData) { setDatasExtras(p => p.includes(novaData) ? p : [...p, novaData].sort()); setNovaData('') } }}>Adicionar</button>
                   </div>
                 </div>
               )}
               {datasDaSerie.length > 1 && (
                 <div>
-                  <p className="text-xs font-medium text-ink-700 mb-1.5">Vai criar {datasDaSerie.length} reuniões:</p>
+                  <p className="text-xs font-semibold text-ink-700 mb-1.5">Vai criar {datasDaSerie.length} reuniões:</p>
                   <div className="flex flex-wrap gap-1.5">
                     {datasDaSerie.map(dt => {
                       const d = new Date(dt.slice(0, 10) + 'T12:00:00')
                       const extra = repetir === 'datas' && dt.slice(0, 10) !== form.scheduled_at.slice(0, 10)
                       return (
-                        <span key={dt} className="inline-flex items-center gap-1 text-xs bg-ink-50 border border-ink-200 rounded-full px-2.5 py-1 tnum">
+                        <span key={dt} className={`inline-flex items-center gap-0.5 h-7 text-xs bg-white border border-line rounded-md text-ink-800 tnum ${extra ? 'pl-2' : 'px-2'}`}>
                           {d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '')}
-                          {extra && <button type="button" aria-label="Tirar data" onClick={() => setDatasExtras(p => p.filter(x => x !== dt.slice(0, 10)))}><X size={11} /></button>}
+                          {extra && <button type="button" aria-label="Tirar data" className="inline-flex items-center justify-center w-7 h-7 rounded-md text-ink-400 hover:text-red-600" onClick={() => setDatasExtras(p => p.filter(x => x !== dt.slice(0, 10)))}><X size={12} strokeWidth={1.75} /></button>}
                         </span>
                       )
                     })}
@@ -324,7 +332,7 @@ export default function InterviewForm() {
           )}
           {form.category !== 'Visita' && (isEdit || repetir === 'nao') && (
             <div>
-              <label className="label">Até <span className="text-gray-400 font-normal">(opcional — férias, período)</span></label>
+              <label className="label">Até <span className="text-ink-400 font-normal">(opcional — férias, período)</span></label>
               <input className="input" type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} />
             </div>
           )}
@@ -365,23 +373,23 @@ export default function InterviewForm() {
                   {employees?.map(emp => <option key={emp.id} value={`emp:${emp.id}`}>{emp.full_name}</option>)}
                 </optgroup>
               </select>
-              <p className="text-xs text-ink-400 mt-1">Serve só pra equipe saber onde a pessoa vai estar. Não entra em pagamento.</p>
+              <p className="hint">Serve só pra equipe saber onde a pessoa vai estar. Não entra em pagamento.</p>
             </div>
           ) : (
             <div className="col-span-full">
-              <label className="label">Participantes <span className="text-gray-400 font-normal">(quem vai — pode marcar mais de uma pessoa, todas veem na própria agenda)</span></label>
+              <label className="label">Participantes <span className="text-ink-400 font-normal">(quem vai — pode marcar mais de uma pessoa, todas veem na própria agenda)</span></label>
               <div className="flex flex-wrap gap-1.5">
                 {recruiters?.map(r => {
                   const active = participantIds.includes(r.id)
                   return (
-                    <button key={r.id} type="button" onClick={() => toggleParticipant(r.id)}
-                      className={`px-3 py-1.5 rounded-xl text-sm font-medium border-2 transition-colors ${active ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-ink-200 text-ink-500 hover:border-ink-300'}`}>
+                    <button key={r.id} type="button" onClick={() => toggleParticipant(r.id)} aria-pressed={active}
+                      className={escolha(active)}>
                       {r.full_name}
                     </button>
                   )
                 })}
               </div>
-              {participantIds.length === 0 && <p className="text-xs text-ink-400 mt-1">Ninguém marcado — o compromisso não aparece na agenda de ninguém.</p>}
+              {participantIds.length === 0 && <p className="hint !text-amber-700">Ninguém marcado — o compromisso não aparece na agenda de ninguém.</p>}
             </div>
           )}
           {!ehCompromisso && (
@@ -389,7 +397,7 @@ export default function InterviewForm() {
             <label className="label">{form.category === 'Visita' ? 'Endereço da visita' : 'Link de reunião / Endereço'}</label>
             <input className="input" placeholder={form.category === 'Visita' ? 'Rua, número, cidade' : 'Cole o link do Teams/Meet/Zoom, ou o endereço'}
               value={form.link_or_address} onChange={e => set('link_or_address', e.target.value)} />
-            <p className="text-xs text-ink-400 mt-1">
+            <p className="hint">
               {isMeetingLink(form.link_or_address)
                 ? 'Vai aparecer como botão "Entrar na reunião" na agenda e no painel.'
                 : form.link_or_address
@@ -410,22 +418,22 @@ export default function InterviewForm() {
         </div>
 
         {/* Vínculos opcionais — recolhidos para manter o formulário simples */}
-        <details className="border-t border-ink-100 pt-3" open={hasLinks}>
-          <summary className="text-sm text-primary-600 font-medium cursor-pointer hover:underline select-none">
+        <details className="border-t border-line-soft pt-4" open={hasLinks}>
+          <summary className="link-action cursor-pointer select-none">
             Vincular a colaborador ou candidato (opcional)
           </summary>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3">
             {/* No compromisso o colaborador já é escolhido em "Quem?" acima */}
             {!ehCompromisso && (
               <div className="sm:col-span-3">
-                <label className="label">Colaboradores <span className="text-gray-400 font-normal">(pode vincular mais de um)</span></label>
+                <label className="label">Colaboradores <span className="text-ink-400 font-normal">(pode vincular mais de um)</span></label>
                 {employeeIds.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mb-2">
                     {employeeIds.map(eid => (
-                      <span key={eid} className="inline-flex items-center gap-1 text-xs bg-primary-50 text-primary-800 border border-primary-200 rounded-full pl-2.5 pr-1 py-1">
+                      <span key={eid} className="inline-flex items-center gap-0.5 h-8 text-[13px] bg-white text-ink-800 border border-line rounded-lg pl-2.5">
                         {employees?.find(e => e.id === eid)?.full_name || 'Colaborador'}
-                        <button type="button" className="p-0.5 rounded-full hover:bg-primary-100" aria-label="Tirar"
-                          onClick={() => setEmployeeIds(p => p.filter(x => x !== eid))}><X size={12} /></button>
+                        <button type="button" className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-ink-400 hover:text-red-600" aria-label="Tirar"
+                          onClick={() => setEmployeeIds(p => p.filter(x => x !== eid))}><X size={13} strokeWidth={1.75} /></button>
                       </span>
                     ))}
                   </div>
@@ -446,9 +454,9 @@ export default function InterviewForm() {
           </div>
         </details>
 
-        <div className="flex gap-3">
-          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando...' : 'Salvar'}</button>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-line-soft pt-4">
           <button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancelar</button>
+          <button type="submit" className="btn-primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando...' : 'Salvar'}</button>
         </div>
       </form>
     </div>

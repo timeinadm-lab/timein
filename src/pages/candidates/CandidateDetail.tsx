@@ -1,12 +1,36 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Edit, MessageCircle, UserCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
-import { formatWhatsApp, getInitials, PIPELINE_COLORS, hojeISO } from '../../lib/utils'
+import { formatWhatsApp, hojeISO } from '../../lib/utils'
 import { SkeletonDetail } from '../../components/ui/Skeleton'
+import { PageHeader, Cartao, Secao, Pill } from '../../components/ui/kit'
 import NotasCandidato from './NotasCandidato'
+import EtapaPill from './EtapaPill'
+
+/** Par rótulo → valor da ficha (linha pontilhada até o valor, DESIGN.md) */
+function Par({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <div className="leader first:border-t-0 first:pt-0 last:pb-0">
+      <span className="shrink-0 text-ink-500">{rotulo}</span>
+      <i />
+      <span className="min-w-0 text-right font-medium break-words">{children}</span>
+    </div>
+  )
+}
+
+/** Lista curta (pós-graduação, ferramentas): etiquetas neutras, sem cor */
+function Etiquetas({ rotulo, itens }: { rotulo: string; itens: string[] }) {
+  return (
+    <div className="pt-3 mt-2.5 border-t border-line-soft">
+      <p className="lbl mb-1.5">{rotulo}</p>
+      <div className="flex flex-wrap gap-1">{itens.map(t => <span key={t} className="badge bg-ink-100 text-ink-700 font-medium">{t}</span>)}</div>
+    </div>
+  )
+}
 
 export default function CandidateDetail() {
   const { id } = useParams()
@@ -109,141 +133,119 @@ export default function CandidateDetail() {
 
   if (!candidate) return <SkeletonDetail />
 
+  // Repaginação 12/2026 (DESIGN.md): topo com nome + etapa + ações; dados em
+  // pares rótulo → valor; o histórico antigo das vagas fica recolhido.
+  const onde = candidate.state ? [candidate.city, candidate.state].filter(Boolean).join(', ') : ''
+  const resumoTopo = [onde, candidate.formation].filter(Boolean).join(' · ')
+  type Interesse = { vacancy?: { title?: string; city?: string; state?: string; status?: string } }
+
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
-      <button onClick={() => navigate(-1)} className="btn-ghost px-2 -ml-2 text-sm"><ArrowLeft size={16} />Voltar</button>
+    <div className="max-w-3xl mx-auto space-y-5">
+      <PageHeader
+        voltar={<button onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2.5 max-md:h-10"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>}
+        title={candidate.full_name}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <EtapaPill etapa={candidate.pipeline_stage} />
+            {resumoTopo && <span>{resumoTopo}</span>}
+          </span>
+        }
+        actions={<>
+          {candidate.whatsapp && (
+            <button onClick={() => { setWAMessage(''); setShowWAModal(true) }} className="btn-secondary" aria-label="WhatsApp" title="WhatsApp">
+              <MessageCircle size={16} strokeWidth={1.75} /><span className="max-sm:hidden">WhatsApp</span>
+            </button>
+          )}
+          <button onClick={() => navigate(`/candidatos/${id}/editar`)} className="btn-secondary" aria-label="Editar" title="Editar"><Edit size={16} strokeWidth={1.75} /><span className="max-sm:hidden">Editar</span></button>
+          {jaColaborador ? (
+            <button onClick={() => navigate(`/colaboradores/${jaColaborador.id}`)} className="btn-secondary"><UserCheck size={16} strokeWidth={1.75} />Ver ficha de colaborador</button>
+          ) : candidate.pipeline_stage !== 'Inativo' && (
+            <button onClick={() => { setContrato({ cpf: '', admissao: hojeISO() }); setContratando(true) }} className="btn-primary"><UserCheck size={16} strokeWidth={1.75} />Contratar</button>
+          )}
+        </>}
+      />
 
-      <div className="card p-4 md:p-5">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-display font-bold text-lg flex-shrink-0">
-              {getInitials(candidate.full_name)}
-            </div>
-            <div className="min-w-0">
-              <h1 className="page-title-sm truncate">{candidate.full_name}</h1>
-              <div className="flex gap-1.5 flex-wrap mt-1.5">
-                <span className={`badge ${PIPELINE_COLORS[candidate.pipeline_stage] || 'bg-ink-100 text-ink-600'}`}>{candidate.pipeline_stage}</span>
-                {candidate.state && <span className="badge bg-ink-100 text-ink-600">{candidate.city}, {candidate.state}</span>}
-                {candidate.formation && <span className="badge bg-blue-50 text-blue-600">{candidate.formation}</span>}
-              </div>
-            </div>
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            {candidate.whatsapp && (
-              <button onClick={() => { setWAMessage(''); setShowWAModal(true) }} className="btn-secondary text-sm">
-                <MessageCircle size={16} className="text-green-600" /> <span className="hidden sm:inline">WhatsApp</span>
-              </button>
-            )}
-            <button onClick={() => navigate(`/candidatos/${id}/editar`)} className="btn-secondary text-sm"><Edit size={16} /><span className="hidden sm:inline">Editar</span></button>
-            {jaColaborador ? (
-              <button onClick={() => navigate(`/colaboradores/${jaColaborador.id}`)} className="btn-secondary text-sm"><UserCheck size={16} />Ver ficha de colaborador</button>
-            ) : candidate.pipeline_stage !== 'Inativo' && (
-              <button onClick={() => { setContrato({ cpf: '', admissao: hojeISO() }); setContratando(true) }} className="btn-primary text-sm"><UserCheck size={16} />Contratar</button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="card p-5 space-y-3 text-sm">
-          <h3 className="font-medium text-gray-900">Dados Pessoais</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <div><span className="text-xs text-gray-400">WhatsApp</span><p>{candidate.whatsapp || '-'}</p></div>
-            <div><span className="text-xs text-gray-400">E-mail</span><p className="truncate">{candidate.email || '-'}</p></div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+        <Cartao titulo="Dados pessoais">
+          <div>
+            <Par rotulo="WhatsApp">{candidate.whatsapp || '-'}</Par>
+            <Par rotulo="E-mail">{candidate.email || '-'}</Par>
             {/* Sem região preenchida saía "84826/null" na cara do usuário */}
-            <div><span className="text-xs text-gray-400">CRN</span><p>{candidate.crn_number ? [candidate.crn_number, candidate.crn_region].filter(Boolean).join('/') : '-'}</p></div>
-            <div><span className="text-xs text-gray-400">Veículo</span><p>{candidate.has_vehicle ? 'Sim' : 'Não'}</p></div>
-            <div><span className="text-xs text-gray-400">Viagens</span><p>{candidate.requires_travel ? 'Aceita' : 'Não'}</p></div>
-            <div><span className="text-xs text-gray-400">Mudança</span><p>{candidate.requires_relocation ? 'Aceita' : 'Não'}</p></div>
-            <div><span className="text-xs text-gray-400">Idade</span><p>{candidate.idade || '-'}</p></div>
-            <div><span className="text-xs text-gray-400">Pode começar</span><p>{candidate.available_start || '-'}</p></div>
+            <Par rotulo="CRN">{candidate.crn_number ? [candidate.crn_number, candidate.crn_region].filter(Boolean).join('/') : '-'}</Par>
+            <Par rotulo="Idade">{candidate.idade || '-'}</Par>
+            <Par rotulo="Pode começar">{candidate.available_start || '-'}</Par>
+            <Par rotulo="Veículo">{candidate.has_vehicle ? 'Sim' : 'Não'}</Par>
+            <Par rotulo="Viagens">{candidate.requires_travel ? 'Aceita' : 'Não'}</Par>
+            <Par rotulo="Mudança">{candidate.requires_relocation ? 'Aceita' : 'Não'}</Par>
           </div>
-        </div>
+        </Cartao>
 
-        <div className="card p-5 space-y-3 text-sm">
-          <h3 className="font-medium text-gray-900">Formação</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <div><span className="text-xs text-gray-400">Formação</span><p>{candidate.formation || '-'}</p></div>
-            <div><span className="text-xs text-gray-400">Experiência</span><p>{candidate.experience_time || '-'}</p></div>
-            <div><span className="text-xs text-gray-400">Instituição</span><p>{candidate.institution || '-'}</p></div>
-            <div><span className="text-xs text-gray-400">Maior volume de refeições</span><p>{candidate.volume_refeicoes || (candidate.max_meals_volume ? `a partir de ${Number(candidate.max_meals_volume).toLocaleString('pt-BR')}` : '-')}</p></div>
+        <Cartao titulo="Formação">
+          <div>
+            <Par rotulo="Formação">{candidate.formation || '-'}</Par>
+            <Par rotulo="Instituição">{candidate.institution || '-'}</Par>
+            <Par rotulo="Experiência">{candidate.experience_time || '-'}</Par>
+            <Par rotulo="Maior volume de refeições">{candidate.volume_refeicoes || (candidate.max_meals_volume ? `a partir de ${Number(candidate.max_meals_volume).toLocaleString('pt-BR')}` : '-')}</Par>
           </div>
-          {candidate.postgrad_options?.length > 0 && (
-            <div>
-              <span className="text-xs text-gray-400">Pós-grad.</span>
-              <div className="flex flex-wrap gap-1 mt-1">{candidate.postgrad_options.map((p: string) => <span key={p} className="badge bg-purple-50 text-purple-700">{p}</span>)}</div>
-            </div>
-          )}
-          {candidate.tools?.length > 0 && (
-            <div>
-              <span className="text-xs text-gray-400">Ferramentas</span>
-              <div className="flex flex-wrap gap-1 mt-1">{candidate.tools.map((t: string) => <span key={t} className="badge bg-blue-50 text-blue-700">{t}</span>)}</div>
-            </div>
-          )}
-        </div>
+          {candidate.postgrad_options?.length > 0 && <Etiquetas rotulo="Pós-graduação" itens={candidate.postgrad_options} />}
+          {candidate.tools?.length > 0 && <Etiquetas rotulo="Ferramentas" itens={candidate.tools} />}
+        </Cartao>
       </div>
 
       {/* Resposta aberta do formulário (18/11/2026): pode ser um texto longo */}
       {candidate.sobre && (
-        <div className="card p-5 space-y-2">
-          <h3 className="font-medium text-gray-900">Sobre a pessoa e a experiência em UAN</h3>
+        <Cartao titulo="Sobre a pessoa e a experiência em UAN">
           <p className="text-sm text-ink-700 whitespace-pre-wrap break-words leading-relaxed max-h-96 overflow-y-auto">{candidate.sobre}</p>
-        </div>
-      )}
-
-      {/* Vacancy history */}
-      {vacancyHistory && vacancyHistory.length > 0 && (
-        <div className="card p-5 space-y-3">
-          <h3 className="font-medium">Processos seletivos antigos <span className="text-xs font-normal text-ink-400">(da época das vagas)</span></h3>
-          <div className="space-y-2">
-            {vacancyHistory.map(vi => (
-              <div key={vi.id} className="flex items-center justify-between p-3 rounded-lg border border-gray-100">
-                <div>
-                  <p className="text-sm font-medium">
-                    {(vi as { vacancy?: { title: string } }).vacancy?.title || 'Vaga removida'}
-                  </p>
-                  <p className="text-xs text-gray-400">
-                    {(vi as { vacancy?: { city: string; state: string } }).vacancy?.city}, {(vi as { vacancy?: { city: string; state: string } }).vacancy?.state}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`badge text-xs ${vi.status === 'Aprovado' ? 'bg-green-100 text-green-700' : vi.status === 'Reprovado' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
-                    {vi.status || 'Em avaliação'}
-                  </span>
-                  <span className={`badge text-xs ${(vi as { vacancy?: { status: string } }).vacancy?.status === 'Aberta' ? 'bg-green-50 text-green-600' : 'bg-gray-100 text-gray-500'}`}>
-                    Vaga {(vi as { vacancy?: { status: string } }).vacancy?.status || '-'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        </Cartao>
       )}
 
       <NotasCandidato candidateId={id!} />
+
+      {/* Histórico das vagas (aba que saiu em 11/2026): recolhido, abre num clique */}
+      {vacancyHistory && vacancyHistory.length > 0 && (
+        <Secao titulo="Processos seletivos antigos" resumo={`${vacancyHistory.length} da época das vagas`} semPadding>
+          <ul className="divide-y divide-line-soft">
+            {vacancyHistory.map(vi => {
+              const vaga = (vi as Interesse).vacancy
+              return (
+                <li key={vi.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 md:px-5 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink-900">{vaga?.title || 'Vaga removida'}</p>
+                    <p className="text-xs text-ink-500">{vaga?.city}, {vaga?.state}</p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <Pill tom={vi.status === 'Aprovado' ? 'done' : vi.status === 'Reprovado' ? 'muted' : 'attention'}>{vi.status || 'Em avaliação'}</Pill>
+                    <Pill tom={vaga?.status === 'Aberta' ? 'today' : 'muted'}>Vaga {vaga?.status || '-'}</Pill>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </Secao>
+      )}
 
       {/* Contratar: vira colaborador e segue para o vínculo */}
       {contratando && (
         <div className="modal-overlay">
           <div className="modal-box max-w-md space-y-4">
             <div>
-              <h3 className="font-semibold text-ink-900">Contratar {candidate.full_name}</h3>
+              <h3 className="section-title">Contratar {candidate.full_name}</h3>
               <p className="text-sm text-ink-500 mt-1">Vira colaborador com os dados do formulário (nome, WhatsApp, e-mail, CRN, cidade). Em seguida abre a ficha para você vincular ao cliente e combinar valores.</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">CPF</label>
                 <input className="input" inputMode="numeric" placeholder="Só números" value={contrato.cpf} onChange={e => setContrato(p => ({ ...p, cpf: e.target.value }))} autoFocus />
-                <p className="text-[11px] text-ink-400 mt-1">É o login no portal. Pode preencher depois.</p>
+                <p className="hint">É o login no portal. Pode preencher depois.</p>
               </div>
               <div>
                 <label className="label">Data de início</label>
                 <input className="input" type="date" value={contrato.admissao} onChange={e => setContrato(p => ({ ...p, admissao: e.target.value }))} />
               </div>
             </div>
-            <div className="flex gap-3">
-              <button className="btn-primary flex-1" disabled={contratar.isPending} onClick={() => contratar.mutate()}>{contratar.isPending ? 'Criando…' : 'Contratar e vincular'}</button>
+            <div className="flex justify-end gap-2">
               <button className="btn-secondary" disabled={contratar.isPending} onClick={() => setContratando(false)}>Cancelar</button>
+              <button className="btn-primary" disabled={contratar.isPending} onClick={() => contratar.mutate()}>{contratar.isPending ? 'Criando…' : 'Contratar e vincular'}</button>
             </div>
           </div>
         </div>
@@ -253,16 +255,16 @@ export default function CandidateDetail() {
       {showWAModal && (
         <div className="modal-overlay">
           <div className="modal-box max-w-md space-y-4">
-            <h3 className="font-semibold">Mensagem WhatsApp</h3>
-            <textarea className="input" rows={5} value={waMessage} onChange={e => setWAMessage(e.target.value)} placeholder={`Olá ${candidate.full_name}, ...`} />
-            <div className="flex gap-3">
+            <h3 className="section-title">Mensagem WhatsApp</h3>
+            <textarea className="input" rows={5} value={waMessage} onChange={e => setWAMessage(e.target.value)} placeholder={`Olá ${candidate.full_name}, ...`} aria-label="Mensagem" />
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setShowWAModal(false)}>Cancelar</button>
               <a
                 href={formatWhatsApp(candidate.whatsapp) + (waMessage ? `?text=${encodeURIComponent(waMessage)}` : '')}
                 target="_blank" rel="noreferrer"
-                className="btn-primary flex-1 text-center"
+                className="btn-primary"
                 onClick={() => setShowWAModal(false)}
               >Abrir WhatsApp</a>
-              <button className="btn-secondary" onClick={() => setShowWAModal(false)}>Cancelar</button>
             </div>
           </div>
         </div>

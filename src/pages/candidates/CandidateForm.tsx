@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { BRAZIL_STATES, SP_REGIONS, TOOLS_OPTIONS, POSTGRAD_OPTIONS, SEGMENT_OPTIONS, UAN_OPTIONS, PIPELINE_STAGES, CONTRACT_TYPE_OPTIONS } from '../../lib/utils'
 import MultiCheck from '../../components/ui/MultiCheck'
+import { PageHeader } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 type Tab = 'geral' | 'formacao' | 'ferramentas' | 'disponibilidade' | 'pipeline'
@@ -104,17 +105,18 @@ export default function CandidateForm() {
   }
 
   const TABS: Tab[] = ['geral', 'formacao', 'ferramentas', 'disponibilidade', 'pipeline']
-  const TAB_LABELS: Record<Tab, string> = { geral: 'Dados Gerais', formacao: 'Formação', ferramentas: 'Ferramentas', disponibilidade: 'Disponibilidade', pipeline: 'Pipeline' }
+  const TAB_LABELS: Record<Tab, string> = { geral: 'Dados gerais', formacao: 'Formação', ferramentas: 'Ferramentas', disponibilidade: 'Disponibilidade', pipeline: 'Pipeline' }
+
+  // Repaginação 12/2026 (DESIGN.md): topo padrão, abas .tabbar, cartão com
+  // padding 16–20 e salvar/cancelar alinhados à direita.
+  const voltar = <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm -ml-2.5 max-md:h-10"><ArrowLeft size={16} strokeWidth={1.75} />Voltar</button>
 
   if (isEdit && loadingCandidate) {
     return (
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div className="flex items-center gap-3">
-          <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-          <h1 className="page-title-sm">Editar Candidato</h1>
-        </div>
-        <div className="card p-8 flex items-center justify-center gap-3 text-gray-400">
-          <div className="w-5 h-5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
+      <div className="max-w-2xl mx-auto space-y-5">
+        <PageHeader voltar={voltar} title="Editar candidato" />
+        <div className="card p-8 flex items-center justify-center gap-3 text-sm text-ink-500">
+          <div className="w-5 h-5 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
           Carregando dados...
         </div>
       </div>
@@ -122,16 +124,13 @@ export default function CandidateForm() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">{isEdit ? 'Editar Candidato' : 'Novo Candidato'}</h1>
-      </div>
+    <div className="max-w-2xl mx-auto space-y-5">
+      <PageHeader voltar={voltar} title={isEdit ? 'Editar candidato' : 'Novo candidato'} />
 
-      <div className="flex gap-1 border-b border-gray-200 overflow-x-auto">
+      <div className="tabbar" role="tablist">
         {TABS.map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${tab === t ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+            className={`tab ${tab === t ? 'tab-on' : ''}`}>
             {TAB_LABELS[t]}
           </button>
         ))}
@@ -139,7 +138,7 @@ export default function CandidateForm() {
 
       <form onSubmit={handleSubmit}>
         {tab === 'geral' && (
-          <div className="card p-6 space-y-4">
+          <div className="card p-4 md:p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="col-span-full"><label className="label">Nome *</label><input className="input" required value={form.full_name} onChange={e => set('full_name', e.target.value)} /></div>
               <div>
@@ -167,10 +166,10 @@ export default function CandidateForm() {
                 </select>
               </div>
             </div>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
               {[{ k: 'requires_travel', l: 'Aceita viagens' }, { k: 'requires_relocation', l: 'Aceita mudança' }, { k: 'has_vehicle', l: 'Tem veículo' }].map(({ k, l }) => (
-                <label key={k} className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" checked={form[k as keyof typeof form] as boolean} onChange={e => set(k, e.target.checked)} className="rounded" />
+                <label key={k} className="flex items-center gap-2 min-h-10 text-sm text-ink-700 cursor-pointer">
+                  <input type="checkbox" checked={form[k as keyof typeof form] as boolean} onChange={e => set(k, e.target.checked)} className="rounded accent-primary-700" />
                   {l}
                 </label>
               ))}
@@ -179,7 +178,7 @@ export default function CandidateForm() {
         )}
 
         {tab === 'formacao' && (
-          <div className="card p-6 space-y-4">
+          <div className="card p-4 md:p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="label">Formação</label>
@@ -206,13 +205,13 @@ export default function CandidateForm() {
         )}
 
         {tab === 'ferramentas' && (
-          <div className="card p-6">
+          <div className="card p-4 md:p-5">
             <MultiCheck label="Ferramentas" options={TOOLS_OPTIONS} value={form.tools} onChange={v => set('tools', v)} />
           </div>
         )}
 
         {tab === 'disponibilidade' && (
-          <div className="card p-6 space-y-4">
+          <div className="card p-4 md:p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div><label className="label">Início Disponível</label><select className="input" value={form.available_start} onChange={e => set('available_start', e.target.value)}>
                   <option value="">Selecionar</option>
@@ -226,8 +225,8 @@ export default function CandidateForm() {
               </div>
               <div><label className="label">Horário</label><input className="input" placeholder="Ex: 08h-18h" value={form.work_hours} onChange={e => set('work_hours', e.target.value)} /></div>
               <div>
-                <label className="flex items-center gap-2 cursor-pointer mt-6 text-sm">
-                  <input type="checkbox" checked={form.available_weekends} onChange={e => set('available_weekends', e.target.checked)} className="rounded" />
+                <label className="flex items-center gap-2 min-h-10 sm:mt-[23px] cursor-pointer text-sm text-ink-700">
+                  <input type="checkbox" checked={form.available_weekends} onChange={e => set('available_weekends', e.target.checked)} className="rounded accent-primary-700" />
                   Disponível fins de semana
                 </label>
               </div>
@@ -237,7 +236,7 @@ export default function CandidateForm() {
         )}
 
         {tab === 'pipeline' && (
-          <div className="card p-6">
+          <div className="card p-4 md:p-5">
             <label className="label">Estágio no Pipeline</label>
             <select className="input" value={form.pipeline_stage} onChange={e => set('pipeline_stage', e.target.value)}>
               {PIPELINE_STAGES.filter(s => !['Em Processo de Contratação', 'Contratado'].includes(s)).map(s => <option key={s} value={s}>{s}</option>)}
@@ -245,9 +244,9 @@ export default function CandidateForm() {
           </div>
         )}
 
-        <div className="flex gap-3 mt-4">
-          <button type="submit" className="btn-primary" disabled={mutation.isPending || loadingCandidate}>{mutation.isPending ? 'Salvando...' : loadingCandidate ? 'Carregando...' : 'Salvar'}</button>
+        <div className="flex justify-end gap-2 mt-5">
           <button type="button" className="btn-secondary" onClick={() => navigate(-1)}>Cancelar</button>
+          <button type="submit" className="btn-primary" disabled={mutation.isPending || loadingCandidate}>{mutation.isPending ? 'Salvando...' : loadingCandidate ? 'Carregando...' : 'Salvar'}</button>
         </div>
       </form>
     </div>

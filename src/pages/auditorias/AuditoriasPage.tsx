@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Plus, ListChecks, ChevronRight, Truck } from 'lucide-react'
+import { Plus, ListChecks, ChevronRight, Truck, ClipboardCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatDate, hojeISO } from '../../lib/utils'
 import { corDaFaixa, classificar } from '../../lib/auditoria'
 import type { Faixa } from '../../lib/auditoria'
+import { PageHeader, Pill } from '../../components/ui/kit'
+import { SkeletonRows, EmptyState } from '../../components/ui/Skeleton'
 
 /**
  * Auditorias por checklist (migração 079). Pedido de 04/10/2026: o cliente
@@ -42,50 +44,70 @@ export default function AuditoriasPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="eyebrow mb-1">Operação</p>
-          <h1 className="page-title">Auditorias</h1>
-          <p className="text-sm text-ink-500 mt-1">Checklist com peso, fotos e relatório pronto para o cliente.</p>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <button className="btn-secondary text-sm" onClick={() => navigate('/auditorias/fornecedores')}><Truck size={15} />Auditoria GR</button>
-          <button className="btn-secondary text-sm" onClick={() => navigate('/auditorias/checklists')}><ListChecks size={15} />Checklists</button>
-          <button className="btn-primary text-sm" disabled={!!semMigracao} onClick={() => setNova(true)}><Plus size={15} />Nova auditoria</button>
-        </div>
-      </div>
+      <PageHeader
+        title="Auditorias"
+        actions={<>
+          <button className="btn-secondary" onClick={() => navigate('/auditorias/fornecedores')}><Truck size={16} strokeWidth={1.75} />Auditoria GR</button>
+          <button className="btn-secondary" onClick={() => navigate('/auditorias/checklists')}><ListChecks size={16} strokeWidth={1.75} />Checklists</button>
+          <button className="btn-primary" disabled={!!semMigracao} onClick={() => setNova(true)}><Plus size={16} strokeWidth={1.75} />Nova auditoria</button>
+        </>}
+      />
 
       {semMigracao ? (
-        <div className="card p-4 border-amber-200 bg-amber-50 text-sm text-amber-800">Para usar as auditorias, rode a migração 079 no Supabase.</div>
+        <div className="notice">Para usar as auditorias, rode a migração 079 no Supabase.</div>
       ) : error ? (
-        <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
-      ) : isLoading ? <p className="text-sm text-ink-500">Carregando…</p> : !data?.length ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Nenhuma auditoria ainda. Toque em <b>Nova auditoria</b>.</div>
+        <div className="notice notice-late" role="alert">Não carregou: {(error as Error).message}</div>
+      ) : isLoading ? <SkeletonRows /> : !data?.length ? (
+        <EmptyState icon={ClipboardCheck} title="Nenhuma auditoria ainda." hint="Toque em Nova auditoria." />
       ) : (
-        <div className="card divide-y divide-ink-100 overflow-hidden">
-          {data.map(a => {
-            const c = classificar(a.nota, a.faixas)
-            const cor = corDaFaixa(c?.rotulo, a.faixas)
-            return (
-              <button key={a.id} onClick={() => navigate(`/auditorias/${a.id}`)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/70">
-                <div className="w-14 shrink-0 text-center">
-                  {a.nota != null
-                    ? <p className="text-lg font-semibold tnum" style={{ color: `rgb(${cor.join(',')})` }}>{Math.round(a.nota)}%</p>
-                    : <p className="text-lg font-semibold text-ink-300">–</p>}
-                  <p className="text-[10px] text-ink-400">{c?.rotulo || 'sem nota'}</p>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-ink-900 line-clamp-2 break-words">{[a.client?.name, a.unidade].filter(Boolean).join(' · ') || a.titulo}</p>
-                  <p className="text-xs text-ink-500 truncate">{a.origem === 'portal' && <span className="inline-block mr-1 px-1.5 rounded bg-primary-50 text-primary-800 text-[10px] font-semibold align-[1px]">Portal</span>}{[a.titulo, a.concessionaria, a.auditor_nome].filter(Boolean).join(' · ')}</p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="text-xs text-ink-700">{formatDate(a.data)}</p>
-                  <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${a.status === 'finalizada' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>{a.status === 'finalizada' ? 'Finalizada' : 'Em andamento'}</span>
-                </div>
-                <ChevronRight size={16} className="text-ink-300 shrink-0" />
-              </button>
-            )
-          })}
+        <div className="card overflow-hidden">
+          <table className="rtable">
+            <thead>
+              <tr>
+                <th>Auditoria</th>
+                <th className="num">Nota</th>
+                <th>Data</th>
+                <th>Situação</th>
+                <th><span className="sr-only">Abrir</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map(a => {
+                const c = classificar(a.nota, a.faixas)
+                const cor = corDaFaixa(c?.rotulo, a.faixas)
+                return (
+                  <tr key={a.id} onClick={() => navigate(`/auditorias/${a.id}`)} className="cursor-pointer">
+                    <td>
+                      <div className="min-w-0">
+                        <button className="line-clamp-2 break-words text-left font-semibold text-ink-900 hover:underline"
+                          onClick={e => { e.stopPropagation(); navigate(`/auditorias/${a.id}`) }}>
+                          {[a.client?.name, a.unidade].filter(Boolean).join(' · ') || a.titulo}
+                        </button>
+                        <p className="truncate text-xs font-normal text-ink-500">
+                          {a.origem === 'portal' && <span className="badge mr-1.5 bg-ink-100 text-ink-700">Portal</span>}
+                          {[a.titulo, a.concessionaria, a.auditor_nome].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                    </td>
+                    {/* A cor da nota é a da faixa do checklist (classificação do cliente) */}
+                    <td className="num" data-label="Nota">
+                      <span className="whitespace-nowrap">
+                        {a.nota != null
+                          ? <span className="font-semibold tnum" style={{ color: `rgb(${cor.join(',')})` }}>{Math.round(a.nota)}%</span>
+                          : <span className="font-semibold text-ink-400">–</span>}
+                        <span className="ml-1.5 text-xs text-ink-500">{c?.rotulo || 'sem nota'}</span>
+                      </span>
+                    </td>
+                    <td data-label="Data"><span className="font-mono text-[13px]">{formatDate(a.data)}</span></td>
+                    <td data-label="Situação">
+                      {a.status === 'finalizada' ? <Pill tom="done">Finalizada</Pill> : <Pill tom="attention">Em andamento</Pill>}
+                    </td>
+                    <td className="actions max-md:hidden"><ChevronRight size={16} strokeWidth={1.75} className="inline text-ink-400" /></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

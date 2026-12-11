@@ -23,19 +23,15 @@ import type { FolhaRel } from '../../lib/relatorioSaidas'
 import AjudaDeCusto from './AjudaDeCusto'
 import Reembolsos from './Reembolsos'
 import Comprovantes from './Comprovantes'
+import { PageHeader, Fatos, Fato, Secao, Segmentos, Pill, Stamp } from '../../components/ui/kit'
 
 type Tab = 'dias' | 'folha' | 'pagos' | 'ajuda' | 'comprovantes' | 'reembolsos'
 
-const CAT_COLORS: Record<string, string> = {
-  Salário: 'bg-blue-100 text-blue-700',
-  Fornecedor: 'bg-purple-100 text-purple-700',
-  Imposto: 'bg-red-100 text-red-700',
-  Outro: 'bg-gray-100 text-gray-600',
-}
-const STATUS_COLORS: Record<string, string> = {
-  Pendente: 'bg-amber-100 text-amber-700',
-  Pago: 'bg-green-100 text-green-700',
-  Cancelado: 'bg-gray-100 text-gray-600',
+// Situação do lançamento avulso: uma cor = um significado (DESIGN.md, 11/12/2026)
+const STATUS_TOM: Record<string, 'attention' | 'done' | 'muted'> = {
+  Pendente: 'attention',
+  Pago: 'done',
+  Cancelado: 'muted',
 }
 
 // Etapas do pagamento de um vínculo, sempre nesta ordem:
@@ -611,59 +607,61 @@ export default function PaymentList() {
   // Helper: render a payment row table (used for unlinked/manual payments)
   const PaymentTable = ({ list }: { list: typeof unlinkedPayments }) => (
     list.length === 0
-      ? <p className="text-sm text-gray-400 py-3 text-center">Nenhum lançamento.</p>
-      : <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 border-b">
+      ? <p className="text-sm text-ink-500 py-3 text-center">Nenhum lançamento.</p>
+      : <div className="md:overflow-x-auto">
+          <table className="rtable">
+            <thead>
               <tr>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500">COLABORADOR</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500">VALOR</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500">VENCIMENTO</th>
-                <th className="text-left px-3 py-2 text-xs font-medium text-gray-500">STATUS</th>
-                <th className="px-3 py-2"></th>
+                <th>Colaborador</th>
+                <th className="num">Valor</th>
+                <th>Vencimento</th>
+                <th>Status</th>
+                <th className="actions"><span className="sr-only">Ações</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody>
               {list.map(p => (
-                <tr key={p.id} className="hover:bg-gray-50">
-                  <td className="px-3 py-2">
-                    {(() => {
-                      const emp = (p as { employee?: { id: string; full_name: string; status?: string } }).employee
-                      return emp?.id ? (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            className="font-medium text-sm text-primary-700 hover:underline text-left"
-                            onClick={() => navigate(`/colaboradores/${emp.id}`, { state: { tab: 'vinculos' } })}
-                          >
-                            {emp.full_name}
-                          </button>
-                          {emp.status && emp.status !== 'Ativo' && (
-                            <span className="badge bg-red-100 text-red-600 text-xs">Inativo</span>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="font-medium text-sm">{p.description}</p>
-                      )
-                    })()}
-                    {p.category && <span className={`badge text-xs ml-1 ${CAT_COLORS[p.category] || 'bg-gray-100'}`}>{p.category}</span>}
+                <tr key={p.id} className={p.status === 'Pago' ? 'row-done' : p.status === 'Cancelado' ? 'row-muted' : ''}>
+                  <td data-label="">
+                    <div className="min-w-0">
+                      {(() => {
+                        const emp = (p as { employee?: { id: string; full_name: string; status?: string } }).employee
+                        return emp?.id ? (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              className="font-semibold text-primary-700 hover:underline text-left"
+                              onClick={() => navigate(`/colaboradores/${emp.id}`, { state: { tab: 'vinculos' } })}
+                            >
+                              {emp.full_name}
+                            </button>
+                            {emp.status && emp.status !== 'Ativo' && (
+                              <Pill tom="muted" className="text-xs">Inativo</Pill>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="font-semibold">{p.description}</p>
+                        )
+                      })()}
+                      {p.category && <span className="badge bg-ink-100 text-ink-600 mt-1">{p.category}</span>}
+                    </div>
                   </td>
-                  <td className="px-3 py-2 font-semibold">{formatCurrency(p.amount)}</td>
-                  <td className="px-3 py-2 text-gray-500 text-xs">{formatDate(p.due_date)}</td>
-                  <td className="px-3 py-2"><span className={`badge ${STATUS_COLORS[p.status] || 'bg-gray-100'}`}>{p.status}</span></td>
-                  <td className="px-3 py-2">
-                    <div className="flex gap-1 justify-end">
+                  <td data-label="Valor" className="num"><Stamp>{formatCurrency(p.amount)}</Stamp></td>
+                  <td data-label="Vencimento"><Stamp className="stamp-plain">{formatDate(p.due_date)}</Stamp></td>
+                  <td data-label="Status"><Pill tom={STATUS_TOM[p.status]}>{p.status}</Pill></td>
+                  <td data-label="" className="actions">
+                    <div className="flex gap-1 justify-end flex-wrap ml-auto">
                       {p.status === 'Pendente' && (
                         <>
-                          <button onClick={() => markPaid.mutate(p.id)} className="btn-primary text-xs flex items-center gap-1 py-1"><Check size={12} />Pago</button>
-                          <button onClick={() => cancelPayment.mutate(p.id)} className="btn-ghost text-xs text-red-500 hover:text-red-700">Cancelar</button>
+                          <button onClick={() => markPaid.mutate(p.id)} className="btn-primary btn-sm"><Check size={13} />Pago</button>
+                          <button onClick={() => cancelPayment.mutate(p.id)} className="btn-ghost btn-sm text-red-700 hover:text-red-800">Cancelar</button>
                         </>
                       )}
-                      <button onClick={() => navigate(`/pagamentos/${p.id}/editar`)} className="btn-ghost text-xs">Editar</button>
+                      <button onClick={() => navigate(`/pagamentos/${p.id}/editar`)} className="btn-ghost btn-sm">Editar</button>
                       {p.status === 'Cancelado' && (
                         <button
                           onClick={async () => { if (await confirmar({ titulo: 'Excluir este lançamento de vez?', texto: 'Não dá para desfazer.', perigo: true })) deletePayment.mutate(p.id) }}
-                          className="btn-ghost text-xs text-red-500 hover:text-red-700 flex items-center gap-1"
-                        ><Trash2 size={12} />Excluir</button>
+                          className="btn-ghost btn-sm text-red-700 hover:text-red-800"
+                        ><Trash2 size={13} />Excluir</button>
                       )}
                     </div>
                   </td>
@@ -675,86 +673,49 @@ export default function PaymentList() {
   )
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Financeiro</p>
-          <h1 className="page-title">Pagamentos</h1>
-        </div>
-        <div className="flex gap-2">
+    <div className="space-y-5">
+      <PageHeader
+        title="Pagamentos"
+        actions={<>
+          {/* Mês: nome por extenso; tocar abre o calendário do próprio aparelho */}
+          <div className="inline-flex items-center h-10 md:h-9 rounded-lg border border-line bg-white">
+            <button className="btn-icon h-full w-10 md:w-9" aria-label="Mês anterior"
+              onClick={() => setFilterMonth(m => format(addDays(new Date(m + '-15'), -30), 'yyyy-MM'))}>
+              <ChevronLeft size={18} strokeWidth={1.75} />
+            </button>
+            <label className="relative inline-block px-1 text-sm font-semibold text-ink-900 min-w-[9.5rem] text-center cursor-pointer first-letter:uppercase">
+              {nomeDoMes}
+              <input ref={mesRef} className="absolute inset-0 opacity-0 cursor-pointer" type="month"
+                value={filterMonth} onChange={e => e.target.value && setFilterMonth(e.target.value)}
+                onClick={() => { try { mesRef.current?.showPicker?.() } catch { /* navegador sem showPicker */ } }}
+                aria-label="Escolher mês" />
+            </label>
+            <button className="btn-icon h-full w-10 md:w-9" aria-label="Próximo mês"
+              onClick={() => setFilterMonth(m => format(addDays(new Date(m + '-15'), 30), 'yyyy-MM'))}>
+              <ChevronRight size={18} strokeWidth={1.75} />
+            </button>
+          </div>
           {/* Exportações da folha só na Conferência; a aba Pagar tem a planilha do contador */}
           {tab === 'folha' && <>
-          <button onClick={baixarExcel} disabled={baixando} className="btn-secondary text-sm"
+          <button onClick={baixarExcel} disabled={baixando} className="btn-secondary" aria-label="Baixar Excel"
             title="Planilha com resumo, dia a dia, reembolsos e o histórico de pagamentos de todos os meses">
-            <FileSpreadsheet size={16} /><span className="hidden sm:inline">{baixando ? 'Gerando...' : 'Baixar Excel'}</span>
+            <FileSpreadsheet size={16} strokeWidth={1.75} /><span className="hidden sm:inline">{baixando ? 'Gerando...' : 'Baixar Excel'}</span>
           </button>
-          <button onClick={() => exportToCSV(payments ?? [], 'pagamentos.csv')} className="btn-ghost text-sm hidden sm:inline-flex"><Download size={16} />CSV</button>
+          <button onClick={() => exportToCSV(payments ?? [], 'pagamentos.csv')} className="btn-ghost hidden sm:inline-flex"><Download size={16} strokeWidth={1.75} />CSV</button>
           </>}
-          <button onClick={() => navigate('/pagamentos/novo')} className="btn-primary text-sm"><Plus size={16} />Novo</button>
-        </div>
-      </div>
-
-      {/* Resumo do mês: quanto é a folha, quanto já saiu e quanto falta.
-          Antes eram 4 cartões aqui e outros 4 iguais dentro da aba — e o
-          "Folha do mês" somava o salário cheio mesmo de quem tinha falta. */}
-      {(tab === 'folha' || tab === 'pagos') && (() => {
-        const folhaTotal = r2(linhas.reduce((s, l) => s + l.conta.total, 0))
-        const outrosAbertos = unlinkedPayments.filter(p => p.status === 'Pendente').reduce((s, p) => s + (Number(p.amount) || 0), 0)
-        const faltaPagar = r2(linhas.reduce((s, l) => s + l.aberto, 0) + outrosAbertos)
-        const pct = totalPago + faltaPagar > 0 ? Math.round((totalPago / (totalPago + faltaPagar)) * 100) : 0
-        return (
-          <div className="card p-4 md:p-5">
-            <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div className="min-w-0">
-                <p className="text-xs text-ink-500">
-                  Folha de {nomeDoMes}
-                </p>
-                <p className="text-3xl md:text-4xl font-semibold text-ink-900 tnum mt-1 tracking-tight">{formatCurrency(folhaTotal)}</p>
-                <p className="text-xs text-ink-400 mt-0.5">{linhas.length} vínculo{linhas.length !== 1 ? 's' : ''} ativo{linhas.length !== 1 ? 's' : ''} no mês</p>
-              </div>
-              <div className="grid grid-cols-3 gap-2 w-full sm:w-auto">
-                <div className="px-3 py-1 sm:border-l border-ink-100">
-                  <p className="text-xs text-ink-500">Já pago</p>
-                  <p className="text-sm md:text-base font-semibold text-green-700 tnum">{formatCurrency(totalPago)}</p>
-                </div>
-                <div className="px-3 py-1 border-l border-ink-100">
-                  <p className="text-xs text-ink-500">Falta pagar</p>
-                  <p className="text-sm md:text-base font-semibold text-ink-900 tnum">{formatCurrency(faltaPagar)}</p>
-                </div>
-                <div className="px-3 py-1 border-l border-ink-100">
-                  <p className="text-xs text-ink-500">Atrasado</p>
-                  <p className={`text-sm md:text-base font-semibold tnum ${totalAtrasado > 0 ? 'text-red-600' : 'text-ink-400'}`}>{formatCurrency(totalAtrasado)}</p>
-                </div>
-              </div>
-            </div>
-            <div className="mt-4">
-              <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden">
-                <div className="h-1.5 rounded-full bg-primary-600 transition-all" style={{ width: `${pct}%` }} />
-              </div>
-              <p className="text-[11px] text-ink-400 mt-1">{pct}% pago
-                {totalExpenses > 0 && <> · gastos e reembolsos no mês: {formatCurrency(totalExpenses)}</>}
-                {expensesPendentes.length > 0 && <span className="text-amber-600 font-semibold"> · {expensesPendentes.length} reembolso{expensesPendentes.length > 1 ? 's' : ''} para analisar</span>}
-              </p>
-            </div>
-          </div>
-        )
-      })()}
+          <button onClick={() => navigate('/pagamentos/novo')} className="btn-primary"><Plus size={16} />Novo</button>
+        </>}
+      />
 
       {/* Reembolsos pedidos pelo portal, esperando decisão. O portal promete à
           colaboradora que o gestor vai aprovar — este é o lugar onde isso
-          acontece. Sem aprovar, não entra no pagamento. */}
+          acontece. Sem aprovar, não entra no pagamento.
+          11/12/2026: seção que recolhe; começa aberta (a pendência continua à vista). */}
       {expensesPendentes.length > 0 && tab !== 'reembolsos' && (
-        <div className="card p-0 overflow-hidden border-l-4 border-l-amber-400">
-          <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center gap-x-2 gap-y-1 flex-wrap">
-            <AlertTriangle size={16} className="text-amber-600 flex-shrink-0" />
-            <p className="text-sm font-semibold text-amber-900">
-              {expensesPendentes.length} reembolso{expensesPendentes.length > 1 ? 's' : ''} para analisar
-            </p>
-            <span className="text-xs text-amber-700 hidden sm:inline">— só entra no pagamento depois que você aprovar</span>
-            <button className="sm:ml-auto text-xs font-semibold text-amber-800 underline whitespace-nowrap" onClick={() => setTab('reembolsos')}>Ver todos os reembolsos</button>
-          </div>
-          <div className="divide-y divide-ink-100">
+        <Secao className="border-amber-200" semPadding aberta
+          titulo={<span className="flex items-center gap-2"><span className="dot dot-attention" />{expensesPendentes.length} reembolso{expensesPendentes.length > 1 ? 's' : ''} para analisar</span>}
+          resumo={<span className="hidden sm:inline">só entra no pagamento depois que você aprovar</span>}>
+          <div className="divide-y divide-line-soft">
             {expensesPendentes.map(e => {
               const exp = e as {
                 id: string; description: string; amount: number; category?: string
@@ -762,26 +723,26 @@ export default function PaymentList() {
                 employee?: { full_name: string }; employee_id?: string
               }
               return (
-                <div key={exp.id} className="px-4 py-3 flex items-center gap-3 flex-wrap">
+                <div key={exp.id} className="px-4 md:px-5 py-3 flex items-center gap-3 flex-wrap">
                   <div className="flex-1 min-w-[200px]">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-sm text-ink-900">{exp.employee?.full_name}</span>
                       <span className="text-sm text-ink-600">{exp.description}</span>
-                      {exp.category && <span className="badge bg-ink-100 text-ink-600 text-xs">{exp.category}</span>}
+                      {exp.category && <span className="badge bg-ink-100 text-ink-600">{exp.category}</span>}
                     </div>
-                    <p className="text-xs text-ink-400 mt-0.5">
+                    <p className="text-xs text-ink-500 mt-0.5">
                       Pedido em {exp.created_at ? formatDate(exp.created_at.slice(0, 10)) : '—'}
                       {exp.notes ? ` · ${exp.notes}` : ''}
                     </p>
                   </div>
-                  <span className="font-bold text-ink-900 tnum">{formatCurrency(Number(exp.amount))}</span>
+                  <span className="font-semibold text-ink-900 tnum">{formatCurrency(Number(exp.amount))}</span>
                   {exp.receipt_url ? (
                     <SignedLink value={exp.receipt_url} bucket="arquivos"
-                      className="btn-secondary text-xs inline-flex items-center gap-1 py-1">
-                      <Paperclip size={12} /> Ver nota
+                      className="btn-secondary btn-sm inline-flex items-center gap-1">
+                      <Paperclip size={13} strokeWidth={1.75} /> Ver nota
                     </SignedLink>
                   ) : (
-                    <span className="text-xs text-red-600 font-medium bg-red-50 border border-red-200 px-2 py-1 rounded-lg">
+                    <span className="text-xs font-medium text-red-700">
                       Sem nota anexada
                     </span>
                   )}
@@ -792,90 +753,85 @@ export default function PaymentList() {
                       .map((naSemana, i) => (
                         <button key={String(naSemana)} onClick={() => reviewExpense.mutate({ id: exp.id, status: 'aprovado', naSemana })}
                           disabled={reviewExpense.isPending}
-                          className={`${i === 0 ? 'btn-primary' : 'btn-secondary'} text-xs py-2 flex-1 sm:flex-none`}>
-                          <Check size={12} />{naSemana ? `Aprovar · segunda ${proximaSegunda}` : 'Aprovar · no salário'}
+                          className={`${i === 0 ? 'btn-primary' : 'btn-secondary'} btn-sm flex-1 sm:flex-none`}>
+                          <Check size={13} />{naSemana ? `Aprovar · segunda ${proximaSegunda}` : 'Aprovar · no salário'}
                         </button>
                       ))}
                     <button onClick={() => reviewExpense.mutate({ id: exp.id, status: 'negado' })}
                       disabled={reviewExpense.isPending}
-                      className="btn-secondary text-xs py-2 text-red-600 flex-1 sm:flex-none"><X size={12} />Negar</button>
+                      className="btn-secondary btn-sm text-red-700 flex-1 sm:flex-none"><X size={13} />Negar</button>
                   </div>
                 </div>
               )
             })}
           </div>
-        </div>
+          <div className="card-foot justify-end">
+            <button className="link-action" onClick={() => setTab('reembolsos')}>Ver todos os reembolsos</button>
+          </div>
+        </Secao>
       )}
 
-      {/* Mês + abas */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="flex items-center gap-1 card p-1">
-          <button className="p-2 rounded-lg hover:bg-ink-100 active:scale-95" aria-label="Mês anterior"
-            onClick={() => setFilterMonth(m => format(addDays(new Date(m + '-15'), -30), 'yyyy-MM'))}>
-            <ChevronLeft size={18} />
+      <div className="tabbar">
+        {/* Três abas (07/10/2026): Pagar = planilha do contador por dia; Ajuda de custo =
+            planilha semanal por projeto; Conferência = onde o RH fecha o mês.
+            "Pagos" e "Comprovantes" viraram parte da aba Pagar (?aba= antigo ainda abre). */}
+        {([
+          ['dias', 'Pagar'],
+          ['reembolsos', expensesPendentes.length ? `Reembolsos (${expensesPendentes.length})` : 'Reembolsos'],
+          ['ajuda', 'Ajuda de custo'],
+          ['folha', 'Conferência (RH)'],
+        ] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k as Tab)}
+            className={`tab ${tab === k ? 'tab-on' : ''}`}>
+            {label}
           </button>
-          {/* Nome do mês por extenso; tocar abre o calendário do próprio aparelho */}
-          <label className="relative px-2 py-1.5 text-sm font-medium text-ink-800 min-w-[9.5rem] text-center cursor-pointer first-letter:uppercase">
-            {nomeDoMes}
-            <input ref={mesRef} className="absolute inset-0 opacity-0 cursor-pointer" type="month"
-              value={filterMonth} onChange={e => e.target.value && setFilterMonth(e.target.value)}
-              onClick={() => { try { mesRef.current?.showPicker?.() } catch { /* navegador sem showPicker */ } }}
-              aria-label="Escolher mês" />
-          </label>
-          <button className="p-2 rounded-lg hover:bg-ink-100 active:scale-95" aria-label="Próximo mês"
-            onClick={() => setFilterMonth(m => format(addDays(new Date(m + '-15'), 30), 'yyyy-MM'))}>
-            <ChevronRight size={18} />
-          </button>
-        </div>
-        <div className="tabbar md:ml-auto w-full md:w-auto">
-          {/* Três abas (07/10/2026): Pagar = planilha do contador por dia; Ajuda de custo =
-              planilha semanal por projeto; Conferência = onde o RH fecha o mês.
-              "Pagos" e "Comprovantes" viraram parte da aba Pagar (?aba= antigo ainda abre). */}
-          {([
-            ['dias', 'Pagar'],
-            ['reembolsos', expensesPendentes.length ? `Reembolsos (${expensesPendentes.length})` : 'Reembolsos'],
-            ['ajuda', 'Ajuda de custo'],
-            ['folha', 'Conferência (RH)'],
-          ] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k as Tab)}
-              className={`tab ${tab === k ? 'tab-on' : ''}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        ))}
       </div>
+
+      {/* Resumo do mês: quanto é a folha, quanto já saiu e quanto falta.
+          Antes eram 4 cartões aqui e outros 4 iguais dentro da aba — e o
+          "Folha do mês" somava o salário cheio mesmo de quem tinha falta.
+          11/12/2026: faixa de destaques; "Atrasado" só quando tem valor (aprovado pelo Gabriel). */}
+      {(tab === 'folha' || tab === 'pagos') && (() => {
+        const folhaTotal = r2(linhas.reduce((s, l) => s + l.conta.total, 0))
+        const outrosAbertos = unlinkedPayments.filter(p => p.status === 'Pendente').reduce((s, p) => s + (Number(p.amount) || 0), 0)
+        const faltaPagar = r2(linhas.reduce((s, l) => s + l.aberto, 0) + outrosAbertos)
+        const pct = totalPago + faltaPagar > 0 ? Math.round((totalPago / (totalPago + faltaPagar)) * 100) : 0
+        return (
+          <Fatos>
+            <Fato rotulo={`Folha de ${nomeDoMes}`} valor={formatCurrency(folhaTotal)}
+              dica={<>{linhas.length} vínculo{linhas.length !== 1 ? 's' : ''} ativo{linhas.length !== 1 ? 's' : ''} no mês
+                {totalExpenses > 0 && <> · gastos e reembolsos no mês: {formatCurrency(totalExpenses)}</>}</>} />
+            <Fato rotulo="Já pago" valor={formatCurrency(totalPago)} tom="done" dica={`${pct}% pago`} />
+            <Fato rotulo="Falta pagar" valor={formatCurrency(faltaPagar)} />
+            {totalAtrasado > 0 && <Fato rotulo="Atrasado" valor={formatCurrency(totalAtrasado)} tom="late" />}
+          </Fatos>
+        )
+      })()}
 
       {/* Filtro por etapa + busca — acha rápido quem falta lançar, conferir ou pagar */}
       {tab === 'folha' && linhas.length > 0 && (
-        <div className="space-y-2">
-          <div className="relative">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-            <input className="input pl-9 pr-9" placeholder="Buscar colaborador ou cliente…" value={busca}
+        <div className="toolbar">
+          <div className="search-field w-full sm:w-auto">
+            <Search size={16} strokeWidth={1.75} className="shrink-0" />
+            <input placeholder="Buscar colaborador ou cliente…" value={busca} aria-label="Buscar colaborador ou cliente"
               onChange={e => setBusca(e.target.value)} enterKeyHint="search" />
             {busca && (
-              <button onClick={() => setBusca('')} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Limpar busca">
+              <button type="button" onClick={() => setBusca('')} className="p-1 rounded text-ink-400 hover:text-ink-700" aria-label="Limpar busca">
                 <X size={14} />
               </button>
             )}
           </div>
-          <div className="flex gap-1.5 overflow-x-auto scrollbar-none -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap">
-            {([
-              ['', 'Todos', linhas.length, 'bg-ink-900 text-white'],
-              ['lancar', 'A lançar', contagem.lancar, 'bg-ink-900 text-white'],
-              ['conferir', 'A conferir', contagem.conferir, 'bg-ink-900 text-white'],
-              ['pagar', 'A pagar', contagem.pagar, 'bg-ink-900 text-white'],
-              ['semana', 'Vence em 7 dias', contagem.semana, 'bg-ink-900 text-white'],
-              ['atrasado', 'Atrasados', contagem.atrasado, 'bg-ink-900 text-white'],
-              ['pago', 'Pagos', contagem.pago, 'bg-ink-900 text-white'],
-            ] as const).filter(([k, , n]) => k === '' || n > 0 || filtroEtapa === k).map(([k, rotulo, n, corAtiva]) => (
-              <button key={k || 'todos'} onClick={() => setFiltroEtapa(k)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors active:scale-95 ${
-                  filtroEtapa === k ? corAtiva : 'bg-white border border-ink-200 text-ink-600 hover:border-ink-300'}`}>
-                {rotulo}
-                <span className={`tnum rounded-full px-1.5 py-px text-[10px] ${filtroEtapa === k ? 'bg-white/25' : k === 'atrasado' ? 'bg-red-100 text-red-700' : 'bg-ink-100 text-ink-500'}`}>{n}</span>
-              </button>
-            ))}
-          </div>
+          <Segmentos<typeof filtroEtapa> rotulo="Filtrar por etapa" valor={filtroEtapa} onChange={setFiltroEtapa}
+            opcoes={([
+              ['', 'Todos', linhas.length],
+              ['lancar', 'A lançar', contagem.lancar],
+              ['conferir', 'A conferir', contagem.conferir],
+              ['pagar', 'A pagar', contagem.pagar],
+              ['semana', 'Vence em 7 dias', contagem.semana],
+              ['atrasado', 'Atrasados', contagem.atrasado],
+              ['pago', 'Pagos', contagem.pago],
+            ] as const).filter(([k, , n]) => k === '' || n > 0 || filtroEtapa === k).map(([k, rotulo, n]) => ({ valor: k, rotulo, contagem: n }))} />
         </div>
       )}
 
@@ -898,12 +854,12 @@ export default function PaymentList() {
           {isLoading || folhaLoading
             ? <SkeletonRows count={6} />
             : (folhaData?.length ?? 0) === 0 && unlinkedPayments.length === 0
-              ? <div className="card p-8 text-center text-gray-400">Nenhum colaborador com vínculo ativo e valor definido. Adicione um vínculo com salário para aparecer aqui.</div>
+              ? <div className="card empty-state"><p className="empty-text">Nenhum colaborador com vínculo ativo e valor definido. Adicione um vínculo com salário para aparecer aqui.</p></div>
               : <>
               {/* Sem vínculo ativo, mas existem lançamentos avulsos no mês —
                   mostra o aviso e deixa "Outros Lançamentos" visível abaixo */}
               {(folhaData?.length ?? 0) === 0 && (
-                <div className="card p-5 text-center text-gray-400 text-sm">
+                <div className="card px-5 py-4 text-center text-ink-500 text-sm">
                   Nenhum colaborador com vínculo ativo e valor definido — abaixo estão os lançamentos avulsos deste mês.
                 </div>
               )}
@@ -913,9 +869,9 @@ export default function PaymentList() {
                   ação (Lançar → Conferir → Pagar). Antes a mesma linha tinha
                   Gerar, Real, Pago e Editar juntos — fácil pagar a coisa errada. */}
               {linhas.filter(passaFiltro).length === 0 && (busca || filtroEtapa) && (
-                <div className="card p-6 text-center">
-                  <p className="text-sm font-semibold text-ink-700">Ninguém nesse filtro</p>
-                  <button onClick={() => { setBusca(''); setFiltroEtapa('') }} className="text-xs text-primary-700 font-semibold mt-1 hover:underline">Limpar filtros</button>
+                <div className="card empty-state">
+                  <p className="empty-title">Ninguém nesse filtro</p>
+                  <button onClick={() => { setBusca(''); setFiltroEtapa('') }} className="link-action mt-2">Limpar filtros</button>
                 </div>
               )}
               {([
@@ -928,18 +884,18 @@ export default function PaymentList() {
                 const totalGrupo = r2(doGrupo.reduce((s, l) => s + l.conta.total, 0))
                 const faltaGrupo = r2(doGrupo.reduce((s, l) => s + l.aberto, 0))
                 return (
-                  <div key={key} className="card overflow-hidden">
-                    <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3">
-                      <div className="flex items-baseline gap-2 min-w-0">
-                        <span className="text-sm font-semibold text-ink-900">{label}</span>
-                        <span className="text-sm text-ink-400 tnum">{doGrupo.length}</span>
-                      </div>
+                  <section key={key} className="card overflow-hidden">
+                    <div className="card-head">
+                      <h2 className="section-title min-w-0">
+                        {label}
+                        <span className="text-sm font-normal text-ink-400 tnum">{doGrupo.length}</span>
+                      </h2>
                       <div className="text-right shrink-0">
                         <p className="text-sm font-semibold text-ink-900 tnum">{formatCurrency(totalGrupo)}</p>
-                        <p className="text-[11px] text-ink-400 tnum">{faltaGrupo > 0 ? `falta ${formatCurrency(faltaGrupo)}` : 'tudo pago'}</p>
+                        <p className="text-xs text-ink-500 tnum">{faltaGrupo > 0 ? `falta ${formatCurrency(faltaGrupo)}` : 'tudo pago'}</p>
                       </div>
                     </div>
-                    <div className="divide-y divide-ink-100">
+                    <div className="divide-y divide-line-soft">
                       {visiveis.map(({ row, conta, et, lancado, divergente, encerradoEm, faltaQ2, mesSeguinte }) => {
                         const isFreela = !!row.isFreela
                         const isConsultoria = porTrabalho(row)
@@ -998,13 +954,13 @@ export default function PaymentList() {
                               : null
 
                         return (
-                          <div key={row.linkId} className="p-4 space-y-3">
+                          <div key={row.linkId} className="px-4 md:px-5 py-4 space-y-3">
                             {/* Quem é + quanto */}
                             <div className="flex items-start gap-3">
                               <div className="flex-1 min-w-0">
                                 {/* Nome abre a Jornada da pessoa no mês: o que ela fez e por que recebe isso */}
                                 <button
-                                  className="font-medium text-ink-900 hover:underline text-left leading-snug"
+                                  className="font-semibold text-ink-900 hover:underline text-left leading-snug"
                                   title="Abrir a jornada do mês"
                                   onClick={() => navigate(`/jornada?pessoa=${row.employee?.id}&mes=${filterMonth}`)}
                                 >
@@ -1029,12 +985,12 @@ export default function PaymentList() {
                               </div>
                               <button
                                 onClick={() => setContaAberta(contaVisivel ? null : row.linkId)}
-                                className={`text-right shrink-0 rounded-lg px-2.5 py-1 -mr-1 transition-colors active:scale-95 ${contaVisivel ? 'bg-ink-100' : 'hover:bg-ink-50'}`}
+                                className={`text-right shrink-0 rounded-lg px-2.5 py-1 -mr-1 transition-colors ${contaVisivel ? 'bg-ink-100' : 'hover:bg-ink-50'}`}
                                 title="Ver a conta"
                                 aria-expanded={contaVisivel}
                               >
-                                <span className="flex items-center justify-end gap-1 text-[11px] text-ink-400">
-                                  A pagar {contaVisivel ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                                <span className="flex items-center justify-end gap-1 text-xs text-ink-500">
+                                  A pagar {contaVisivel ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                                 </span>
                                 <span className="block text-base md:text-lg font-semibold text-ink-900 tnum leading-tight">{formatCurrency(conta.total)}</span>
                               </button>
@@ -1103,28 +1059,29 @@ export default function PaymentList() {
 
                             {/* A conta, item por item */}
                             {contaVisivel && (
-                              <div className="rounded-xl border border-ink-100 bg-ink-50/60 p-3 text-sm space-y-1.5 animate-fade-in">
+                              <div className="rounded-lg border border-line bg-ink-50 px-3 pb-1.5 text-sm">
                                 {conta.itens.map((i, idx) => (
-                                  <div key={idx} className="flex items-start justify-between gap-3">
+                                  <div key={idx} className={`leader py-1.5 ${idx === 0 ? 'border-t-0' : ''}`}>
                                     <span className="text-ink-600 min-w-0">
                                       {i.rotulo}
-                                      {i.nota && <span className="block text-[11px] text-ink-400 leading-snug">{i.nota}</span>}
+                                      {i.nota && <span className="block text-[11px] text-ink-500 leading-snug">{i.nota}</span>}
                                     </span>
-                                    <span className={`tnum font-semibold whitespace-nowrap ${i.valor < 0 ? 'text-red-600' : 'text-ink-800'}`}>
+                                    <i />
+                                    <b className={`whitespace-nowrap ${i.valor < 0 ? 'text-red-600' : 'text-ink-800'}`}>
                                       {i.valor < 0 ? '− ' : ''}{formatCurrency(Math.abs(i.valor))}
-                                    </span>
+                                    </b>
                                   </div>
                                 ))}
-                                <div className="border-t border-ink-200 pt-1.5 flex justify-between font-bold text-ink-900">
-                                  <span>A pagar</span><span className="tnum">{formatCurrency(conta.total)}</span>
+                                <div className="leader py-1.5 !border-t-line font-bold text-ink-900">
+                                  <span>A pagar</span><i /><b className="tnum">{formatCurrency(conta.total)}</b>
                                 </div>
                                 {et.somaPaga > 0 && (
-                                  <div className="flex justify-between text-xs text-green-700 font-medium">
+                                  <div className="flex justify-between text-xs text-primary-700 font-medium pb-1">
                                     <span>Já pago neste mês</span><span className="tnum">{formatCurrency(et.somaPaga)}</span>
                                   </div>
                                 )}
                                 {conta.fechamento !== conta.total && (
-                                  <p className="text-[11px] text-ink-400">Pelo realizado até hoje o fechamento daria {formatCurrency(conta.fechamento)}.</p>
+                                  <p className="text-[11px] text-ink-500 pb-1">Pelo realizado até hoje o fechamento daria {formatCurrency(conta.fechamento)}.</p>
                                 )}
                               </div>
                             )}
@@ -1143,20 +1100,20 @@ export default function PaymentList() {
                               <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
                                 {acao && (
                                   <button onClick={acao.fazer} disabled={acao.ocupado} title={acao.dica}
-                                    className={`${acao.estilo} text-sm flex-1 sm:flex-none py-2`}>
+                                    className={`${acao.estilo} flex-1 sm:flex-none`}>
                                     {acao.icone}{acao.rotulo}
                                   </button>
                                 )}
-                                <button onClick={() => setAcoesDe(row.linkId)} className="btn-secondary px-2.5 py-2" aria-label="Mais ações" title="Mais ações">
-                                  <MoreHorizontal size={18} />
+                                <button onClick={() => setAcoesDe(row.linkId)} className="btn-secondary !px-0 w-10 md:w-9" aria-label="Mais ações" title="Mais ações">
+                                  <MoreHorizontal size={18} strokeWidth={1.75} />
                                 </button>
                               </div>
                             </div>
 
                             {/* Encerramento: folha ponto precisa estar completa até o último dia */}
                             {row.rescisao && (
-                              <div className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${folhaIncompleta ? 'bg-amber-50 border border-amber-200 text-amber-900' : 'bg-ink-50 text-ink-700'}`}>
-                                <AlertTriangle size={14} className={`shrink-0 mt-0.5 ${folhaIncompleta ? 'text-amber-600' : 'text-ink-400'}`} />
+                              <div className={folhaIncompleta ? 'notice' : 'flex items-start gap-2.5 rounded-lg border border-line bg-ink-50 px-3.5 py-2.5 text-[13px] leading-5 text-ink-700'}>
+                                <AlertTriangle size={15} strokeWidth={1.75} className={`shrink-0 mt-0.5 ${folhaIncompleta ? 'text-amber-600' : 'text-ink-400'}`} />
                                 <span>
                                   <strong>{row.parcela ? `Data combinada ${row.parcela.numero} de ${row.parcela.total}` : `Encerramento em ${formatDate(row.rescisao.fim)}`}</strong> — {row.parcela ? 'cobre' : 'acerto'} de {formatDate(row.rescisao.ini)} a {formatDate(row.rescisao.fim)} ({row.rescisao.diasCorridos} dias corridos).
                                   {row.rescisao.esperados !== null
@@ -1170,12 +1127,12 @@ export default function PaymentList() {
 
                             {/* 2ª quinzena da consultoria ainda sem lançamento */}
                             {faltaQ2 > 0 && (
-                              <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
-                                <span className="text-xs text-amber-900 flex items-center gap-1.5">
-                                  <AlertTriangle size={13} className="text-amber-600 shrink-0" />
+                              <div className="notice items-center justify-between flex-wrap">
+                                <span className="flex items-start gap-2.5">
+                                  <AlertTriangle size={15} strokeWidth={1.75} className="text-amber-600 shrink-0 mt-0.5" />
                                   <span><strong>Visitas do dia 16 em diante ainda não lançadas</strong> · {formatCurrency(faltaQ2)} · vence 08/{mesSeguinte.slice(5, 7)}</span>
                                 </span>
-                                <button className="btn-secondary text-xs py-1" disabled={lancarSegundaQuinzena.isPending}
+                                <button className="btn-secondary btn-sm" disabled={lancarSegundaQuinzena.isPending}
                                   onClick={() => lancarSegundaQuinzena.mutate({ row, valor: faltaQ2, vence: `${mesSeguinte}-08` })}>
                                   Lançar 2ª quinzena
                                 </button>
@@ -1184,8 +1141,8 @@ export default function PaymentList() {
 
                             {/* Lançado não bate com o que daria hoje */}
                             {divergente && (
-                              <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                              <div className="notice">
+                                <AlertTriangle size={15} strokeWidth={1.75} className="shrink-0 mt-0.5 text-amber-600" />
                                 <span>
                                   <strong>O valor mudou depois do lançamento.</strong> Lançado {formatCurrency(lancado)}; pelo que está registrado hoje daria {formatCurrency(conta.fechamento)}.
                                   {(() => {
@@ -1200,9 +1157,9 @@ export default function PaymentList() {
                             {/* Visita sem valor: o pagamento sairia sem ela. Coloca o preço
                                 na unidade do cliente e recalcula (migração 072) */}
                             {(row.visitasSemValor?.length || 0) > 0 && (
-                              <div className="flex items-start justify-between gap-3 flex-wrap rounded-xl bg-red-50 border border-red-200 px-3 py-2">
-                                <span className="text-xs text-red-900 flex items-start gap-1.5">
-                                  <AlertTriangle size={13} className="text-red-600 shrink-0 mt-0.5" />
+                              <div className="notice notice-late justify-between flex-wrap">
+                                <span className="flex items-start gap-2.5">
+                                  <AlertTriangle size={15} strokeWidth={1.75} className="text-red-600 shrink-0 mt-0.5" />
                                   <span>
                                     <strong>{row.visitasSemValor.length} visita{row.visitasSemValor.length > 1 ? 's' : ''} sem valor</strong>
                                     {' '}— {row.visitasSemValor.map(v => formatDate(v.visit_date)).join(', ')}. Não entra{row.visitasSemValor.length > 1 ? 'm' : ''} no pagamento.
@@ -1211,11 +1168,11 @@ export default function PaymentList() {
                                 </span>
                                 <span className="flex gap-3 shrink-0">
                                   {row.client && (
-                                    <button onClick={() => navigate(`/clientes/${row.client!.id}`)} className="text-xs font-semibold text-red-900 underline whitespace-nowrap">Abrir cliente</button>
+                                    <button onClick={() => navigate(`/clientes/${row.client!.id}`)} className="text-[13px] font-semibold underline whitespace-nowrap">Abrir cliente</button>
                                   )}
                                   <button disabled={recalcularSemValor.isPending}
                                     onClick={() => row.employee && row.client && recalcularSemValor.mutate({ empId: row.employee.id, clientId: row.client.id })}
-                                    className="text-xs font-semibold text-red-900 underline whitespace-nowrap">
+                                    className="text-[13px] font-semibold underline whitespace-nowrap">
                                     {recalcularSemValor.isPending ? 'Recalculando…' : 'Recalcular'}
                                   </button>
                                 </span>
@@ -1226,15 +1183,15 @@ export default function PaymentList() {
                                 APROVADO entra no valor, então quem lançou um extra via o
                                 pagamento sair sem ele e sem nenhum aviso. */}
                             {(row.extrasPendentes?.length || 0) > 0 && (
-                              <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
-                                <span className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
-                                  <AlertTriangle size={13} className="text-amber-600" />
-                                  {row.extrasPendentes.length} extra{row.extrasPendentes.length > 1 ? 's' : ''} aguardando sua decisão
-                                  <span className="font-normal text-amber-700">
-                                    — {row.extrasPendentes.map(v => formatDate(v.visit_date)).join(', ')}. Só entra no pagamento depois de aprovar.
+                              <div className="notice items-center justify-between flex-wrap">
+                                <span className="flex items-start gap-2.5">
+                                  <AlertTriangle size={15} strokeWidth={1.75} className="text-amber-600 shrink-0 mt-0.5" />
+                                  <span>
+                                    <strong>{row.extrasPendentes.length} extra{row.extrasPendentes.length > 1 ? 's' : ''} aguardando sua decisão</strong>
+                                    {' '}— {row.extrasPendentes.map(v => formatDate(v.visit_date)).join(', ')}. Só entra no pagamento depois de aprovar.
                                   </span>
                                 </span>
-                                <button onClick={() => navigate('/visitas')} className="text-xs font-semibold text-amber-900 underline whitespace-nowrap">
+                                <button onClick={() => navigate('/visitas')} className="text-[13px] font-semibold underline whitespace-nowrap">
                                   Decidir agora →
                                 </button>
                               </div>
@@ -1247,8 +1204,8 @@ export default function PaymentList() {
 
                             {/* Situações do ciclo que mudam o valor */}
                             {row.comParcelas && (
-                              <div className="flex items-start gap-1.5 rounded-xl px-3 py-2 text-xs bg-blue-50 border border-blue-200 text-blue-900">
-                                <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                              <div className="flex items-start gap-2.5 rounded-lg border border-line bg-ink-50 px-3.5 py-2.5 text-[13px] leading-5 text-ink-700">
+                                <AlertTriangle size={15} strokeWidth={1.75} className="shrink-0 mt-0.5 text-ink-400" />
                                 <span>
                                   Contrato com <strong>datas de pagamento combinadas</strong>.
                                   {row.parcela
@@ -1261,14 +1218,14 @@ export default function PaymentList() {
                               </div>
                             )}
                             {!isConsultoria && !row.comParcelas && (row.isPartialCycle || row.startsAfterCycle) && (
-                              <div className={`flex items-center justify-between gap-2 flex-wrap rounded-xl px-3 py-2 text-xs ${row.startsAfterCycle && !row.payFullSalary ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
-                                <span className="flex items-center gap-1.5">
-                                  <AlertTriangle size={13} />
+                              <div className={`${row.startsAfterCycle && !row.payFullSalary ? 'notice notice-late' : 'notice'} items-center justify-between flex-wrap`}>
+                                <span className="flex items-start gap-2.5">
+                                  <AlertTriangle size={15} strokeWidth={1.75} className="shrink-0 mt-0.5" />
                                   {row.startsAfterCycle && !row.payFullSalary
                                     ? `Começou ${formatDate(row.startDate!)}, depois do fechamento do ciclo — nada a pagar neste mês.`
                                     : `Entrou no meio do ciclo (${formatDate(row.startDate!)}) — ${row.payFullSalary ? 'pagando salário inteiro' : `proporcional: ${formatCurrency(row.adjusted_amount)}`}.`}
                                 </span>
-                                <button className="font-semibold underline whitespace-nowrap"
+                                <button className="text-[13px] font-semibold underline whitespace-nowrap"
                                   onClick={() => togglePayFull.mutate({ linkId: row.linkId, value: !row.payFullSalary })}>
                                   {row.payFullSalary ? 'Voltar ao proporcional' : 'Pagar inteiro'}
                                 </button>
@@ -1277,10 +1234,10 @@ export default function PaymentList() {
 
                             {/* Formulário de gasto / adiantamento */}
                             {newExpenseEmpId === row.linkId && (
-                              <div className="rounded-xl border border-ink-200 bg-white p-3 space-y-2">
+                              <div className="rounded-lg border border-line bg-white p-3 md:p-4 space-y-2">
                                 <div className="flex items-center justify-between">
-                                  <p className="text-sm font-semibold text-ink-800">Lançar gasto ou adiantamento</p>
-                                  <button className="p-1 rounded-lg text-ink-400 hover:bg-ink-100" onClick={() => setNewExpenseEmpId(null)} aria-label="Fechar"><X size={16} /></button>
+                                  <p className="text-sm font-semibold text-ink-900">Lançar gasto ou adiantamento</p>
+                                  <button className="btn-icon md:w-8 md:h-8" onClick={() => setNewExpenseEmpId(null)} aria-label="Fechar"><X size={16} /></button>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <input className="input text-sm sm:col-span-2" placeholder="Descrição *" value={expForm.description} onChange={e => setExpForm(p => ({ ...p, description: e.target.value }))} />
@@ -1292,9 +1249,9 @@ export default function PaymentList() {
                                   </select>
                                   <input className="input text-sm sm:col-span-2" placeholder="Observação (opcional)" value={expForm.notes} onChange={e => setExpForm(p => ({ ...p, notes: e.target.value }))} />
                                 </div>
-                                <div className="flex gap-2">
-                                  <button className="btn-primary text-sm flex-1 sm:flex-none" onClick={() => addExpense.mutate({ empId: row.employee!.id, clientId: row.client?.id })} disabled={addExpense.isPending || !expForm.description || !expForm.amount}>Salvar</button>
-                                  <button className="btn-ghost text-sm" onClick={() => setNewExpenseEmpId(null)}>Cancelar</button>
+                                <div className="flex gap-2 justify-end">
+                                  <button className="btn-ghost" onClick={() => setNewExpenseEmpId(null)}>Cancelar</button>
+                                  <button className="btn-primary flex-1 sm:flex-none" onClick={() => addExpense.mutate({ empId: row.employee!.id, clientId: row.client?.id })} disabled={addExpense.isPending || !expForm.description || !expForm.amount}>Salvar</button>
                                 </div>
                               </div>
                             )}
@@ -1329,8 +1286,8 @@ export default function PaymentList() {
                               <div className="mt-3 space-y-1">
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-semibold text-ink-500">Gastos / ajuda de custo</span>
-                                  <button className="btn-secondary text-xs py-1" onClick={() => setNewExpenseEmpId(newExpenseEmpId === row.linkId ? null : row.linkId)}>
-                                    <Plus size={12} /> Novo gasto
+                                  <button className="btn-secondary btn-sm" onClick={() => setNewExpenseEmpId(newExpenseEmpId === row.linkId ? null : row.linkId)}>
+                                    <Plus size={13} /> Novo gasto
                                   </button>
                                 </div>
                                 {row.cost_assistance > 0 && (
@@ -1380,7 +1337,7 @@ export default function PaymentList() {
                         )
                       })}
                     </div>
-                  </div>
+                  </section>
                 )
               })}
 
@@ -1393,7 +1350,7 @@ export default function PaymentList() {
                 const fechar = () => setAcoesDe(null)
                 const Item = ({ onClick, children, perigo }: { onClick: () => void; children: React.ReactNode; perigo?: boolean }) => (
                   <button onClick={() => { fechar(); onClick() }}
-                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-sm font-medium active:scale-[0.99] transition-all ${perigo ? 'text-red-600 hover:bg-red-50' : 'text-ink-800 hover:bg-ink-50'}`}>
+                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-left text-sm font-medium transition-colors ${perigo ? 'text-red-700 hover:bg-red-50' : 'text-ink-800 hover:bg-ink-50'}`}>
                     {children}
                   </button>
                 )
@@ -1401,8 +1358,8 @@ export default function PaymentList() {
                   <div className="modal-overlay" onClick={fechar}>
                     <div className="modal-box max-w-sm space-y-1" onClick={e => e.stopPropagation()}>
                       <div className="px-3 pb-2">
-                        <p className="font-display font-bold text-ink-900">{row.employee?.full_name}</p>
-                        <p className="text-xs text-ink-400">{row.client?.name}</p>
+                        <p className="font-semibold text-ink-900">{row.employee?.full_name}</p>
+                        <p className="text-xs text-ink-500">{row.client?.name}</p>
                       </div>
                       {et.proximo && (
                         <Item onClick={() => navigate(`/pagamentos/${et.proximo!.id}/editar`)}><Pencil size={16} className="text-ink-400" />Editar lançamento pendente</Item>
@@ -1449,20 +1406,19 @@ export default function PaymentList() {
 
               {/* Unlinked manual payments */}
               {unlinkedPayments.length > 0 && (
-                <div className="card overflow-hidden">
-                  <div className="px-4 py-3 bg-gray-50 border-b">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        
-                        <span className="font-semibold text-gray-700">Outros Lançamentos</span>
-                        <span className="badge bg-gray-200 text-gray-600 text-xs">{unlinkedPayments.length}</span>
-                      </div>
-                      <p className="font-bold text-gray-700">{formatCurrency(unlinkedPayments.reduce((s, p) => s + (p.amount || 0), 0))}</p>
+                <section className="card overflow-hidden">
+                  <div className="card-head">
+                    <div className="min-w-0">
+                      <h2 className="section-title">
+                        Outros Lançamentos
+                        <span className="badge bg-ink-100 text-ink-600">{unlinkedPayments.length}</span>
+                      </h2>
+                      <p className="text-xs text-ink-500 mt-0.5">Lançamentos manuais sem vínculo ativo.</p>
                     </div>
-                    <p className="text-xs text-gray-400 mt-1">Lançamentos manuais sem vínculo ativo.</p>
+                    <p className="font-semibold text-ink-900 tnum">{formatCurrency(unlinkedPayments.reduce((s, p) => s + (p.amount || 0), 0))}</p>
                   </div>
                   <PaymentTable list={unlinkedPayments} />
-                </div>
+                </section>
               )}
             </>
           }
@@ -1481,70 +1437,50 @@ export default function PaymentList() {
             const paidList = (payments ?? []).filter(p => p.status === 'Pago')
             const totalReal = paidList.reduce((s, p) => s + (p.amount || 0), 0)
             if (!paidList.length) return (
-              <div className="card p-8 text-center text-gray-400">
-                Nenhum pagamento confirmado neste mês.<br />
-                <span className="text-xs mt-1 block">Marque como <strong>Pago</strong> na aba Folha do Mês.</span>
+              <div className="card empty-state">
+                <p className="empty-title">Nenhum pagamento confirmado neste mês.</p>
+                <p className="empty-text">Marque como <strong>Pago</strong> na aba Folha do Mês.</p>
               </div>
             )
             return (
-              <div className="space-y-3">
-                <div className="card p-4 bg-green-50 border-green-200 flex justify-between items-center">
-                  <span className="text-sm font-medium text-green-800">Total Real Pago</span>
-                  <span className="text-xl font-bold text-green-800">{formatCurrency(totalReal)}</span>
+              <section className="card overflow-hidden">
+                <div className="card-head">
+                  <h2 className="section-title">Total Real Pago</h2>
+                  <span className="text-lg font-semibold text-primary-700 tnum">{formatCurrency(totalReal)}</span>
                 </div>
-                {/* Celular: cards — a tabela cortava o valor na lateral */}
-                <div className="md:hidden space-y-2">
-                  {paidList.map(p => {
-                    const emp = (p as { employee?: { full_name: string } }).employee
-                    return (
-                      <div key={p.id} className="card p-3 cursor-pointer active:scale-[0.99] transition-transform"
-                        onClick={() => navigate(`/pagamentos/${p.id}`)}>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-ink-900 truncate">{emp?.full_name || '—'}</p>
-                            <p className="text-xs text-ink-500 truncate">{p.description}</p>
-                            <p className="text-xs text-ink-400 mt-0.5">Vence {formatDate(p.due_date)}</p>
-                          </div>
-                          <span className="font-bold text-green-700 whitespace-nowrap">{formatCurrency(p.amount || 0)}</span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-
-                {/* Computador: tabela */}
-                <div className="hidden md:block card overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-50 border-b">
+                {/* Uma tabela só: no celular cada linha vira um cartão (antes eram dois blocos) */}
+                <div className="md:overflow-x-auto">
+                  <table className="rtable">
+                    <thead>
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs text-gray-500 font-medium">Colaborador</th>
-                        <th className="px-3 py-2 text-left text-xs text-gray-500 font-medium">Descrição</th>
-                        <th className="px-3 py-2 text-left text-xs text-gray-500 font-medium">Vencimento</th>
-                        <th className="px-3 py-2 text-right text-xs text-gray-500 font-medium">Valor</th>
+                        <th>Colaborador</th>
+                        <th>Descrição</th>
+                        <th>Vencimento</th>
+                        <th className="num">Valor</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
+                    <tbody>
                       {paidList.map(p => {
                         const emp = (p as { employee?: { full_name: string } }).employee
                         return (
-                          <tr key={p.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => navigate(`/pagamentos/${p.id}`)}>
-                            <td className="px-3 py-2 font-medium">{emp?.full_name || '—'}</td>
-                            <td className="px-3 py-2 text-gray-600 max-w-xs truncate">{p.description}</td>
-                            <td className="px-3 py-2 text-gray-500">{formatDate(p.due_date)}</td>
-                            <td className="px-3 py-2 text-right font-semibold text-green-700">{formatCurrency(p.amount || 0)}</td>
+                          <tr key={p.id} className="row-done cursor-pointer" onClick={() => navigate(`/pagamentos/${p.id}`)}>
+                            <td data-label=""><span className="font-semibold text-ink-900">{emp?.full_name || '—'}</span></td>
+                            <td data-label="Descrição"><span className="text-ink-600 md:block md:max-w-xs md:truncate">{p.description}</span></td>
+                            <td data-label="Vencimento"><Stamp className="stamp-plain">{formatDate(p.due_date)}</Stamp></td>
+                            <td data-label="Valor" className="num"><Stamp>{formatCurrency(p.amount || 0)}</Stamp></td>
                           </tr>
                         )
                       })}
                     </tbody>
-                    <tfoot className="bg-gray-50 border-t">
+                    <tfoot>
                       <tr>
-                        <td colSpan={3} className="px-3 py-2 text-xs font-semibold text-gray-600">Total</td>
-                        <td className="px-3 py-2 text-right font-bold text-green-800">{formatCurrency(totalReal)}</td>
+                        <td colSpan={3}>Total</td>
+                        <td className="num tnum text-primary-800">{formatCurrency(totalReal)}</td>
                       </tr>
                     </tfoot>
                   </table>
                 </div>
-              </div>
+              </section>
             )
           })()}
         </div>
@@ -1555,8 +1491,8 @@ export default function PaymentList() {
       {editAmountLink && (
         <div className="modal-overlay">
           <div className="modal-box max-w-sm space-y-4">
-            <h3 className="font-bold text-lg">Definir valor mensal</h3>
-            <p className="text-sm text-gray-600">{editAmountLink.name}</p>
+            <h3 className="text-lg font-semibold text-ink-900">Definir valor mensal</h3>
+            <p className="text-sm text-ink-600">{editAmountLink.name}</p>
             <div>
               <label className="label">Valor mensal (R$) *</label>
               <input
@@ -1597,9 +1533,9 @@ function HorasAcimaBox({ visitas, salvando, onDecidir }: {
   const [valores, setValores] = useState<Record<string, string>>({})
   const fmtMin = (m: number) => { const h = Math.floor(m / 60), r = m % 60; return r ? `${h}h${String(r).padStart(2, '0')}` : `${h}h` }
   return (
-    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 space-y-2">
-      <p className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
-        <AlertTriangle size={13} className="text-amber-600" />
+    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 space-y-2">
+      <p className="text-[13px] font-semibold text-amber-900 flex items-center gap-2 flex-wrap">
+        <AlertTriangle size={15} strokeWidth={1.75} className="text-amber-600" />
         {visitas.length === 1 ? '1 visita passou' : `${visitas.length} visitas passaram`} das horas combinadas
         <span className="font-normal text-amber-700">· a visita já está paga pelo valor inteiro; decida a hora extra</span>
       </p>
@@ -1613,9 +1549,9 @@ function HorasAcimaBox({ visitas, salvando, onDecidir }: {
             <span className="text-xs text-ink-500">R$</span>
             <input className="input w-20 py-1 text-xs tnum" type="number" min={0} step="0.01" inputMode="decimal" value={valor}
               onChange={e => setValores(p => ({ ...p, [v.id]: e.target.value }))} aria-label="Valor da hora extra" />
-            <button className="btn-primary text-xs py-1 px-2.5" disabled={salvando}
+            <button className="btn-primary btn-sm" disabled={salvando}
               onClick={() => onDecidir(v.id, true, Number(valor) || null)}>Pagar</button>
-            <button className="btn-secondary text-xs py-1 px-2.5" disabled={salvando}
+            <button className="btn-secondary btn-sm" disabled={salvando}
               onClick={() => onDecidir(v.id, false, null)}>Não pagar</button>
           </div>
         )

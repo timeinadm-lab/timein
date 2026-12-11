@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
 import { formatDate } from '../../lib/utils'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { Secao, Pill } from '../../components/ui/kit'
 
 /**
  * Senha padrão do portal da nutricionista (migração 054). Quem não tem senha
@@ -58,66 +59,67 @@ export default function SenhaPadraoPortal() {
       : e.message),
   })
 
+  // Repaginação 12/2026: configuração de vez em quando, então fica recolhida
+  // (abre sozinha só se a senha padrão ainda não existe ou falta a migração).
   return (
-    <div className="card p-5 space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-ink-100 flex items-center justify-center shrink-0">
-          <KeyRound size={18} className="text-ink-600" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="section-title">Senha padrão do portal</h3>
-          <p className="text-xs text-ink-500 mt-0.5">
-            A senha que as nutricionistas usam para entrar no portal (CPF + senha).
-            Para dar uma senha diferente a uma pessoa, use a ficha dela, aba Portal.
-          </p>
-        </div>
-        {status?.definida && <span className="badge bg-green-50 text-green-700">Definida</span>}
-      </div>
-
-      {erroStatus ? (
-        <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">Falta rodar a migração 054 no Supabase para usar a senha padrão.</p>
-      ) : status && (
-        <p className="text-xs text-ink-500">
-          {status.definida
-            ? <>Última troca em {status.atualizada_em ? formatDate(status.atualizada_em.slice(0, 10)) : '—'}. </>
-            : <>Ainda não há senha padrão. </>}
-          {status.com_senha_propria > 0
-            ? `${status.com_senha_propria} pessoa${status.com_senha_propria > 1 ? 's têm' : ' tem'} senha própria.`
-            : 'Ninguém tem senha própria: todas usam a padrão.'}
+    <Secao
+      titulo={<span className="inline-flex items-center gap-2"><KeyRound size={16} strokeWidth={1.75} className="text-ink-400" />Senha padrão do portal</span>}
+      resumo={status?.definida ? <Pill tom="done">Definida</Pill> : status ? <Pill tom="attention">Não definida</Pill> : null}
+      aberta={!!erroStatus || status?.definida === false}
+    >
+      <div className="space-y-4">
+        <p className="text-[13px] text-ink-500">
+          A senha que as nutricionistas usam para entrar no portal (CPF + senha).
+          Para dar uma senha diferente a uma pessoa, use a ficha dela, aba Portal.
         </p>
-      )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="label">{status?.definida ? 'Nova senha padrão' : 'Senha padrão'}</label>
-          <div className="relative">
-            <input type={ver ? 'text' : 'password'} className="input pr-10" autoComplete="new-password"
-              value={senha} onChange={e => setSenha(e.target.value)} placeholder="Mínimo 6 caracteres" />
-            <button type="button" onClick={() => setVer(v => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-ink-400 hover:text-ink-700"
-              aria-label={ver ? 'Esconder senha' : 'Mostrar senha'} tabIndex={-1}>
-              {ver ? <EyeOff size={16} /> : <Eye size={16} />}
-            </button>
+        {erroStatus ? (
+          <p className="notice">Falta rodar a migração 054 no Supabase para usar a senha padrão.</p>
+        ) : status && (
+          <p className="text-[13px] text-ink-700">
+            {status.definida
+              ? <>Última troca em <span className="stamp">{status.atualizada_em ? formatDate(status.atualizada_em.slice(0, 10)) : '—'}</span>. </>
+              : <>Ainda não há senha padrão. </>}
+            {status.com_senha_propria > 0
+              ? `${status.com_senha_propria} pessoa${status.com_senha_propria > 1 ? 's têm' : ' tem'} senha própria.`
+              : 'Ninguém tem senha própria: todas usam a padrão.'}
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="label" htmlFor="senha-padrao">{status?.definida ? 'Nova senha padrão' : 'Senha padrão'}</label>
+            <div className="relative">
+              <input id="senha-padrao" type={ver ? 'text' : 'password'} className="input pr-11" autoComplete="new-password"
+                value={senha} onChange={e => setSenha(e.target.value)} placeholder="Mínimo 6 caracteres" />
+              <button type="button" onClick={() => setVer(v => !v)}
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-700"
+                aria-label={ver ? 'Esconder senha' : 'Mostrar senha'} tabIndex={-1}>
+                {ver ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className="label" htmlFor="senha-padrao-repete">Repita a senha</label>
+            <input id="senha-padrao-repete" type={ver ? 'text' : 'password'} className="input" autoComplete="new-password"
+              value={confirma} onChange={e => setConfirma(e.target.value)} />
           </div>
         </div>
-        <div>
-          <label className="label">Repita a senha</label>
-          <input type={ver ? 'text' : 'password'} className="input" autoComplete="new-password"
-            value={confirma} onChange={e => setConfirma(e.target.value)} />
+
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <label className="flex items-start gap-2 text-sm text-ink-700 cursor-pointer select-none">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-ink-300 text-primary-700 focus:ring-primary-600"
+              checked={aplicarATodos} onChange={e => setAplicarATodos(e.target.checked)} />
+            <span>
+              Aplicar a todas
+              <span className="block text-xs text-ink-500">Quem tinha senha própria passa a usar a padrão.</span>
+            </span>
+          </label>
+          <button className="btn-primary shrink-0" disabled={salvar.isPending || !senha || !confirma} onClick={() => salvar.mutate()}>
+            {salvar.isPending ? 'Salvando…' : status?.definida ? 'Trocar senha padrão' : 'Definir senha padrão'}
+          </button>
         </div>
       </div>
-
-      <label className="flex items-start gap-2 text-sm text-ink-700 cursor-pointer select-none">
-        <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-ink-300 text-primary-700 focus:ring-primary-600"
-          checked={aplicarATodos} onChange={e => setAplicarATodos(e.target.checked)} />
-        <span>
-          Aplicar a todas
-          <span className="block text-xs text-ink-400">Quem tinha senha própria passa a usar a padrão.</span>
-        </span>
-      </label>
-
-      <button className="btn-primary text-sm" disabled={salvar.isPending || !senha || !confirma} onClick={() => salvar.mutate()}>
-        {salvar.isPending ? 'Salvando…' : status?.definida ? 'Trocar senha padrão' : 'Definir senha padrão'}
-      </button>
-    </div>
+    </Secao>
   )
 }

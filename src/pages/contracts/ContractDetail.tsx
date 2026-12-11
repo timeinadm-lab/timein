@@ -9,6 +9,7 @@ import { baixarBlob, blobDoContrato } from '../../lib/contratoPdf'
 import { anexarNoVinculo, enviarPdfContrato } from '../../lib/anexarContrato'
 import { SignedLink } from '../../components/ui/SignedFile'
 import { SkeletonDetail } from '../../components/ui/Skeleton'
+import { PageHeader, Cartao, Pill, Stamp } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 export default function ContractDetail() {
@@ -109,71 +110,111 @@ export default function ContractDetail() {
 
   if (!contract) return <SkeletonDetail />
 
+  const supervisorNome = (contract as { supervisor?: { full_name: string } }).supervisor?.full_name
+
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm flex-1">{contract.client_name || 'Contrato'}</h1>
-        <button onClick={() => navigate(`/contratos/${id}/editar`)} className="btn-secondary flex items-center gap-2"><Edit size={14} />Editar</button>
-      </div>
+    <div className="max-w-3xl mx-auto space-y-5">
+      <PageHeader
+        voltar={
+          <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm max-md:h-10 -ml-2.5">
+            <ArrowLeft size={16} strokeWidth={1.75} /> Voltar
+          </button>
+        }
+        title={contract.client_name || 'Contrato'}
+        subtitle={contract.signed
+          ? <Pill tom="done">Assinado em {formatDate(contract.signed_at)}</Pill>
+          : <Pill tom="attention">Assinatura pendente</Pill>}
+        actions={
+          <button onClick={() => navigate(`/contratos/${id}/editar`)} className="btn-secondary">
+            <Edit size={16} strokeWidth={1.75} /> Editar
+          </button>
+        }
+      />
 
-      <div className="card p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div><p className="text-xs text-gray-400">Colaborador</p>
-          {pessoa?.id
-            ? <button className="text-sm font-medium text-primary-700 hover:underline" onClick={() => navigate(`/colaboradores/${pessoa.id}`)}>{pessoa.full_name}</button>
-            : <p className="text-sm">—</p>}
-        </div>
-        <div><p className="text-xs text-gray-400">Cliente</p>
-          {cliente?.id
-            ? <button className="text-sm font-medium text-primary-700 hover:underline" onClick={() => navigate(`/clientes/${cliente.id}`)}>{contract.client_name || cliente.name}</button>
-            : <p className="text-sm">{contract.client_name || '—'}</p>}
-        </div>
-        <div><p className="text-xs text-gray-400">Tipo</p><p className="text-sm">{contract.type}</p></div>
-        <div><p className="text-xs text-gray-400">Início</p><p className="text-sm">{formatDate(contract.start_date)}</p></div>
-        <div><p className="text-xs text-gray-400">Fim</p><p className="text-sm">{formatDate(contract.end_date)}</p></div>
-        <div><p className="text-xs text-gray-400">Assinatura</p>
-          <span className={`badge ${contract.signed ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-            {contract.signed ? `Assinado em ${formatDate(contract.signed_at)}` : 'Pendente'}
-          </span>
-        </div>
-        <div><p className="text-xs text-gray-400">Responsável</p><p className="text-sm">{contract.employee_responsible || '-'}</p></div>
-        <div><p className="text-xs text-gray-400">Supervisor</p><p className="text-sm">{(contract as { supervisor?: { full_name: string } }).supervisor?.full_name || '-'}</p></div>
-        {contract.observations && <div className="sm:col-span-2"><p className="text-xs text-gray-400">Observações</p><p className="text-sm whitespace-pre-wrap">{contract.observations}</p></div>}
-      </div>
+      <section className="card p-4 md:p-5">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+          <div>
+            <dt className="lbl">Colaborador</dt>
+            <dd className="mt-1">
+              {pessoa?.id
+                ? <button className="font-medium text-primary-700 hover:underline text-left" onClick={() => navigate(`/colaboradores/${pessoa.id}`)}>{pessoa.full_name}</button>
+                : '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="lbl">Cliente</dt>
+            <dd className="mt-1">
+              {cliente?.id
+                ? <button className="font-medium text-primary-700 hover:underline text-left" onClick={() => navigate(`/clientes/${cliente.id}`)}>{contract.client_name || cliente.name}</button>
+                : (contract.client_name || '—')}
+            </dd>
+          </div>
+          <div>
+            <dt className="lbl">Período</dt>
+            <dd className="mt-1 flex items-center gap-2 flex-wrap">
+              <Stamp>{formatDate(contract.start_date)}</Stamp>
+              <span className="text-ink-400" aria-hidden>→</span>
+              <Stamp>{formatDate(contract.end_date)}</Stamp>
+            </dd>
+          </div>
+          <div><dt className="lbl">Tipo</dt><dd className="mt-1">{contract.type}</dd></div>
+          <div><dt className="lbl">Responsável</dt><dd className="mt-1">{contract.employee_responsible || '-'}</dd></div>
+          <div><dt className="lbl">Supervisor</dt><dd className="mt-1">{supervisorNome || '-'}</dd></div>
+          {contract.observations && (
+            <div className="sm:col-span-2"><dt className="lbl">Observações</dt><dd className="mt-1 whitespace-pre-wrap">{contract.observations}</dd></div>
+          )}
+        </dl>
+      </section>
 
-      <div className="card p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h3 className="font-medium">Texto do contrato</h3>
+      <Cartao
+        titulo="Texto do contrato"
+        acao={
           <div className="flex flex-wrap gap-2">
             {contract.file_url && (
-              <SignedLink value={contract.file_url} bucket="arquivos" className="btn-secondary text-xs">
+              <SignedLink value={contract.file_url} bucket="arquivos" className="btn-secondary btn-sm max-md:h-10">
                 Abrir PDF salvo
               </SignedLink>
             )}
-            <button className="btn-secondary text-xs" disabled={gerando || !contract.content} onClick={() => gerarPdf(false)}>
-              <FileDown size={13} /> {gerando ? 'Gerando…' : 'Gerar PDF'}
+            <button className="btn-secondary btn-sm max-md:h-10" disabled={gerando || !contract.content} onClick={() => gerarPdf(false)}>
+              <FileDown size={14} strokeWidth={1.75} /> {gerando ? 'Gerando…' : 'Gerar PDF'}
             </button>
             {contract.link_id && (
-              <button className="btn-primary text-xs" disabled={gerando || !contract.content} onClick={() => gerarPdf(true)}>
+              <button className="btn-primary btn-sm max-md:h-10" disabled={gerando || !contract.content} onClick={() => gerarPdf(true)}>
                 {gerando ? 'Gerando…' : 'Gerar e anexar ao vínculo'}
               </button>
             )}
           </div>
-        </div>
+        }
+      >
         {contract.content
-          ? <pre className="text-sm text-ink-800 whitespace-pre-wrap font-sans leading-relaxed max-h-[28rem] overflow-auto bg-ink-50 rounded-lg p-3">{contract.content}</pre>
-          : <p className="text-sm text-ink-400">Este registro não tem texto. Edite e escolha um modelo para preencher.</p>}
-      </div>
+          ? <pre className="text-sm text-ink-800 whitespace-pre-wrap font-sans leading-relaxed max-h-[28rem] overflow-auto bg-ink-50 border border-line-soft rounded-lg p-3 md:p-4">{contract.content}</pre>
+          : <p className="text-sm text-ink-500">Este registro não tem texto. Edite e escolha um modelo para preencher.</p>}
+      </Cartao>
 
-      {/* Visits */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-medium">Visitas de Supervisão ({visits?.length || 0}/{contract.supervision_visits_per_month || 0} no mês)</h3>
-          <button onClick={() => setShowVisitForm(true)} className="btn-secondary text-xs flex items-center gap-1"><Plus size={12} />Registrar Visita</button>
-        </div>
+      <Cartao
+        semPadding
+        titulo={
+          <>
+            Visitas de supervisão
+            {/* 0/0 não informa nada: só aparece quando há visita ou meta */}
+            {(visits?.length || contract.supervision_visits_per_month) ? (
+              <span className="text-[13px] font-medium text-ink-500">
+                <Stamp className="stamp-plain">{visits?.length || 0}/{contract.supervision_visits_per_month || 0}</Stamp> no mês
+              </span>
+            ) : null}
+          </>
+        }
+        acao={
+          !showVisitForm && (
+            <button onClick={() => setShowVisitForm(true)} className="btn-secondary btn-sm max-md:h-10">
+              <Plus size={14} strokeWidth={1.75} /> Registrar visita
+            </button>
+          )
+        }
+      >
         {showVisitForm && (
-          <div className="bg-gray-50 p-4 rounded-lg mb-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-4 md:p-5 bg-ink-50 border-b border-line space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="label">Data *</label>
                 <input className="input" type="date" value={visit.visit_date} onChange={e => setVisit(p => ({ ...p, visit_date: e.target.value }))} required />
@@ -194,25 +235,28 @@ export default function ContractDetail() {
                 <input className="input" value={visit.observations} onChange={e => setVisit(p => ({ ...p, observations: e.target.value }))} />
               </div>
             </div>
-            <div className="flex gap-2">
-              <button className="btn-primary text-sm" onClick={() => addVisit.mutate()} disabled={!visit.visit_date}>Salvar</button>
-              <button className="btn-secondary text-sm" onClick={() => setShowVisitForm(false)}>Cancelar</button>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setShowVisitForm(false)}>Cancelar</button>
+              <button className="btn-primary" onClick={() => addVisit.mutate()} disabled={!visit.visit_date}>Salvar</button>
             </div>
           </div>
         )}
-        <div className="space-y-2">
-          {visits?.map(v => (
-            <div key={v.id} className="flex items-center justify-between p-3 rounded-lg border border-gray-100">
-              <div>
-                <p className="text-sm font-medium">{formatDate(v.visit_date)}</p>
-                <p className="text-xs text-gray-500">{(v as { supervisor?: { full_name: string } }).supervisor?.full_name || v.supervisor_name || 'Sem supervisor'}</p>
-                {v.observations && <p className="text-xs text-gray-400 mt-0.5">{v.observations}</p>}
-              </div>
-            </div>
-          ))}
-          {visits?.length === 0 && <p className="text-sm text-gray-400">Nenhuma visita registrada</p>}
-        </div>
-      </div>
+        {visits?.length === 0 ? (
+          <p className="px-4 md:px-5 py-6 text-sm text-ink-500 text-center">Nenhuma visita registrada</p>
+        ) : (
+          <ul className="divide-y divide-line-soft">
+            {visits?.map(v => (
+              <li key={v.id} className="px-4 md:px-5 py-3 flex items-start gap-4">
+                <Stamp className="pt-0.5 w-[88px] shrink-0">{formatDate(v.visit_date)}</Stamp>
+                <div className="min-w-0">
+                  <p className="text-sm text-ink-900">{(v as { supervisor?: { full_name: string } }).supervisor?.full_name || v.supervisor_name || 'Sem supervisor'}</p>
+                  {v.observations && <p className="text-[13px] text-ink-500 mt-0.5">{v.observations}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Cartao>
     </div>
   )
 }

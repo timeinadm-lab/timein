@@ -5,8 +5,10 @@ import { format, addDays, startOfMonth, endOfMonth, getDaysInMonth } from 'date-
 import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
-import { formatDate, hojeISO, getInitials, corDoAvatar, semAcento } from '../../lib/utils'
+import { formatDate, hojeISO, semAcento } from '../../lib/utils'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { PageHeader, Secao, Pill } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 
 /**
  * Supervisão = agenda interna da equipe (migração 059).
@@ -32,10 +34,11 @@ type Supervisao = {
   remarcada_de?: string | null
 }
 
-const STATUS_INFO: Record<Status, { rotulo: string; dot: string; texto: string }> = {
-  agendada: { rotulo: 'Agendada', dot: 'bg-amber-500', texto: 'text-amber-700' },
-  realizada: { rotulo: 'Realizada', dot: 'bg-green-600', texto: 'text-green-700' },
-  nao_realizada: { rotulo: 'Não realizada', dot: 'bg-red-600', texto: 'text-red-600' },
+// Uma cor = um significado: âmbar aguardando, verde feito, vermelho não aconteceu
+const STATUS_INFO: Record<Status, { rotulo: string; tom: Tom }> = {
+  agendada: { rotulo: 'Agendada', tom: 'attention' },
+  realizada: { rotulo: 'Realizada', tom: 'done' },
+  nao_realizada: { rotulo: 'Não realizada', tom: 'late' },
 }
 
 export default function SupervisionDashboard() {
@@ -233,56 +236,59 @@ export default function SupervisionDashboard() {
     const info = STATUS_INFO[s.status || 'realizada'] || STATUS_INFO.realizada   // status desconhecido não derruba a tela
     const atrasada = s.status === 'agendada' && s.visit_date < hoje
     return (
-      <div className="flex items-center gap-3 px-4 py-3 hover:bg-ink-50/60 cursor-pointer" onClick={() => setAberta(s)}>
-        <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${corDoAvatar(nomePessoa(s.supervisor_id))}`}
-          title={nomePessoa(s.supervisor_id)}>
-          {getInitials(nomePessoa(s.supervisor_id))}
-        </span>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-ink-900 truncate">{nomeLocal(s)}</p>
-          <p className="text-xs text-ink-500 truncate">
-            {formatDate(s.visit_date)} · {primeiroNome(s.supervisor_id)}
+      <li className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-ink-50 md:px-5" onClick={() => setAberta(s)}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-ink-900">{nomeLocal(s)}</p>
+          <p className="truncate text-xs text-ink-500">
+            <span className="font-mono">{formatDate(s.visit_date)}</span> · <span title={nomePessoa(s.supervisor_id)}>{primeiroNome(s.supervisor_id)}</span>
             {s.remarcada_de && <span className="text-ink-400"> · remarcada</span>}
           </p>
         </div>
         {s.status === 'agendada' && s.visit_date <= hoje ? (
-          <button onClick={e => { e.stopPropagation(); checkIn(s) }} className="btn-secondary text-xs py-1.5 px-3 shrink-0">
-            <Check size={14} /> Check-in
+          <button onClick={e => { e.stopPropagation(); checkIn(s) }} className="btn-secondary btn-sm shrink-0">
+            <Check size={14} strokeWidth={1.75} /> Check-in
           </button>
         ) : (
-          <span className={`text-xs font-medium flex items-center gap-1.5 shrink-0 ${atrasada ? 'text-red-600' : info.texto}`}>
-            <span className={`dot ${info.dot}`} />{info.rotulo}
-          </span>
+          <Pill tom={atrasada ? 'late' : info.tom} className="shrink-0">{info.rotulo}</Pill>
         )}
-      </div>
+      </li>
     )
   }
+  const Lista = ({ itens, vazio }: { itens: Supervisao[]; vazio: string }) => (
+    <ul className="divide-y divide-line-soft">
+      {itens.length ? itens.map(s => <Linha key={s.id} s={s} />)
+        : <li className="px-4 py-4 text-sm text-ink-500 md:px-5">{vazio}</li>}
+    </ul>
+  )
 
   // ── Calendário do mês ──
   const diasNoMes = getDaysInMonth(new Date(mes + '-15'))
   const primeiroDiaSemana = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1, 1).getDay()
+  // Legenda só com o que aparece no calendário deste mês
+  const noCalendario = lista.filter(s => s.visit_date.startsWith(mes))
+  const legenda = [
+    { tom: 'attention' as Tom, rotulo: 'Agendada', tem: noCalendario.some(s => s.status === 'agendada' && s.visit_date >= hoje) },
+    { tom: 'done' as Tom, rotulo: 'Realizada', tem: noCalendario.some(s => s.status === 'realizada') },
+    { tom: 'late' as Tom, rotulo: 'Não realizada / sem resposta', tem: noCalendario.some(s => s.status === 'nao_realizada' || (s.status === 'agendada' && s.visit_date < hoje)) },
+  ].filter(x => x.tem)
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Qualidade</p>
-          <h1 className="page-title">Supervisão</h1>
-          <p className="text-sm text-ink-500 mt-1">Agenda interna da equipe: cliente, dia e quem vai.</p>
-        </div>
-        <button onClick={() => abrirNovo()} className="btn-primary text-sm"><Plus size={16} /> Agendar supervisão</button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Supervisão"
+        actions={<button onClick={() => abrirNovo()} className="btn-primary"><Plus size={16} strokeWidth={1.75} /> Agendar supervisão</button>}
+      />
 
       {/* Mês + filtro de responsável */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="flex items-center gap-1 card p-1">
-          <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Mês anterior"
-            onClick={() => setMes(m => format(addDays(new Date(m + '-15'), -30), 'yyyy-MM'))}><ChevronLeft size={18} /></button>
-          <span className="px-2 text-sm font-medium text-ink-800 min-w-[9.5rem] text-center first-letter:uppercase">{nomeMes}</span>
-          <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Próximo mês"
-            onClick={() => setMes(m => format(addDays(new Date(m + '-15'), 30), 'yyyy-MM'))}><ChevronRight size={18} /></button>
+      <div className="toolbar">
+        <div className="flex items-center gap-0.5 rounded-lg border border-line bg-white p-0.5">
+          <button className="btn-icon" aria-label="Mês anterior"
+            onClick={() => setMes(m => format(addDays(new Date(m + '-15'), -30), 'yyyy-MM'))}><ChevronLeft size={18} strokeWidth={1.75} /></button>
+          <span className="min-w-[9.5rem] px-1 text-center text-sm font-semibold text-ink-900 first-letter:uppercase">{nomeMes}</span>
+          <button className="btn-icon" aria-label="Próximo mês"
+            onClick={() => setMes(m => format(addDays(new Date(m + '-15'), 30), 'yyyy-MM'))}><ChevronRight size={18} strokeWidth={1.75} /></button>
         </div>
-        <select className="input w-auto text-sm" value={filtroResp} onChange={e => setFiltroResp(e.target.value)}>
+        <select className="input w-auto" aria-label="Responsável" value={filtroResp} onChange={e => setFiltroResp(e.target.value)}>
           <option value="">Toda a equipe</option>
           {user?.id && <option value={user.id}>Só as minhas</option>}
           {(equipe || []).filter(p => p.id !== user?.id).map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
@@ -291,20 +297,22 @@ export default function SupervisionDashboard() {
 
       {/* O que precisa de resposta */}
       {semResposta.length > 0 && (
-        <section>
-          <h2 className="section-title mb-2 text-red-700">Sem resposta <span className="font-normal text-ink-400 tnum">{semResposta.length}</span></h2>
-          <p className="text-xs text-ink-500 mb-2">O dia passou e ninguém deu check-in. Foi feita? Toque para responder.</p>
-          <div className="card divide-y divide-ink-100 overflow-hidden border-red-200">
-            {semResposta.map(s => <Linha key={s.id} s={s} />)}
+        <section className="card overflow-hidden border-red-200">
+          <div className="card-head">
+            <div>
+              <h2 className="section-title text-red-700">Sem resposta</h2>
+              <p className="text-xs text-ink-500">O dia passou e ninguém deu check-in. Foi feita? Toque para responder.</p>
+            </div>
           </div>
+          <Lista itens={semResposta} vazio="" />
         </section>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-5">
         {/* Calendário */}
-        <section className="lg:col-span-3 card p-3 sm:p-4">
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-ink-400 mb-1">
-            {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => <div key={d}>{d}</div>)}
+        <section className="card p-3 sm:p-4 lg:col-span-3">
+          <div className="mb-1 grid grid-cols-7 gap-1 text-center">
+            {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => <div key={d} className="lbl">{d}</div>)}
           </div>
           <div className="grid grid-cols-7 gap-1">
             {Array.from({ length: primeiroDiaSemana }).map((_, i) => <div key={'b' + i} />)}
@@ -315,128 +323,125 @@ export default function SupervisionDashboard() {
               return (
                 <button key={ds} onClick={() => doDia.length === 1 ? setAberta(doDia[0]) : abrirNovo(ds)}
                   title={doDia.length ? doDia.map(s => `${nomeLocal(s)} · ${primeiroNome(s.supervisor_id)}`).join('\n') : 'Agendar neste dia'}
-                  className={`min-h-[3.25rem] sm:min-h-[4.5rem] rounded-lg border p-1 text-left align-top transition-colors hover:bg-ink-50 ${ehHoje ? 'border-primary-600' : 'border-ink-100'}`}>
-                  <span className={`text-[11px] ${ehHoje ? 'text-primary-700 font-semibold' : 'text-ink-500'}`}>{i + 1}</span>
+                  aria-label={doDia.length ? `${formatDate(ds)}: ${doDia.map(s => nomeLocal(s)).join(', ')}` : `Agendar em ${formatDate(ds)}`}
+                  className={`min-h-[3.25rem] rounded-lg border p-1 text-left align-top transition-colors hover:border-line-strong hover:bg-ink-50 sm:min-h-[4.5rem] ${ehHoje ? 'border-primary-600 bg-[var(--today-bg)]' : 'border-line-soft'}`}>
+                  <span className={`font-mono text-[11px] ${ehHoje ? 'font-semibold text-primary-700' : 'text-ink-500'}`}>{i + 1}</span>
                   <div className="mt-0.5 space-y-0.5">
                     {doDia.slice(0, 3).map(s => {
                       const info = STATUS_INFO[s.status || 'realizada'] || STATUS_INFO.realizada   // status desconhecido não derruba a tela
                       return (
-                        <span key={s.id} className="flex items-center gap-1 min-w-0">
-                          <span className={`dot ${s.status === 'agendada' && s.visit_date < hoje ? 'bg-red-600' : info.dot}`} />
-                          <span className="hidden sm:block text-[10px] text-ink-700 truncate">{nomeCliente(s.client_id)}</span>
+                        <span key={s.id} className="flex min-w-0 items-center gap-1">
+                          <span className={`dot ${s.status === 'agendada' && s.visit_date < hoje ? 'dot-late' : `dot-${info.tom}`}`} />
+                          <span className="hidden truncate text-[11px] text-ink-700 sm:block">{nomeCliente(s.client_id)}</span>
                         </span>
                       )
                     })}
-                    {doDia.length > 3 && <span className="text-[10px] text-ink-400">+{doDia.length - 3}</span>}
+                    {doDia.length > 3 && <span className="text-[11px] text-ink-500">+{doDia.length - 3}</span>}
                   </div>
                 </button>
               )
             })}
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[11px] text-ink-500">
-            <span className="flex items-center gap-1.5"><span className="dot bg-amber-500" />Agendada</span>
-            <span className="flex items-center gap-1.5"><span className="dot bg-green-600" />Realizada</span>
-            <span className="flex items-center gap-1.5"><span className="dot bg-red-600" />Não realizada / sem resposta</span>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">
+            {legenda.map(x => (
+              <span key={x.rotulo} className="flex items-center gap-1.5"><span className={`dot dot-${x.tom}`} />{x.rotulo}</span>
+            ))}
             <span className="text-ink-400">Toque num dia vazio para agendar</span>
           </div>
         </section>
 
         {/* Listas */}
-        <div className="lg:col-span-2 space-y-5">
-          <section>
-            <h2 className="section-title mb-2">Hoje <span className="font-normal text-ink-400 tnum">{deHoje.length}</span></h2>
-            <div className="card divide-y divide-ink-100 overflow-hidden">
-              {deHoje.length ? deHoje.map(s => <Linha key={s.id} s={s} />)
-                : <p className="px-4 py-4 text-sm text-ink-400">Nenhuma supervisão hoje.</p>}
-            </div>
+        <div className="space-y-5 lg:col-span-2">
+          <section className="card overflow-hidden">
+            <div className="card-head"><h2 className="section-title">Hoje</h2></div>
+            <Lista itens={deHoje} vazio="Nenhuma supervisão hoje." />
           </section>
-          <section>
-            <h2 className="section-title mb-2">Próximas <span className="font-normal text-ink-400 tnum">{proximas.length}</span></h2>
-            <div className="card divide-y divide-ink-100 overflow-hidden">
-              {isLoading ? <p className="px-4 py-4 text-sm text-ink-400">Carregando…</p>
-                : proximas.length ? proximas.map(s => <Linha key={s.id} s={s} />)
-                : <p className="px-4 py-4 text-sm text-ink-400">Nada agendado no resto do mês.</p>}
-            </div>
+          <section className="card overflow-hidden">
+            <div className="card-head"><h2 className="section-title">Próximas</h2></div>
+            {isLoading ? <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Carregando…</p>
+              : <Lista itens={proximas} vazio="Nada agendado no resto do mês." />}
           </section>
           {feitas.length > 0 && (
-            <section>
-              <h2 className="section-title mb-2">Já resolvidas no mês <span className="font-normal text-ink-400 tnum">{feitas.length}</span></h2>
-              <div className="card divide-y divide-ink-100 overflow-hidden">
-                {feitas.map(s => <Linha key={s.id} s={s} />)}
-              </div>
-            </section>
+            <Secao titulo="Já resolvidas no mês" resumo={feitas.length} semPadding>
+              <Lista itens={feitas} vazio="" />
+            </Secao>
           )}
         </div>
       </div>
 
       {/* Meta por cliente: a equipe digita a quantidade do mês; o feito enche
           com os check-ins. Grava no "Visitas/mês" do cadastro do cliente. */}
-      <section>
-        <div className="flex items-center justify-between gap-2 mb-2">
+      <section className="card overflow-hidden">
+        <div className="card-head">
           <h2 className="section-title">Meta do mês por cliente</h2>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {metas.length > 0 && (
-              <button className="text-xs text-ink-400 hover:text-red-600" onClick={async () => {
+              <button className="btn-ghost btn-sm hover:!text-red-700" onClick={async () => {
                 if (!(await confirmar({ titulo: 'Zerar todas as metas?', texto: `${metas.length} cliente(s) ficam sem meta. As supervisões não mudam.`, perigo: true }))) return
                 salvarMeta.mutate({ ids: metas.map(m => m.id), valor: null })
               }}>Zerar todas</button>
             )}
-            <button className="btn-secondary text-xs py-1 inline-flex items-center gap-1" onClick={() => setNovaMeta({ client_id: '', valor: '' })}>
-              <Plus size={12} /> Meta
+            <button className="btn-secondary btn-sm" onClick={() => setNovaMeta({ client_id: '', valor: '' })}>
+              <Plus size={14} strokeWidth={1.75} /> Meta
             </button>
           </div>
         </div>
-        <div className="card divide-y divide-ink-100 overflow-hidden">
-          {novaMeta && (
-            <form className="flex items-center gap-2 px-4 py-2.5 flex-wrap" onSubmit={e => {
-              e.preventDefault()
-              if (!novaMeta.client_id) { toast.error('Escolha o cliente'); return }
-              gravarMeta(novaMeta.client_id, novaMeta.valor)
-            }}>
-              <select className="input flex-1 min-w-[12rem] text-sm" value={novaMeta.client_id} autoFocus
-                onChange={e => setNovaMeta(p => p ? { ...p, client_id: e.target.value } : p)}>
-                <option value="">Cliente…</option>
-                {(clientes || []).filter(c => !((c.supervision_visits_per_month || 0) > 0)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <input type="number" min={1} inputMode="numeric" className="input w-24 text-sm" placeholder="Qtd/mês" value={novaMeta.valor}
-                onChange={e => setNovaMeta(p => p ? { ...p, valor: e.target.value } : p)} />
-              <button type="submit" className="btn-primary text-xs py-1.5" disabled={salvarMeta.isPending}>Salvar</button>
-              <button type="button" className="p-1.5 text-ink-400 hover:text-ink-700" onClick={() => setNovaMeta(null)} aria-label="Cancelar"><X size={14} /></button>
-            </form>
-          )}
-          {metas.length === 0 && !novaMeta && (
-            <p className="px-4 py-4 text-sm text-ink-400">Nenhuma meta. Toque em <b>+ Meta</b> para definir quantas supervisões por mês um cliente precisa.</p>
-          )}
-          {metas.map(m => {
-            const pct = Math.min(100, Math.round((m.realizadas / m.meta) * 100))
-            const bateu = m.realizadas >= m.meta
-            return (
-              <div key={m.id} className="px-4 py-2.5 text-sm">
-                <div className="flex items-center gap-3">
-                  <span className="flex-1 min-w-0 truncate text-ink-800">{m.nome}</span>
-                  <span className="text-xs text-ink-400 tnum">{m.agendadas > 0 ? `${m.agendadas} agendada${m.agendadas > 1 ? 's' : ''}` : ''}</span>
-                  {editMeta?.id === m.id ? (
-                    <form className="flex items-center gap-1" onSubmit={e => { e.preventDefault(); gravarMeta(m.id, editMeta.valor) }}>
-                      <span className="tnum text-ink-500">{m.realizadas}/</span>
-                      <input type="number" min={0} inputMode="numeric" autoFocus className="input w-16 py-1 text-sm" value={editMeta.valor}
-                        onChange={e => setEditMeta({ id: m.id, valor: e.target.value })}
-                        onKeyDown={e => { if (e.key === 'Escape') setEditMeta(null) }} />
-                      <button type="submit" className="p-1 text-green-700" aria-label="Salvar meta"><Check size={14} /></button>
-                    </form>
-                  ) : (
-                    <button className={`tnum font-medium rounded px-1 -mx-1 hover:bg-ink-100 ${bateu ? 'text-green-700' : 'text-ink-800'}`}
-                      title="Alterar a meta (0 tira a meta)" onClick={() => setEditMeta({ id: m.id, valor: String(m.meta) })}>
-                      {m.realizadas}/{m.meta}
-                    </button>
-                  )}
-                </div>
-                <div className="mt-1.5 h-1.5 rounded-full bg-ink-100 overflow-hidden">
-                  <div className={`h-full rounded-full ${bateu ? 'bg-green-600' : 'bg-primary-500'}`} style={{ width: `${pct}%` }} />
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        {novaMeta && (
+          <form className="flex flex-wrap items-center gap-2 border-b border-line-soft px-4 py-3 md:px-5" onSubmit={e => {
+            e.preventDefault()
+            if (!novaMeta.client_id) { toast.error('Escolha o cliente'); return }
+            gravarMeta(novaMeta.client_id, novaMeta.valor)
+          }}>
+            <select className="input min-w-[12rem] flex-1" aria-label="Cliente" value={novaMeta.client_id} autoFocus
+              onChange={e => setNovaMeta(p => p ? { ...p, client_id: e.target.value } : p)}>
+              <option value="">Cliente…</option>
+              {(clientes || []).filter(c => !((c.supervision_visits_per_month || 0) > 0)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <input type="number" min={1} inputMode="numeric" className="input w-28" placeholder="Qtd/mês" aria-label="Quantidade por mês" value={novaMeta.valor}
+              onChange={e => setNovaMeta(p => p ? { ...p, valor: e.target.value } : p)} />
+            <button type="submit" className="btn-primary" disabled={salvarMeta.isPending}>Salvar</button>
+            <button type="button" className="btn-icon" onClick={() => setNovaMeta(null)} aria-label="Cancelar"><X size={16} strokeWidth={1.75} /></button>
+          </form>
+        )}
+        {metas.length === 0 && !novaMeta && (
+          <p className="px-4 py-4 text-sm text-ink-500 md:px-5">Nenhuma meta. Toque em <b>+ Meta</b> para definir quantas supervisões por mês um cliente precisa.</p>
+        )}
+        {metas.length > 0 && (
+          <table className="rtable">
+            <thead>
+              <tr><th>Cliente</th><th className="num">Agendadas</th><th className="num">Realizadas / meta</th></tr>
+            </thead>
+            <tbody>
+              {metas.map(m => {
+                const bateu = m.realizadas >= m.meta
+                return (
+                  <tr key={m.id} className={bateu ? 'row-done' : undefined}>
+                    <td>{m.nome}</td>
+                    <td className={`num${m.agendadas > 0 ? '' : ' max-md:!hidden'}`} data-label="Agendadas">
+                      {m.agendadas > 0 ? `${m.agendadas} agendada${m.agendadas > 1 ? 's' : ''}` : ''}
+                    </td>
+                    <td className="num" data-label="Realizadas / meta">
+                      {editMeta?.id === m.id ? (
+                        <form className="inline-flex items-center gap-1" onSubmit={e => { e.preventDefault(); gravarMeta(m.id, editMeta.valor) }}>
+                          <span className="tnum text-ink-500">{m.realizadas}/</span>
+                          <input type="number" min={0} inputMode="numeric" autoFocus className="input w-20" aria-label="Meta do mês" value={editMeta.valor}
+                            onChange={e => setEditMeta({ id: m.id, valor: e.target.value })}
+                            onKeyDown={e => { if (e.key === 'Escape') setEditMeta(null) }} />
+                          <button type="submit" className="btn-icon text-primary-700" aria-label="Salvar meta"><Check size={16} strokeWidth={1.75} /></button>
+                        </form>
+                      ) : (
+                        <button className={`tnum -mx-1 rounded px-1 font-semibold hover:bg-ink-100 ${bateu ? 'text-primary-700' : 'text-ink-900'}`}
+                          title="Alterar a meta (0 tira a meta)" onClick={() => setEditMeta({ id: m.id, valor: String(m.meta) })}>
+                          {m.realizadas}/{m.meta}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
       </section>
 
       {/* ── Agendar ── */}
@@ -445,7 +450,7 @@ export default function SupervisionDashboard() {
           <div className="modal-box max-w-md space-y-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-ink-900">Agendar supervisão</h3>
-              <button onClick={() => setNovo(null)} className="p-1.5 rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Fechar"><X size={18} /></button>
+              <button onClick={() => setNovo(null)} className="btn-icon" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
             </div>
             <div>
               <label className="label">Cliente *</label>
@@ -502,14 +507,15 @@ export default function SupervisionDashboard() {
             <div className="modal-box max-w-md space-y-4" onClick={e => e.stopPropagation()}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs text-ink-400">{formatDate(s.visit_date)}</p>
-                  <h3 className="text-lg font-semibold text-ink-900 truncate">{nomeCliente(s.client_id)}</h3>
-                  {s.unit_name && <p className="text-sm text-ink-500 truncate">{s.unit_name}</p>}
-                  <p className={`text-xs font-medium flex items-center gap-1.5 mt-0.5 ${info.texto}`}><span className={`dot ${info.dot}`} />{info.rotulo}
-                    {s.status === 'realizada' && s.checked_in_by && <span className="text-ink-400 font-normal"> · check-in de {primeiroNome(s.checked_in_by)}{s.checked_in_at ? ` em ${formatDate(s.checked_in_at.slice(0, 10))}` : ''}</span>}
+                  <p className="font-mono text-xs text-ink-500">{formatDate(s.visit_date)}</p>
+                  <h3 className="truncate text-lg font-semibold text-ink-900">{nomeCliente(s.client_id)}</h3>
+                  {s.unit_name && <p className="truncate text-sm text-ink-500">{s.unit_name}</p>}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs">
+                    <Pill tom={s.status === 'agendada' && s.visit_date < hoje ? 'late' : info.tom}>{info.rotulo}</Pill>
+                    {s.status === 'realizada' && s.checked_in_by && <span className="text-ink-500"> · check-in de {primeiroNome(s.checked_in_by)}{s.checked_in_at ? ` em ${formatDate(s.checked_in_at.slice(0, 10))}` : ''}</span>}
                   </p>
                 </div>
-                <button onClick={() => setAberta(null)} className="p-1.5 rounded-lg text-ink-400 hover:bg-ink-100" aria-label="Fechar"><X size={18} /></button>
+                <button onClick={() => setAberta(null)} className="btn-icon" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
               </div>
 
               {s.observations && <p className="text-sm text-ink-600">{s.observations}</p>}
@@ -517,7 +523,7 @@ export default function SupervisionDashboard() {
 
               {/* Responsável — troca a qualquer momento */}
               <div>
-                <label className="label flex items-center gap-1.5"><UserRound size={13} /> Responsável</label>
+                <label className="label flex items-center gap-1.5"><UserRound size={14} strokeWidth={1.75} className="text-ink-400" /> Responsável</label>
                 <select className="input" value={s.supervisor_id || ''} disabled={s.status !== 'agendada'}
                   onChange={e => {
                     const novoResp = e.target.value
@@ -532,7 +538,7 @@ export default function SupervisionDashboard() {
               {/* Remarcar (ainda agendada) */}
               {s.status === 'agendada' && (
                 <div>
-                  <label className="label flex items-center gap-1.5"><CalendarClock size={13} /> Dia</label>
+                  <label className="label flex items-center gap-1.5"><CalendarClock size={14} strokeWidth={1.75} className="text-ink-400" /> Dia</label>
                   <input type="date" className="input" value={s.visit_date}
                     onChange={e => {
                       const d = e.target.value
@@ -548,10 +554,10 @@ export default function SupervisionDashboard() {
                   <>
                     <button className="btn-primary" onClick={() => checkIn(s)} disabled={atualizar.isPending || s.visit_date > hoje}
                       title={s.visit_date > hoje ? 'O check-in é no dia da supervisão' : undefined}>
-                      <Check size={16} /> {s.visit_date > hoje ? `Check-in disponível em ${formatDate(s.visit_date)}` : 'Check-in: foi realizada'}
+                      <Check size={16} strokeWidth={1.75} /> {s.visit_date > hoje ? `Check-in disponível em ${formatDate(s.visit_date)}` : 'Check-in: foi realizada'}
                     </button>
                     <button className="btn-secondary" onClick={() => setNaoFoi({ sup: s, motivo: '', remarcar: true, nova_data: format(addDays(new Date(), 1), 'yyyy-MM-dd'), novo_resp: s.supervisor_id || '' })}>
-                      <X size={16} /> Não foi realizada
+                      <X size={16} strokeWidth={1.75} /> Não foi realizada
                     </button>
                   </>
                 )}
@@ -564,11 +570,11 @@ export default function SupervisionDashboard() {
                 )}
                 {s.status === 'nao_realizada' && (
                   <button className="btn-secondary" onClick={() => setNaoFoi({ sup: s, motivo: s.motivo_nao_realizada || '', remarcar: true, nova_data: format(addDays(new Date(), 1), 'yyyy-MM-dd'), novo_resp: s.supervisor_id || '' })}>
-                    <CalendarClock size={16} /> Remarcar
+                    <CalendarClock size={16} strokeWidth={1.75} /> Remarcar
                   </button>
                 )}
-                <button className="btn-ghost text-sm text-red-600 hover:bg-red-50" onClick={() => excluir(s)}>
-                  <Trash2 size={15} /> Excluir agendamento
+                <button className="btn-ghost text-red-700 hover:!bg-red-50 hover:!text-red-700" onClick={() => excluir(s)}>
+                  <Trash2 size={16} strokeWidth={1.75} /> Excluir agendamento
                 </button>
               </div>
             </div>

@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, TrendingUp, TrendingDown, Wallet, X } from 'lucide-react'
+import { Plus, Trash2, TrendingUp, TrendingDown, Wallet, X, Check } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatCurrency, formatDate } from '../../lib/utils'
 import { format, startOfMonth, endOfMonth } from 'date-fns'
 import toast from 'react-hot-toast'
+import { PageHeader, Fatos, Fato, Cartao } from '../../components/ui/kit'
 
 type Kind = 'entrada' | 'saida'
 type Entry = {
@@ -144,33 +145,33 @@ export default function FinanceiroPage() {
   const recLabel = (e: Entry) => e.recurrence === 'mensal' ? 'todo mês' : e.recurrence === 'ate_data' ? `todo mês até ${e.recurrence_until ? formatDate(e.recurrence_until) : ''}` : ''
 
   const List = ({ list, kind }: { list: Entry[]; kind: Kind }) => (
-    <div className="space-y-2">
-      {list.length === 0 && <p className="text-sm text-ink-400">Nenhum lançamento neste mês.</p>}
+    <div className="divide-y divide-line-soft">
+      {list.length === 0 && <p className="px-4 md:px-5 py-6 text-sm text-ink-500">Nenhum lançamento neste mês.</p>}
       {list.map(e => {
         const confirmed = confirmedIds.has(e.id)
         return (
-          <div key={e.id} className={`flex items-start justify-between gap-3 p-3 rounded-xl border ${kind === 'entrada' && confirmed ? 'border-green-200 bg-green-50/40' : 'border-ink-100'}`}>
+          <div key={e.id} className="flex items-start justify-between gap-3 px-4 md:px-5 py-3">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-ink-800">{e.description}</p>
+              <p className="text-sm font-semibold text-ink-900">{e.description}</p>
               <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                {e.category && <span className="badge bg-ink-100 text-ink-500 text-[10px]">{e.category}</span>}
-                {e.client?.name && <span className="badge bg-blue-50 text-blue-600 text-[10px]">{e.client.name}</span>}
-                {e.vacancy?.title && <span className="badge bg-purple-50 text-purple-600 text-[10px]">Vaga: {e.vacancy.title}</span>}
-                {e.recurrence !== 'unica' && <span className="text-[11px] text-primary-600">{recLabel(e)}</span>}
-                <span className="text-[11px] text-ink-400">{formatDate(e.entry_date)}</span>
+                {e.category && <span className="badge bg-ink-100 text-ink-600">{e.category}</span>}
+                {e.client?.name && <span className="badge bg-ink-100 text-ink-600">{e.client.name}</span>}
+                {e.vacancy?.title && <span className="badge bg-ink-100 text-ink-600">Vaga: {e.vacancy.title}</span>}
+                {e.recurrence !== 'unica' && <span className="text-xs text-ink-600">{recLabel(e)}</span>}
+                <span className="stamp stamp-plain text-xs text-ink-500">{formatDate(e.entry_date)}</span>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <span className={`font-bold tnum text-sm ${kind === 'entrada' ? (confirmed ? 'text-green-700' : 'text-ink-400') : 'text-red-600'}`}>
+              <span className={`font-semibold tnum text-sm ${kind === 'entrada' ? (confirmed ? 'text-primary-700' : 'text-ink-400') : 'text-ink-800'}`}>
                 {kind === 'entrada' ? '+' : '−'} {formatCurrency(Number(e.amount))}
               </span>
               {kind === 'entrada' && (
-                <button onClick={() => confirmEntry.mutate({ entryId: e.id, on: !confirmed })}
-                  className={`text-xs font-medium px-2 py-1 rounded-lg border shrink-0 ${confirmed ? 'bg-green-600 text-white border-green-600' : 'bg-white text-ink-500 border-ink-200 hover:border-green-400'}`}>
-                  {confirmed ? '✓ Entrou' : 'Confirmar'}
+                <button onClick={() => confirmEntry.mutate({ entryId: e.id, on: !confirmed })} aria-pressed={confirmed}
+                  className={`btn-secondary btn-sm shrink-0 ${confirmed ? '!border-primary-200 !bg-primary-50 !text-primary-800' : ''}`}>
+                  {confirmed ? <><Check size={13} />Entrou</> : 'Confirmar'}
                 </button>
               )}
-              <button onClick={() => delEntry.mutate(e.id)} className="text-ink-300 hover:text-red-500 p-1"><Trash2 size={14} /></button>
+              <button onClick={() => delEntry.mutate(e.id)} className="btn-icon hover:!text-red-700" aria-label="Remover" title="Remover"><Trash2 size={15} strokeWidth={1.75} /></button>
             </div>
           </div>
         )
@@ -180,64 +181,39 @@ export default function FinanceiroPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Contabilidade</p>
-          <h1 className="page-title flex items-center gap-2">
-            <Wallet size={26} className="text-primary-600" /> Financeiro
-          </h1>
-        </div>
-        <input type="month" className="input w-auto text-sm" value={month} onChange={e => setMonth(e.target.value)} />
-      </div>
+      <PageHeader
+        title="Financeiro"
+        actions={<input type="month" className="input w-auto" aria-label="Mês" value={month} onChange={e => setMonth(e.target.value)} />}
+      />
 
       {/* Fluxo de caixa */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="card p-4 border-l-4 border-l-green-400">
-          <p className="text-xs text-ink-500 font-semibold flex items-center gap-1"><TrendingUp size={13} className="text-green-500" /> Entrou</p>
-          <p className="text-2xl font-display font-bold text-green-700 mt-1 tnum">{formatCurrency(totalRecebido)}</p>
-          {totalAReceber > 0 && <p className="text-[10px] text-amber-600">a receber: {formatCurrency(totalAReceber)}</p>}
-        </div>
-        <div className="card p-4 border-l-4 border-l-red-400">
-          <p className="text-xs text-ink-500 font-semibold flex items-center gap-1"><TrendingDown size={13} className="text-red-500" /> Folha (salários)</p>
-          <p className="text-2xl font-display font-bold text-red-600 mt-1 tnum">{formatCurrency(folha)}</p>
-          <p className="text-[10px] text-ink-400">pagos no mês</p>
-        </div>
-        <div className="card p-4 border-l-4 border-l-orange-400">
-          <p className="text-xs text-ink-500 font-semibold flex items-center gap-1"><TrendingDown size={13} className="text-orange-500" /> Despesas</p>
-          <p className="text-2xl font-display font-bold text-orange-600 mt-1 tnum">{formatCurrency(totalDespesas)}</p>
-        </div>
-        <div className={`card p-4 border-l-4 ${saldo >= 0 ? 'border-l-primary-400' : 'border-l-red-500'}`}>
-          <p className="text-xs text-ink-500 font-semibold">Saldo do mês</p>
-          <p className={`text-2xl font-display font-bold mt-1 tnum ${saldo >= 0 ? 'text-primary-700' : 'text-red-600'}`}>{formatCurrency(saldo)}</p>
-          <p className="text-[10px] text-ink-400">entrou − folha − despesas</p>
-        </div>
-      </div>
+      <Fatos>
+        <Fato rotulo="Entrou" valor={formatCurrency(totalRecebido)} tom="done"
+          dica={totalAReceber > 0 ? <span className="text-amber-700">a receber: {formatCurrency(totalAReceber)}</span> : undefined} />
+        <Fato rotulo="Folha (salários)" valor={formatCurrency(folha)} dica="pagos no mês" />
+        <Fato rotulo="Despesas" valor={formatCurrency(totalDespesas)} />
+        <Fato rotulo="Saldo do mês" valor={formatCurrency(saldo)} tom={saldo >= 0 ? undefined : 'late'} dica="entrou − folha − despesas" />
+      </Fatos>
 
       {/* Entradas */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="section-title text-base"><TrendingUp size={16} className="text-green-600" /> Entradas</h2>
-          <button onClick={() => { setShowForm('entrada'); setForm(EMPTY) }} className="btn-secondary text-sm border-green-200 text-green-700 hover:bg-green-50"><Plus size={15} /> Nova entrada</button>
-        </div>
+      <Cartao semPadding titulo="Entradas"
+        acao={<button onClick={() => { setShowForm('entrada'); setForm(EMPTY) }} className="btn-secondary"><Plus size={16} /> Nova entrada</button>}>
         <List list={entradas} kind="entrada" />
-      </div>
+      </Cartao>
 
       {/* Despesas */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="section-title text-base"><TrendingDown size={16} className="text-red-500" /> Despesas <span className="text-xs font-normal text-ink-400">(fora da folha)</span></h2>
-          <button onClick={() => { setShowForm('saida'); setForm(EMPTY) }} className="btn-secondary text-sm border-red-200 text-red-600 hover:bg-red-50"><Plus size={15} /> Nova despesa</button>
-        </div>
+      <Cartao semPadding titulo={<>Despesas <span className="text-xs font-normal text-ink-500">(fora da folha)</span></>}
+        acao={<button onClick={() => { setShowForm('saida'); setForm(EMPTY) }} className="btn-secondary"><Plus size={16} /> Nova despesa</button>}>
         <List list={despesas} kind="saida" />
-      </div>
+      </Cartao>
 
       {/* Modal de lançamento */}
       {showForm && (
         <div className="modal-overlay" onClick={() => setShowForm(null)}>
           <div className="modal-box max-w-md space-y-3" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-gray-900">{showForm === 'entrada' ? 'Nova entrada (dinheiro que entra)' : 'Nova despesa'}</h3>
-              <button onClick={() => setShowForm(null)} className="text-gray-400 hover:text-gray-700 p-1"><X size={18} /></button>
+              <h3 className="text-lg font-semibold text-ink-900">{showForm === 'entrada' ? 'Nova entrada (dinheiro que entra)' : 'Nova despesa'}</h3>
+              <button onClick={() => setShowForm(null)} className="btn-icon -mr-2" aria-label="Fechar"><X size={18} /></button>
             </div>
             <div>
               <label className="label">Descrição *</label>
@@ -253,12 +229,12 @@ export default function FinanceiroPage() {
                 <input className="input" type="date" value={form.entry_date} onChange={e => setForm(p => ({ ...p, entry_date: e.target.value }))} />
               </div>
               <div>
-                <label className="label">Categoria <span className="text-gray-400 font-normal">(opcional)</span></label>
+                <label className="label">Categoria <span className="text-ink-400 font-normal">(opcional)</span></label>
                 <input className="input" placeholder="Ex: Mensalidade, Imposto..." value={form.category} onChange={e => setForm(p => ({ ...p, category: e.target.value }))} />
               </div>
               {showForm === 'entrada' && (
                 <div>
-                  <label className="label">Cliente <span className="text-gray-400 font-normal">(opcional)</span></label>
+                  <label className="label">Cliente <span className="text-ink-400 font-normal">(opcional)</span></label>
                   <select className="input" value={form.client_id} onChange={e => setForm(p => ({ ...p, client_id: e.target.value }))}>
                     <option value="">Nenhum</option>
                     {clients?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -270,8 +246,8 @@ export default function FinanceiroPage() {
               <label className="label">Repetição</label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {([['unica', 'Só esse mês'], ['mensal', 'Todo mês'], ['ate_data', 'Todo mês até...']] as const).map(([v, t]) => (
-                  <button key={v} type="button" onClick={() => setForm(p => ({ ...p, recurrence: v }))}
-                    className={`p-2.5 rounded-lg border-2 text-sm font-medium transition-colors ${form.recurrence === v ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                  <button key={v} type="button" aria-pressed={form.recurrence === v} onClick={() => setForm(p => ({ ...p, recurrence: v }))}
+                    className={`min-h-[40px] px-2.5 rounded-lg border text-sm font-medium transition-colors ${form.recurrence === v ? 'border-primary-700 bg-primary-50 text-primary-800' : 'border-line text-ink-600 hover:border-ink-300'}`}>
                     {t}
                   </button>
                 ))}

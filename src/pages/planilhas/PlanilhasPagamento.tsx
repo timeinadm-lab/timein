@@ -9,6 +9,7 @@ import { correcoesDoMes, pagamentosPorDiaPessoa } from '../../lib/planilhas'
 import type { LancPg, PessoaPg } from '../../lib/planilhas'
 import { baixarExcelBonito } from '../../lib/excelBonito'
 import type { CorLinha } from '../../lib/excelBonito'
+import { Fatos, Fato, Pill } from '../../components/ui/kit'
 
 /**
  * Planilhas de Correção e de Pagamentos (pedido de 16/10/2026). Base: os
@@ -59,7 +60,7 @@ export function PlanilhaCorrecao({ mes, nomeMes }: { mes: string; nomeMes: strin
     return correcoesDoMes(pessoas, data.lanc).map(c => ({ ...c, clientes: [...new Set((comVinculo.get(c.pessoa.id) || []).map(v => v.client?.name).filter(Boolean))].join(', ') }))
   }, [data])
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
   const sem = correcoes.filter(c => c.motivo === 'sem_pagamento'), menos = correcoes.filter(c => c.motivo === 'menos_100')
   const visiveis = correcoes.filter(c => filtro === 'todos' || c.motivo === filtro)
@@ -75,42 +76,45 @@ export function PlanilhaCorrecao({ mes, nomeMes }: { mes: string; nomeMes: strin
   }]).catch(e => toast.error('Não gerou: ' + e.message))
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2">
-        {([['sem_pagamento', 'Não recebem no mês', sem, 'text-red-600'], ['menos_100', 'Recebem menos de R$ 100', menos, 'text-amber-700']] as const).map(([k, rot, xs, cor]) => (
-          <button key={k} onClick={() => setFiltro(f => f === k ? 'todos' : k)} className={`card px-3 py-2.5 text-left ${filtro === k ? 'border-primary-500 ring-1 ring-primary-200' : 'hover:border-ink-300'}`}>
-            <p className="text-[11px] text-ink-500">{rot}</p>
-            <p className={`text-lg font-semibold tnum ${xs.length ? cor : 'text-ink-400'}`}>{xs.length}</p>
-          </button>
-        ))}
+    <div className="space-y-5">
+      {/* Resumo: tocar filtra */}
+      <div className="toolbar items-stretch">
+        <Fatos className="flex-1 min-w-0">
+          {([['sem_pagamento', 'Não recebem no mês', sem, 'text-red-600'], ['menos_100', 'Recebem menos de R$ 100', menos, 'text-amber-700']] as const).map(([k, rot, xs]) => (
+            <button key={k} type="button" onClick={() => setFiltro(f => f === k ? 'todos' : k)} aria-pressed={filtro === k}
+              className={`text-left transition-colors ${!xs.length ? 'fact-muted' : k === 'sem_pagamento' ? 'fact-late' : 'fact-attention'} ${filtro === k ? 'bg-primary-50' : 'hover:bg-ink-50'}`}>
+              <dt>{rot}</dt>
+              <dd>{xs.length}</dd>
+            </button>
+          ))}
+        </Fatos>
+        <div className="flex items-end"><button className="btn-secondary" disabled={!visiveis.length} onClick={baixar}><Download size={16} strokeWidth={1.75} />Baixar Excel</button></div>
       </div>
-      <div className="flex justify-end"><button className="btn-primary text-sm" disabled={!visiveis.length} onClick={baixar}><Download size={15} />Baixar Excel</button></div>
-      {visiveis.length === 0 ? <div className="card p-8 text-center text-sm text-ink-500">Ninguém para corrigir neste mês.</div> : (
-        <div className="card overflow-hidden divide-y divide-ink-100">
+      {visiveis.length === 0 ? <div className="card empty-state"><p className="empty-text">Ninguém para corrigir neste mês.</p></div> : (
+        <div className="card overflow-hidden divide-y divide-line-soft">
           {visiveis.map(c => (
-            <div key={c.pessoa.id} className={`px-4 py-3 flex items-start gap-3 ${c.motivo === 'sem_pagamento' ? 'bg-red-50/40' : 'bg-amber-50/40'}`}>
-              <span className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${corDoAvatar(c.pessoa.nome)}`}>{getInitials(c.pessoa.nome)}</span>
+            <div key={c.pessoa.id} className="px-4 md:px-5 py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-ink-900">{c.pessoa.nome}</p>
-                <p className="text-[11px] text-ink-500 truncate">{c.clientes || '—'}</p>
-                <p className={`text-[11px] mt-0.5 ${c.pessoa.registros ? 'text-ink-600' : 'text-red-600 font-medium'}`}>
+                <p className="font-semibold text-ink-900">{c.pessoa.nome}</p>
+                <p className="text-xs text-ink-500 truncate">{c.clientes || '—'}</p>
+                <p className={`text-xs mt-0.5 ${c.pessoa.registros ? 'text-ink-600' : 'text-red-700 font-medium'}`}>
                   {c.pessoa.registros ? `${c.pessoa.registros} registro(s) na folha no mês` : 'Nenhum registro na folha no mês'}
                   {c.lancamentos.length > 0 && <> · {c.lancamentos.map(l => `${formatDate(l.due_date).slice(0, 5)} ${formatCurrency(Number(l.amount) || 0)}`).join(' · ')}</>}
                 </p>
-                <div className="flex gap-3 mt-1.5 text-xs">
-                  <button className="text-primary-700 hover:underline" onClick={() => navigate(`/pagamentos?mes=${mes}&aba=folha`)}>Ver em Pagamentos</button>
-                  <button className="text-primary-700 hover:underline" onClick={() => navigate(`/jornada?pessoa=${c.pessoa.id}&mes=${mes}`)}>Jornada</button>
+                <div className="flex gap-4 mt-1.5">
+                  <button className="link-action text-[13px]" onClick={() => navigate(`/pagamentos?mes=${mes}&aba=folha`)}>Ver em Pagamentos</button>
+                  <button className="link-action text-[13px]" onClick={() => navigate(`/jornada?pessoa=${c.pessoa.id}&mes=${mes}`)}>Jornada</button>
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <p className={`text-sm font-semibold tnum ${c.motivo === 'sem_pagamento' ? 'text-red-600' : 'text-amber-700'}`}>{formatCurrency(c.total)}</p>
-                <p className="text-[10px] text-ink-500">{c.motivo === 'sem_pagamento' ? 'não recebe' : 'menos de R$ 100'}</p>
+                <p className={`stamp ${c.motivo === 'sem_pagamento' ? 'stamp-late' : 'stamp-plain text-amber-700'}`}>{formatCurrency(c.total)}</p>
+                <Pill tom={c.motivo === 'sem_pagamento' ? undefined : 'attention'} className={`text-xs ${c.motivo === 'sem_pagamento' ? 'text-red-700' : ''}`}>{c.motivo === 'sem_pagamento' ? 'não recebe' : 'menos de R$ 100'}</Pill>
               </div>
             </div>
           ))}
         </div>
       )}
-      <p className="text-[11px] text-ink-500">Pessoas com vínculo no mês. Conta o que vence no mês (cancelado não conta). Quem não tem registro na folha geralmente não recebe por isso — confira antes de corrigir.</p>
+      <p className="text-xs text-ink-500 px-1">Pessoas com vínculo no mês. Conta o que vence no mês (cancelado não conta). Quem não tem registro na folha geralmente não recebe por isso — confira antes de corrigir.</p>
     </div>
   )
 }
@@ -123,7 +127,7 @@ export function PlanilhaPagamentos({ mes, nomeMes }: { mes: string; nomeMes: str
   const [fechados, setFechados] = useState<Set<string>>(new Set())
   const grupos = useMemo(() => (data ? pagamentosPorDiaPessoa(data.lanc) : []), [data])
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
   const nome = (id: string) => data.pessoas.get(id)?.full_name || '—'
   const termo = busca.trim().toLowerCase()
@@ -143,63 +147,58 @@ export function PlanilhaPagamentos({ mes, nomeMes }: { mes: string; nomeMes: str
   })).catch(e => toast.error('Não gerou: ' + e.message))
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="space-y-5">
+      <Fatos>
         {grupos.map(g => (
-          <div key={g.dia} className="card px-3 py-2.5">
-            <p className="text-[11px] text-ink-500">{g.dia} · {g.linhas.length} pessoa(s)</p>
-            <p className="text-lg font-semibold tnum text-ink-900">{formatCurrency(g.total)}</p>
-            <p className="text-[10px] text-green-700">pago {formatCurrency(g.pago)}</p>
-          </div>
+          <Fato key={g.dia} rotulo={`${g.dia} · ${g.linhas.length} pessoa(s)`} valor={formatCurrency(g.total)} dica={`pago ${formatCurrency(g.pago)}`} />
         ))}
-      </div>
-      <div className="flex gap-2 flex-wrap items-center">
-        <div className="relative flex-1 min-w-[12rem]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input pl-9" placeholder="Buscar pessoa" value={busca} onChange={e => setBusca(e.target.value)} />
+      </Fatos>
+      <div className="toolbar">
+        <div className="search-field w-full sm:w-auto">
+          <Search size={16} strokeWidth={1.75} className="shrink-0" />
+          <input placeholder="Buscar pessoa" aria-label="Buscar pessoa" value={busca} onChange={e => setBusca(e.target.value)} />
         </div>
-        <button className="btn-primary text-sm" disabled={!grupos.length} onClick={baixar}><Download size={15} />Baixar Excel</button>
+        <p className="text-[13px] text-ink-600 flex-1 min-w-[12rem]">No mês: <b className="tnum text-ink-900">{formatCurrency(totalMes)}</b> · pago <b className="tnum text-primary-700">{formatCurrency(pagoMes)}</b> · a pagar <b className="tnum text-amber-700">{formatCurrency(totalMes - pagoMes)}</b></p>
+        <button className="btn-secondary" disabled={!grupos.length} onClick={baixar}><Download size={16} strokeWidth={1.75} />Baixar Excel</button>
       </div>
-      <p className="text-xs text-ink-600">No mês: <b className="tnum">{formatCurrency(totalMes)}</b> · pago <b className="tnum text-green-700">{formatCurrency(pagoMes)}</b> · a pagar <b className="tnum text-amber-700">{formatCurrency(totalMes - pagoMes)}</b></p>
-      {grupos.length === 0 ? <div className="card p-8 text-center text-sm text-ink-500">Nenhum pagamento lançado com vencimento neste mês.</div> : grupos.map(g => {
+      {grupos.length === 0 ? <div className="card empty-state"><p className="empty-text">Nenhum pagamento lançado com vencimento neste mês.</p></div> : grupos.map(g => {
         const linhas = g.linhas.filter(x => !termo || nome(x.empId).toLowerCase().includes(termo)).sort((a, b) => nome(a.empId).localeCompare(nome(b.empId)))
         const aberto = !fechados.has(g.dia)
         return (
-          <div key={g.dia} className="card overflow-hidden">
-            <button className="w-full px-4 py-3 bg-primary-900 text-white flex items-center gap-3 text-left" onClick={() => setFechados(s => { const n = new Set(s); if (n.has(g.dia)) n.delete(g.dia); else n.add(g.dia); return n })}>
-              <span className="font-semibold flex-1">{g.dia} <span className="font-normal text-white/70">· {g.linhas.length} pessoa(s)</span></span>
-              <span className="font-semibold tnum">{formatCurrency(g.total)}</span>
-              <ChevronDown size={16} className={`transition-transform ${aberto ? 'rotate-180' : ''}`} />
+          <section key={g.dia} className="card overflow-hidden">
+            <button type="button" aria-expanded={aberto} className={`w-full px-4 md:px-5 py-3 flex items-center gap-3 text-left hover:bg-ink-50 ${aberto ? 'border-b border-line' : ''}`} onClick={() => setFechados(s => { const n = new Set(s); if (n.has(g.dia)) n.delete(g.dia); else n.add(g.dia); return n })}>
+              <span className="section-title flex-1">{g.dia} <span className="text-sm font-normal text-ink-500">· {g.linhas.length} pessoa(s)</span></span>
+              <span className="font-semibold text-ink-900 tnum">{formatCurrency(g.total)}</span>
+              <ChevronDown size={16} strokeWidth={1.75} className={`text-ink-400 transition-transform ${aberto ? 'rotate-180' : ''}`} />
             </button>
             {aberto && (
-              <div className="divide-y divide-ink-100">
+              <div className="divide-y divide-line-soft">
                 {linhas.map(x => {
                   const p = data.pessoas.get(x.empId)
                   const pago = x.pago >= x.total
                   const conta = contaBancaria(p)
                   return (
-                    <div key={x.empId} className="px-4 py-2.5 flex items-center gap-3">
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${corDoAvatar(nome(x.empId))}`}>{getInitials(nome(x.empId))}</span>
+                    <div key={x.empId} className="px-4 md:px-5 py-2.5 flex items-center gap-3">
                       <div className="flex-1 min-w-0">
-                        <button className="text-sm font-medium text-ink-900 hover:underline text-left truncate block max-w-full" onClick={() => navigate(`/colaboradores/${x.empId}`)}>{nome(x.empId)}</button>
-                        <p className="text-[11px] text-ink-500 truncate flex items-center gap-1">
-                          {conta ? <>{conta}<button className="p-0.5 text-ink-400 hover:text-ink-700" title="Copiar" onClick={() => { navigator.clipboard?.writeText(p?.pix || p?.bank_account || ''); toast.success('Copiado') }}><Copy size={11} /></button></>
-                            : <span className="text-amber-700 flex items-center gap-1"><AlertTriangle size={11} />sem PIX/conta no cadastro</span>}
+                        <button className="text-sm font-semibold text-ink-900 hover:underline text-left truncate block max-w-full" onClick={() => navigate(`/colaboradores/${x.empId}`)}>{nome(x.empId)}</button>
+                        <p className="text-xs text-ink-500 truncate flex items-center gap-1">
+                          {conta ? <>{conta}<button className="p-1 rounded text-ink-400 hover:text-ink-700" title="Copiar" aria-label="Copiar" onClick={() => { navigator.clipboard?.writeText(p?.pix || p?.bank_account || ''); toast.success('Copiado') }}><Copy size={12} strokeWidth={1.75} /></button></>
+                            : <span className="text-amber-700 flex items-center gap-1"><AlertTriangle size={12} strokeWidth={1.75} />sem PIX/conta no cadastro</span>}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(x.total)}</p>
-                        <p className={`text-[11px] font-medium ${pago ? 'text-green-700' : x.pago > 0 ? 'text-amber-700' : 'text-ink-500'}`}>{pago ? <><Check size={11} className="inline -mt-0.5" /> pago</> : x.pago > 0 ? `pago ${formatCurrency(x.pago)}` : 'a pagar'}</p>
+                        <p className="stamp">{formatCurrency(x.total)}</p>
+                        <Pill tom={pago ? 'done' : x.pago > 0 ? 'attention' : undefined} className={`text-xs ${!pago && !(x.pago > 0) ? 'text-ink-500' : ''}`}>{pago ? 'pago' : x.pago > 0 ? `pago ${formatCurrency(x.pago)}` : 'a pagar'}</Pill>
                       </div>
                     </div>
                   )
                 })}
               </div>
             )}
-          </div>
+          </section>
         )
       })}
-      <p className="text-[11px] text-ink-500">Base: lançamentos de Pagamentos com vencimento no mês (o que sai no mês). Para marcar pago, use Pagamentos → Pagar.</p>
+      <p className="text-xs text-ink-500 px-1">Base: lançamentos de Pagamentos com vencimento no mês (o que sai no mês). Para marcar pago, use Pagamentos → Pagar.</p>
     </div>
   )
 }

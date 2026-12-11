@@ -5,6 +5,8 @@ import { ChevronLeft, ChevronRight, ClipboardCheck, Camera, MessageSquare, X, Pl
 import { supabase } from '../../lib/supabase'
 import { formatDate, hojeISO } from '../../lib/utils'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { PageHeader, Pill } from '../../components/ui/kit'
+import { EmptyState, SkeletonRows } from '../../components/ui/Skeleton'
 import { comprimirImagem, extensaoDoArquivo, comNovaTentativa } from '../../lib/imagem'
 import { resumoAuditoria, corDaFaixa, classificar } from '../../lib/auditoria'
 import type { Faixa, Resposta } from '../../lib/auditoria'
@@ -83,32 +85,30 @@ export default function PortalQualidade({ token, rpc, clientes }: { token: strin
   const feitas = data?.auditorias.filter(a => a.status === 'finalizada') || []
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {!(secao === 'relatorios' && ataAberta) && (
-        <>
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink-900">Qualidade</h2>
-      </div>
+        <div className="space-y-3">
+          <PageHeader title="Qualidade" />
 
-      {/* As duas coisas que dá para fazer aqui */}
-      <div className="tabbar">
-        <button className={`tab ${secao === 'checklists' ? 'tab-on' : ''}`} onClick={() => setSecao('checklists')}><ClipboardCheck size={16} />Checklists</button>
-        <button className={`tab ${secao === 'relatorios' ? 'tab-on' : ''}`} onClick={() => setSecao('relatorios')}><FileText size={16} />Relatórios de visita</button>
-      </div>
-        </>
+          {/* As duas coisas que dá para fazer aqui */}
+          <div className="tabbar" role="tablist">
+            <button role="tab" aria-selected={secao === 'checklists'} className={`tab min-h-[44px] ${secao === 'checklists' ? 'tab-on' : ''}`} onClick={() => setSecao('checklists')}><ClipboardCheck size={16} strokeWidth={1.75} />Checklists</button>
+            <button role="tab" aria-selected={secao === 'relatorios'} className={`tab min-h-[44px] ${secao === 'relatorios' ? 'tab-on' : ''}`} onClick={() => setSecao('relatorios')}><FileText size={16} strokeWidth={1.75} />Relatórios de visita</button>
+          </div>
+        </div>
       )}
 
       {secao === 'relatorios' ? <RelatoriosVisita api={apiRelatorios} clientes={clientes} chave="portal" aoAbrir={setAtaAberta} /> : semMigracao ? (
-        <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">Os checklists ainda não foram liberados. Fale com o escritório.</div>
+        <div className="notice">Os checklists ainda não foram liberados. Fale com o escritório.</div>
       ) : (
         <>
-          <button className="btn-primary w-full h-12 text-base" disabled={isLoading || !data} onClick={() => setNovo(true)}><Plus size={18} />Novo checklist</button>
+          <button className="btn-primary w-full h-12 text-[15px]" disabled={isLoading || !data} onClick={() => setNovo(true)}><Plus size={18} strokeWidth={2} />Novo checklist</button>
 
-          {isLoading ? <p className="text-sm text-ink-500 text-center py-4">Carregando…</p> : (
+          {isLoading ? <SkeletonRows count={3} /> : (
             <>
               {emAndamento.length > 0 && <Lista titulo="Em andamento" linhas={emAndamento} abrir={setAberto} />}
               {feitas.length > 0 && <Lista titulo="Finalizados" linhas={feitas} abrir={setAberto} />}
-              {!data?.auditorias.length && <div className="card p-6 text-center text-sm text-ink-500">Você ainda não fez nenhum checklist.</div>}
+              {!data?.auditorias.length && <EmptyState icon={ClipboardCheck} title="Você ainda não fez nenhum checklist." />}
             </>
           )}
         </>
@@ -122,29 +122,31 @@ export default function PortalQualidade({ token, rpc, clientes }: { token: strin
 
 function Lista({ titulo, linhas, abrir }: { titulo: string; linhas: Linha[]; abrir: (id: string) => void }) {
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold text-ink-500">{titulo}</p>
-      <div className="card divide-y divide-ink-100 overflow-hidden">
+    <section className="card overflow-hidden">
+      <div className="card-head">
+        <h3 className="section-title">{titulo}</h3>
+      </div>
+      <div className="divide-y divide-line-soft">
         {linhas.map(a => {
           const c = classificar(a.nota, a.faixas)
           return (
-            <button key={a.id} onClick={() => abrir(a.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-ink-50">
+            <button key={a.id} onClick={() => abrir(a.id)} className="w-full min-h-[60px] flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50 active:bg-ink-50 transition-colors">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-ink-900 line-clamp-2">{[a.cliente, a.unidade].filter(Boolean).join(' · ')}</p>
-                <p className="text-xs text-ink-500">{a.titulo} · {formatDate(a.data)}</p>
+                <p className="text-[13px] text-ink-500">{a.titulo} · {formatDate(a.data)}</p>
                 {a.status === 'rascunho' && (
-                  <div className="mt-1.5 h-1.5 bg-ink-100 rounded-full overflow-hidden"><div className="h-full bg-primary-600 rounded-full" style={{ width: `${a.total ? (100 * a.respondidas) / a.total : 0}%` }} /></div>
+                  <div className="mt-2 h-1.5 bg-ink-100 rounded-full overflow-hidden"><div className="h-full bg-primary-600 rounded-full" style={{ width: `${a.total ? (100 * a.respondidas) / a.total : 0}%` }} /></div>
                 )}
               </div>
               {a.status === 'finalizada'
-                ? <div className="text-right shrink-0"><p className="text-lg font-semibold tnum" style={{ color: corCss(corDaFaixa(c?.rotulo, a.faixas)) }}>{a.nota != null ? `${Math.round(a.nota)}%` : '–'}</p><p className="text-[10px] text-ink-500">{c?.rotulo}</p></div>
-                : <span className="text-xs text-ink-500 tnum shrink-0">{a.respondidas}/{a.total}</span>}
-              <ChevronRight size={16} className="text-ink-300 shrink-0" />
+                ? <div className="text-right shrink-0"><p className="text-lg font-semibold tnum leading-6" style={{ color: corCss(corDaFaixa(c?.rotulo, a.faixas)) }}>{a.nota != null ? `${Math.round(a.nota)}%` : '–'}</p><p className="text-[11.5px] text-ink-500">{c?.rotulo}</p></div>
+                : <span className="stamp stamp-plain text-ink-500 shrink-0">{a.respondidas}/{a.total}</span>}
+              <ChevronRight size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
             </button>
           )
         })}
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -170,11 +172,11 @@ function NovoChecklist({ token, rpc, modelos, clientes, fechar, criado }: {
     } catch { /* o rpc já avisou */ } finally { setSalvando(false) }
   }
   return (
-    <div className="fixed inset-0 z-50 bg-ink-900/40 flex items-end justify-center" onClick={fechar}>
-      <div className="bg-white w-full max-w-lg rounded-t-2xl p-5 space-y-3 max-h-[92vh] overflow-y-auto" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }} onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-ink-900">Novo checklist</h3>
-          <button onClick={fechar} className="p-2 -mr-2 text-ink-400" aria-label="Fechar"><X size={20} /></button>
+    <div className="fixed inset-0 z-50 bg-ink-900/40 flex items-end sm:items-center justify-center animate-fade-in" onClick={fechar}>
+      <div className="bg-white w-full max-w-lg rounded-t-xl sm:rounded-xl shadow-lift p-5 space-y-4 max-h-[92vh] overflow-y-auto" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }} onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="section-title">Novo checklist</h3>
+          <button onClick={fechar} className="btn-icon w-11 h-11 -mr-2.5" aria-label="Fechar"><X size={20} strokeWidth={1.75} /></button>
         </div>
         <div><label className="label">Checklist</label>
           <select className="input" value={modelo} onChange={e => setModelo(e.target.value)}>
@@ -185,7 +187,7 @@ function NovoChecklist({ token, rpc, modelos, clientes, fechar, criado }: {
             <option value="">Escolha…</option>
             {clientes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          {!clientes.length && <p className="text-xs text-amber-700 mt-1">Você não tem cliente vinculado. Fale com o escritório.</p>}</div>
+          {!clientes.length && <p className="hint !text-amber-700">Você não tem cliente vinculado. Fale com o escritório.</p>}</div>
         <div className="grid grid-cols-2 gap-3">
           <div><label className="label">Unidade / CD</label><input className="input" value={unidade} onChange={e => setUnidade(e.target.value)} placeholder="Ex.: MG01" /></div>
           <div><label className="label">Concessionária</label><input className="input" value={concessionaria} onChange={e => setConcessionaria(e.target.value)} placeholder="Ex.: Sodexo" /></div>
@@ -195,9 +197,11 @@ function NovoChecklist({ token, rpc, modelos, clientes, fechar, criado }: {
           <CampoHora rotulo="Das" valor={inicio} onChange={setInicio} />
           <CampoHora rotulo="Às (opcional)" valor={fim} onChange={setFim} />
         </div>
-        <p className="text-xs text-ink-500">Seu nome e e-mail entram sozinhos no relatório. Se deixar "Às" em branco, entra a hora em que você finalizar.</p>
-        <button className="btn-primary w-full h-12 text-base" disabled={salvando || !!falta} onClick={criar}>{salvando ? 'Criando…' : 'Começar'}</button>
-        {falta && <p className="text-xs text-amber-700 text-center">{falta}</p>}
+        <p className="text-[13px] text-ink-500">Seu nome e e-mail entram sozinhos no relatório. Se deixar "Às" em branco, entra a hora em que você finalizar.</p>
+        <div className="space-y-2">
+          <button className="btn-primary w-full h-12 text-[15px]" disabled={salvando || !!falta} onClick={criar}>{salvando ? 'Criando…' : 'Começar'}</button>
+          {falta && <p className="text-[13px] text-amber-700 text-center">{falta}</p>}
+        </div>
       </div>
     </div>
   )
@@ -251,7 +255,7 @@ function Preencher({ id, token, rpc, voltar }: { id: string; token: string; rpc:
     try { await rpc('portal_auditoria_excluir', { p_token: token, p_id: id }); toast.success('Checklist excluído'); sair() } catch { /* rpc avisou */ }
   }
 
-  if (isLoading || !aud) return <p className="text-sm text-ink-500 text-center py-8">Carregando…</p>
+  if (isLoading || !aud) return <SkeletonRows count={4} />
 
   const visiveis = itens.filter(i => filtro === 'todas' || (filtro === 'pendentes' ? !i.resposta || faltaFoto(i) : i.resposta === 'NC'))
   const blocos: { secao: string; lista: Item[] }[] = []
@@ -266,67 +270,73 @@ function Preencher({ id, token, rpc, voltar }: { id: string; token: string; rpc:
   const cor = corCss(corDaFaixa(classe?.rotulo, aud.faixas))
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Barra fixa no topo: dá para sair do checklist de qualquer ponto da lista
           (27/11/2026: "não tenho opção X para sair, tenho que atualizar a página").
           As respostas já ficam salvas a cada toque. */}
-      <div className="sticky top-0 z-20 -mx-4 px-4 py-2 bg-white/95 backdrop-blur border-b border-ink-100 flex items-center gap-2">
-        <button onClick={sair} className="h-10 pl-1 pr-3 -ml-1 rounded-lg flex items-center gap-1 text-sm font-medium text-ink-700 active:bg-ink-100"><ChevronLeft size={20} />Checklists</button>
-        <p className="flex-1 min-w-0 text-xs text-ink-500 truncate text-right">{aud.cliente || aud.titulo}</p>
-        <button onClick={sair} aria-label="Sair do checklist" title="Sair (o que respondeu fica salvo)" className="w-10 h-10 rounded-lg flex items-center justify-center text-ink-600 active:bg-ink-100"><X size={20} /></button>
+      <div className="sticky top-0 z-20 -mx-4 -mt-5 px-2 py-1.5 bg-white/95 backdrop-blur border-b border-line flex items-center gap-1">
+        <button onClick={sair} className="h-11 pl-1 pr-3 rounded-lg flex items-center gap-1 text-sm font-semibold text-ink-700 hover:bg-ink-50 active:bg-ink-50"><ChevronLeft size={20} strokeWidth={1.75} />Checklists</button>
+        <p className="flex-1 min-w-0 text-[13px] text-ink-500 truncate text-right">{aud.cliente || aud.titulo}</p>
+        <button onClick={sair} aria-label="Sair do checklist" title="Sair (o que respondeu fica salvo)" className="btn-icon w-11 h-11"><X size={20} strokeWidth={1.75} /></button>
       </div>
 
-      <div className="card p-4 space-y-3">
+      <section className="card p-4 space-y-4">
         <div>
-          <p className="text-lg font-semibold text-ink-900 leading-tight">{[aud.cliente, aud.unidade].filter(Boolean).join(' · ')}</p>
-          <p className="text-xs text-ink-500">{aud.titulo} · {formatDate(aud.data)}{aud.concessionaria ? ` · ${aud.concessionaria}` : ''}</p>
+          <h2 className="text-[17px] font-semibold text-ink-900 leading-snug">{[aud.cliente, aud.unidade].filter(Boolean).join(' · ')}</h2>
+          <p className="text-[13px] text-ink-500 mt-0.5">{aud.titulo} · {formatDate(aud.data)}{aud.concessionaria ? ` · ${aud.concessionaria}` : ''}</p>
         </div>
-        <div className="flex items-end justify-between">
+        <div className="flex items-end justify-between gap-3 border-t border-line-soft pt-3">
           <div>
-            <p className="text-[11px] text-ink-500">{fechada ? 'Nota final' : 'Nota até agora'}</p>
-            <p className="text-3xl font-semibold tnum" style={{ color: notaFinal == null ? undefined : cor }}>{notaFinal == null ? '–' : `${notaFinal}%`}</p>
+            <p className="lbl">{fechada ? 'Nota final' : 'Nota até agora'}</p>
+            <p className="text-[30px] leading-9 font-semibold tnum" style={{ color: notaFinal == null ? undefined : cor }}>{notaFinal == null ? '–' : `${notaFinal}%`}</p>
           </div>
-          <p className="text-sm font-semibold" style={{ color: cor }}>{classe?.rotulo || ''}</p>
+          <p className="text-sm font-semibold pb-1.5" style={{ color: cor }}>{classe?.rotulo || ''}</p>
         </div>
         {!fechada && (
           <div>
-            <div className="flex justify-between text-[11px] text-ink-500 mb-1"><span>{respondidas} de {resumo.total} respondidas</span><span>{resumo.conformes} C · {resumo.naoConformes} NC · {resumo.na} N/A</span></div>
+            <div className="flex justify-between gap-3 text-[12.5px] text-ink-500 mb-1.5 tnum"><span>{respondidas} de {resumo.total} respondidas</span><span>{resumo.conformes} C · {resumo.naoConformes} NC · {resumo.na} N/A</span></div>
             <div className="h-2 bg-ink-100 rounded-full overflow-hidden"><div className="h-2 bg-primary-600 rounded-full" style={{ width: `${resumo.total ? (100 * respondidas) / resumo.total : 0}%` }} /></div>
           </div>
         )}
         {fechada ? (
-          <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">Finalizado. O escritório confere e gera o relatório em PDF para o cliente.</p>
+          <p className="flex items-start gap-2 rounded-lg bg-[#EAF2ED] px-3 py-2.5 text-[13px] leading-5 text-primary-800">
+            <CheckCircle2 size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />Finalizado. O escritório confere e gera o relatório em PDF para o cliente.
+          </p>
         ) : (
           <>
             <div className="flex gap-3">
               <CampoHora rotulo="Das" valor={(aud.inicio || '').slice(0, 5)} onChange={v => salvarAud({ inicio: v || null })} />
               <CampoHora rotulo="Às" valor={(aud.fim || '').slice(0, 5)} onChange={v => salvarAud({ fim: v || null })} />
             </div>
-            <textarea className="input text-sm" rows={2} placeholder="Observações gerais (saem no relatório)" defaultValue={aud.observacoes || ''}
+            <textarea className="input" rows={2} placeholder="Observações gerais (saem no relatório)" aria-label="Observações gerais" defaultValue={aud.observacoes || ''}
               onBlur={e => e.target.value.trim() !== (aud.observacoes || '') && salvarAud({ observacoes: e.target.value.trim() || null })} />
           </>
         )}
-      </div>
+      </section>
 
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70">
-        {([['todas', `Todas (${resumo.total})`], ['pendentes', `Pendentes (${resumo.pendentes + semFoto})`], ['nc', `NC (${resumo.naoConformes})`]] as const).map(([k, t]) => (
-          <button key={k} onClick={() => setFiltro(k)} className={`flex-1 h-9 rounded-lg text-xs font-medium ${filtro === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
+      {/* Filtro das perguntas (com a contagem de cada um) */}
+      <div className="segmented grid grid-cols-3 w-full" role="group" aria-label="Filtrar perguntas">
+        {([['todas', 'Todas', resumo.total], ['pendentes', 'Pendentes', resumo.pendentes + semFoto], ['nc', 'NC', resumo.naoConformes]] as const).map(([k, t, n]) => (
+          <button key={k} aria-pressed={filtro === k} onClick={() => setFiltro(k)} className="!h-10 justify-center !text-[13.5px]">
+            {t}<span className="seg-count">{n}</span>
+          </button>
         ))}
       </div>
 
-      {blocos.length === 0 ? <div className="card p-6 text-center text-sm text-ink-500">{filtro === 'pendentes' ? 'Nada pendente.' : 'Nada aqui.'}</div> : blocos.map(({ secao, lista }, k) => (
-        <div key={secao + k} className="card overflow-hidden">
-          <div className="px-4 py-2.5 bg-primary-900 text-white text-sm font-semibold">{secao}</div>
-          <div className="divide-y divide-ink-100">
+      {blocos.length === 0 ? <div className="card empty-state"><p className="empty-title">{filtro === 'pendentes' ? 'Nada pendente.' : 'Nada aqui.'}</p></div> : blocos.map(({ secao, lista }, k) => (
+        <section key={secao + k} className="card overflow-hidden">
+          {/* Cabeçalho da seção como o da tabela: rótulo verde em caixa-alta sobre régua dupla */}
+          <h3 className="th !h-auto !whitespace-normal py-2.5 !px-4">{secao}</h3>
+          <div className="divide-y divide-line-soft">
             {lista.map(it => <PerguntaPortal key={it.id} it={it} audId={id} bloqueada={fechada} previas={previas.current} salvar={m => salvarItem(it.id, m)} />)}
           </div>
-        </div>
+        </section>
       ))}
 
       {!fechada && (
-        <div className="space-y-2 pt-2">
-          <button className="btn-primary w-full h-12 text-base" disabled={finalizando} onClick={finalizar}><CheckCircle2 size={18} />{finalizando ? 'Finalizando…' : 'Finalizar checklist'}</button>
-          <button className="w-full h-11 text-sm text-red-600 flex items-center justify-center gap-1.5" onClick={excluir}><Trash2 size={15} />Excluir checklist</button>
+        <div className="space-y-1 pt-1">
+          <button className="btn-primary w-full h-12 text-[15px]" disabled={finalizando} onClick={finalizar}><CheckCircle2 size={18} strokeWidth={1.75} />{finalizando ? 'Finalizando…' : 'Finalizar checklist'}</button>
+          <button className="btn-ghost w-full h-11 !text-red-600 hover:!bg-red-50" onClick={excluir}><Trash2 size={16} strokeWidth={1.75} />Excluir checklist</button>
         </div>
       )}
     </div>
@@ -366,47 +376,48 @@ function PerguntaPortal({ it, audId, bloqueada, previas, salvar }: {
   }
 
   return (
-    <div className={`px-4 py-3 space-y-2.5 ${nc ? 'bg-red-50/60' : ''}`}>
-      <p className="text-[15px] text-ink-900 leading-snug">{it.texto} <span className="text-[11px] font-medium text-ink-400 whitespace-nowrap">(peso {String(it.peso).replace('.', ',')})</span></p>
+    <div className={`px-4 py-3.5 space-y-3 ${nc ? 'bg-red-50/60' : ''}`}>
+      <p className="text-[15px] text-ink-900 leading-[22px]">{it.texto} <span className="text-[12px] font-medium text-ink-500 whitespace-nowrap">(peso {String(it.peso).replace('.', ',')})</span></p>
       {it.foto_obrigatoria && (
-        <p className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${falta ? 'bg-red-100 text-red-700' : it.fotos.length ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-800'}`}>
-          <Camera size={12} />{it.fotos.length ? 'Foto obrigatória · ok' : falta ? 'Foto obrigatória: anexe a foto' : 'Foto obrigatória'}
-        </p>
+        it.fotos.length ? <Pill tom="done">Foto obrigatória · ok</Pill>
+          : falta ? <Pill tom="late">Foto obrigatória: anexe a foto</Pill>
+          : <Pill tom="attention">Foto obrigatória</Pill>
       )}
       <div className="flex items-center gap-2">
         {(['C', 'NC', 'NA'] as const).map(r => {
           const ativo = it.resposta === r
-          const cores = r === 'C' ? 'border-green-600 bg-green-600' : r === 'NC' ? 'border-red-600 bg-red-600' : 'border-ink-500 bg-ink-500'
+          const cores = r === 'C' ? 'border-green-700 bg-green-700' : r === 'NC' ? 'border-red-600 bg-red-600' : 'border-ink-600 bg-ink-600'
           return (
-            <button key={r} type="button" disabled={bloqueada}
+            <button key={r} type="button" disabled={bloqueada} aria-pressed={ativo}
               onClick={() => { salvar({ resposta: ativo ? null : r }); if (r === 'NC' && !ativo) setObsAberta(true) }}
-              className={`h-11 flex-1 rounded-xl border-2 text-sm font-semibold disabled:opacity-70 ${ativo ? `${cores} text-white` : 'border-ink-200 bg-white text-ink-600'}`}>
+              className={`h-11 flex-1 rounded-lg border text-sm font-semibold transition-colors disabled:opacity-70 ${ativo ? `${cores} text-white` : 'border-line bg-white text-ink-700 hover:border-line-strong'}`}>
               {r === 'NA' ? 'N/A' : r}
             </button>
           )
         })}
         {!bloqueada && (
           <>
-            <button type="button" aria-label="Observação" className={`h-11 w-11 shrink-0 rounded-xl border flex items-center justify-center ${obsAberta ? 'border-primary-300 text-primary-800 bg-primary-50' : 'border-ink-200 text-ink-500'}`} onClick={() => setObsAberta(v => !v)}>
-              <MessageSquare size={17} />
+            <button type="button" aria-label="Observação" aria-pressed={obsAberta} className={`h-11 w-11 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${obsAberta ? 'border-primary-700 text-primary-700 bg-primary-50' : 'border-line bg-white text-ink-500 hover:border-line-strong'}`} onClick={() => setObsAberta(v => !v)}>
+              <MessageSquare size={18} strokeWidth={1.75} />
             </button>
-            <button type="button" aria-label="Foto" disabled={enviando} className={`h-11 min-w-[2.75rem] px-2 shrink-0 rounded-xl border flex items-center justify-center gap-1 text-sm font-semibold ${falta ? 'border-red-400 text-red-700 bg-red-50' : 'border-ink-200 text-ink-500'}`} onClick={() => arquivoRef.current?.click()}>
-              {enviando ? <span className="w-4 h-4 border-2 border-ink-300 border-t-ink-600 rounded-full animate-spin" /> : <><Camera size={17} />{it.fotos.length > 0 && it.fotos.length}</>}
+            <button type="button" aria-label="Foto" disabled={enviando} className={`h-11 min-w-[2.75rem] px-2 shrink-0 rounded-lg border flex items-center justify-center gap-1 text-sm font-semibold transition-colors ${falta ? 'border-red-300 text-red-700 bg-red-50' : 'border-line bg-white text-ink-500 hover:border-line-strong'}`} onClick={() => arquivoRef.current?.click()}>
+              {enviando ? <span className="w-4 h-4 border-2 border-ink-300 border-t-ink-600 rounded-full animate-spin" /> : <><Camera size={18} strokeWidth={1.75} />{it.fotos.length > 0 && <span className="tnum">{it.fotos.length}</span>}</>}
             </button>
             <input ref={arquivoRef} type="file" accept="image/*" multiple className="hidden" onChange={e => addFotos(e.target.files)} />
           </>
         )}
       </div>
       {(obsAberta || it.observacao) && (
-        <textarea className="input text-sm" rows={2} disabled={bloqueada} placeholder="Observação (sai no relatório)" defaultValue={it.observacao || ''}
+        <textarea className="input" rows={2} disabled={bloqueada} placeholder="Observação (sai no relatório)" aria-label="Observação" defaultValue={it.observacao || ''}
           onBlur={e => e.target.value.trim() !== (it.observacao || '') && salvar({ observacao: e.target.value.trim() || null })} />
       )}
       {it.fotos.length > 0 && (
         <div className="flex gap-2 flex-wrap">
           {it.fotos.map((f, k) => (
-            <div key={f} className="relative w-16 h-16 rounded-lg overflow-hidden bg-ink-100 border border-ink-200 flex items-center justify-center">
-              {previas.get(f) ? <img src={previas.get(f)} alt="" className="w-full h-full object-cover" /> : <span className="flex flex-col items-center text-[10px] text-ink-500"><Camera size={16} />Foto {k + 1}</span>}
-              {!bloqueada && <button type="button" onClick={() => tirarFoto(f)} className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="Tirar foto"><X size={12} /></button>}
+            <div key={f} className="relative w-16 h-16 rounded-lg overflow-hidden bg-ink-50 border border-line flex items-center justify-center">
+              {previas.get(f) ? <img src={previas.get(f)} alt="" className="w-full h-full object-cover" /> : <span className="flex flex-col items-center gap-0.5 text-[10.5px] text-ink-500"><Camera size={16} strokeWidth={1.75} />Foto {k + 1}</span>}
+              {/* Alvo de toque maior que o X desenhado */}
+              {!bloqueada && <button type="button" onClick={() => tirarFoto(f)} className="absolute top-0 right-0 w-8 h-8 flex items-start justify-end p-1" aria-label="Tirar foto"><span className="w-5 h-5 rounded-full bg-ink-900/70 text-white flex items-center justify-center"><X size={12} strokeWidth={2} /></span></button>}
             </div>
           ))}
         </div>

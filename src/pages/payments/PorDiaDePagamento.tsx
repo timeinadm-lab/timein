@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Check, FileSpreadsheet, FileDown, Copy, CheckCheck, Clock, Paperclip, Upload } from 'lucide-react'
+import { FileSpreadsheet, FileDown, Copy, CheckCheck, Paperclip, Upload, Download, ChevronDown, HelpCircle } from 'lucide-react'
+import { Fatos, Fato, Pill, Stamp } from '../../components/ui/kit'
 import { supabase } from '../../lib/supabase'
 import { formatCurrency, formatDate, hojeISO, corDoAvatar } from '../../lib/utils'
 import { getSignedUrl } from '../../lib/storage'
@@ -21,7 +22,6 @@ export type { AguardandoRH }
 type DadosBanco = { id: string; full_name?: string; cpf?: string | null; pix?: string | null; bank_name?: string | null; bank_agency?: string | null; bank_account?: string | null; bank_account_type?: string | null }
 
 const DIA_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
-const iniciais = (nome: string) => nome.split(' ').filter(Boolean).slice(0, 2).map(s => s[0]).join('').toUpperCase()
 const textoBanco = (b?: DadosBanco | null) => b && (b.bank_name || b.bank_account)
   ? [b.bank_name, b.bank_agency ? `Ag ${b.bank_agency}` : null, b.bank_account ? `${b.bank_account_type === 'Poupança' ? 'CP' : 'CC'} ${b.bank_account}` : null].filter(Boolean).join(' · ')
   : ''
@@ -45,6 +45,9 @@ export default function PorDiaDePagamento({ mes, nomeMes, aguardando, irParaConf
   const navigate = useNavigate()
   const [escolhido, setEscolhido] = useState<ChaveDia | null>(null)
   const [gerando, setGerando] = useState<'' | 'excel' | 'pdf' | 'comprovantes'>('')
+  // Só tela (11/12/2026): os 4 arquivos num botão "Baixar" e a explicação atrás do "?"
+  const [menuBaixar, setMenuBaixar] = useState(false)
+  const [verAjuda, setVerAjuda] = useState(false)
   const { inicio, fim } = limitesDoMes(mes)
   const hoje = hojeISO()
 
@@ -340,61 +343,79 @@ export default function PorDiaDePagamento({ mes, nomeMes, aguardando, irParaConf
     } finally { setGerando('') }
   }
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading) return <p className="text-sm text-ink-500">Carregando…</p>
 
   const pctMes = t.total > 0 ? Math.round((t.pago / t.total) * 100) : 0
 
   return (
-    <div className="space-y-4">
-      {/* Total do mês */}
-      <div className="card p-4 md:p-5">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <p className="text-xs text-ink-500">Sai em {nomeMes}</p>
-            <p className="text-3xl md:text-4xl font-semibold text-ink-900 tnum mt-1 tracking-tight">{formatCurrency(t.total)}</p>
-            <p className="text-xs text-ink-400 mt-0.5">{t.qtd} pagamento{t.qtd !== 1 ? 's' : ''} · {pctMes}% já pago</p>
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            <button onClick={baixarPlanilhaPagar} disabled={!!gerando || !t.qtd} className="btn-primary text-sm"
-              title="Só a planilha (.xlsx): uma aba por dia com nome, PIX, salário, reembolso, ajuda de custo, total e observação. Entra também quem ainda não foi lançado.">
-              <FileSpreadsheet size={16} />{gerando === 'excel' ? 'Gerando…' : 'Planilha para pagar'}
-            </button>
-            <button onClick={baixarComprovantesPdf} disabled={!!gerando || !t.qtd} className="btn-secondary text-sm"
-              title="Os comprovantes dos reembolsos num PDF só, um por página, em ordem de nome. O número do anexo é o mesmo da aba Comprovantes da planilha.">
-              <Paperclip size={16} />{progresso ? `Baixando ${progresso}…` : gerando === 'comprovantes' ? 'Gerando…' : 'Comprovantes (PDF)'}
-            </button>
-            <button onClick={() => baixarLista(null)} disabled={!!gerando || !t.qtd} className="btn-secondary text-sm">
-              <FileDown size={16} />{gerando === 'pdf' ? 'Gerando…' : 'Lista do contador'}
-            </button>
-            <button onClick={baixarExcel} disabled={!!gerando} className="btn-secondary text-sm">
-              <FileSpreadsheet size={16} />{gerando === 'excel' ? 'Gerando…' : 'Planilha do mês'}
-            </button>
-          </div>
+    <div className="space-y-5">
+      {/* Total do mês numa faixa. "Atrasado" só aparece quando tem valor (aprovado pelo Gabriel, 11/12/2026) */}
+      <Fatos>
+        <Fato rotulo={`Sai em ${nomeMes}`} valor={formatCurrency(t.total)}
+          dica={`${t.qtd} pagamento${t.qtd !== 1 ? 's' : ''} · ${pctMes}% já pago`} />
+        <Fato rotulo="Já pago" valor={formatCurrency(t.pago)} tom="done" />
+        <Fato rotulo="Falta pagar" valor={formatCurrency(t.pendente)} />
+        {t.atrasado > 0 && <Fato rotulo="Atrasado" valor={formatCurrency(t.atrasado)} tom="late" />}
+      </Fatos>
+
+      {/* Quem depende do RH já está nos dias, sem botão de pagar. Os 4 arquivos num botão "Baixar" (mesmas funções) */}
+      <div className="toolbar">
+        <div className="min-w-0">
+          {qtdEsperando > 0 && (
+            <Pill tom="attention" className="whitespace-normal">{qtdEsperando} aguardando o RH conferir ({formatCurrency(totalEsperando)})</Pill>
+          )}
         </div>
-        <div className="h-2 rounded-full bg-ink-100 overflow-hidden mt-4">
-          <div className="h-2 rounded-full bg-green-600 transition-all" style={{ width: `${pctMes}%` }} />
-        </div>
-        <div className="grid grid-cols-3 gap-2 mt-3">
-          <div><p className="text-xs text-ink-500">Já pago</p><p className="text-sm md:text-base font-semibold text-green-700 tnum">{formatCurrency(t.pago)}</p></div>
-          <div className="border-l border-ink-100 pl-3"><p className="text-xs text-ink-500">Falta pagar</p><p className="text-sm md:text-base font-semibold text-ink-900 tnum">{formatCurrency(t.pendente)}</p></div>
-          <div className="border-l border-ink-100 pl-3"><p className="text-xs text-ink-500">Atrasado</p><p className={`text-sm md:text-base font-semibold tnum ${t.atrasado > 0 ? 'text-red-600' : 'text-ink-400'}`}>{formatCurrency(t.atrasado)}</p></div>
+        <div className="flex items-center gap-2 ml-auto">
+          <button type="button" className="btn-icon" aria-label="Como funciona o vencimento" title="Como funciona o vencimento"
+            aria-expanded={verAjuda} onClick={() => setVerAjuda(v => !v)}>
+            <HelpCircle size={18} strokeWidth={1.75} />
+          </button>
+          <div className="relative">
+            <button type="button" className="btn-secondary" aria-haspopup="menu" aria-expanded={menuBaixar}
+              disabled={!!gerando} onClick={() => setMenuBaixar(v => !v)}>
+              <Download size={16} strokeWidth={1.75} />{progresso ? `Baixando ${progresso}…` : gerando ? 'Gerando…' : 'Baixar'}
+              <ChevronDown size={14} strokeWidth={1.75} className="text-ink-400" />
+            </button>
+            {menuBaixar && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setMenuBaixar(false)} aria-hidden="true" />
+                <div role="menu" className="absolute right-0 top-full mt-1 z-40 w-64 max-w-[calc(100vw-2rem)] card shadow-lift p-1">
+                  <button type="button" role="menuitem" onClick={() => { setMenuBaixar(false); baixarPlanilhaPagar() }} disabled={!!gerando || !t.qtd}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm font-medium text-ink-800 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Só a planilha (.xlsx): uma aba por dia com nome, PIX, salário, reembolso, ajuda de custo, total e observação. Entra também quem ainda não foi lançado.">
+                    <FileSpreadsheet size={16} strokeWidth={1.75} className="text-ink-500 shrink-0" />{gerando === 'excel' ? 'Gerando…' : 'Planilha para pagar'}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuBaixar(false); baixarComprovantesPdf() }} disabled={!!gerando || !t.qtd}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm font-medium text-ink-800 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    title="Os comprovantes dos reembolsos num PDF só, um por página, em ordem de nome. O número do anexo é o mesmo da aba Comprovantes da planilha.">
+                    <Paperclip size={16} strokeWidth={1.75} className="text-ink-500 shrink-0" />{progresso ? `Baixando ${progresso}…` : gerando === 'comprovantes' ? 'Gerando…' : 'Comprovantes (PDF)'}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuBaixar(false); baixarLista(null) }} disabled={!!gerando || !t.qtd}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm font-medium text-ink-800 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <FileDown size={16} strokeWidth={1.75} className="text-ink-500 shrink-0" />{gerando === 'pdf' ? 'Gerando…' : 'Lista do contador'}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuBaixar(false); baixarExcel() }} disabled={!!gerando}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm font-medium text-ink-800 hover:bg-ink-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <FileSpreadsheet size={16} strokeWidth={1.75} className="text-ink-500 shrink-0" />{gerando === 'excel' ? 'Gerando…' : 'Planilha do mês'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Quem depende do RH já está nos dias, sem botão de pagar */}
-      {qtdEsperando > 0 && (
-        <div className="card p-3 flex items-center gap-3 border-amber-200 bg-amber-50">
-          <Clock size={16} className="text-amber-600 shrink-0" />
-          <p className="text-sm text-amber-900 flex-1">
-            <strong>{qtdEsperando} pagamento{qtdEsperando > 1 ? 's' : ''}</strong> ({formatCurrency(totalEsperando)}) aguardando o RH conferir.
-            Eles já aparecem nos dias, mas só ficam liberados para pagar depois da conferência.
-          </p>
+      {/* A explicação (antes ficava sempre aberta embaixo da lista) */}
+      {verAjuda && (
+        <div className="rounded-lg border border-line bg-white px-4 py-3 text-[13px] leading-5 text-ink-600 space-y-1">
+          <p>Pelo vencimento: a 2ª quinzena da consultoria vence no dia 8 do mês seguinte ao trabalhado e aparece aqui com "trabalho de" o mês dela. Cancelados não entram.</p>
+          <p>Aguardando o RH: eles já aparecem nos dias, mas só ficam liberados para pagar depois da conferência.</p>
         </div>
       )}
 
-      {/* Os 4 dias lado a lado */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+      {/* Os 4 dias lado a lado, todos com a mesma altura */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {grupos.map(g => {
           const ativo = aberto?.chave === g.chave
           const pagos = g.itens.length - g.qtdPendentes
@@ -402,21 +423,21 @@ export default function PorDiaDePagamento({ mes, nomeMes, aguardando, irParaConf
           const tudoPago = g.itens.length > 0 && g.qtdPendentes === 0
           const data = dataDoGrupo(g)
           return (
-            <button key={g.chave} onClick={() => setEscolhido(g.chave)}
-              className={`card p-3.5 text-left transition-all ${ativo ? 'ring-2 ring-primary-600 border-primary-600' : 'hover:border-ink-300'} ${g.itens.length === 0 ? 'opacity-60' : ''}`}>
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-sm font-semibold text-ink-900">{g.titulo}</p>
-                {tudoPago ? <span className="text-[10px] font-semibold text-green-700 flex items-center gap-0.5"><CheckCheck size={12} />pago</span>
-                  : g.atrasado > 0 ? <span className="text-[10px] font-semibold text-red-600">atrasado</span>
-                  : data && data === hoje ? <span className="text-[10px] font-semibold text-amber-700">hoje</span> : null}
-              </div>
-              <p className="text-[11px] text-ink-400">{data ? `${DIA_SEMANA[new Date(data + 'T12:00:00').getDay()]}, ${formatDate(data)}` : 'outros dias'}</p>
-              <p className="text-lg font-semibold text-ink-900 tnum mt-2 leading-none">{formatCurrency(g.total)}</p>
-              <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden mt-2">
-                <div className="h-1.5 rounded-full bg-green-600" style={{ width: `${pct}%` }} />
-              </div>
-              <p className="text-[11px] text-ink-500 mt-1">{g.itens.length === 0 ? 'nada neste dia' : `${pagos} de ${g.itens.length} pago${g.itens.length > 1 ? 's' : ''}`}</p>
-              {esperandoRH(g).length > 0 && <p className="text-[11px] text-amber-700">{esperandoRH(g).length} aguardando RH</p>}
+            <button key={g.chave} type="button" onClick={() => setEscolhido(g.chave)} aria-pressed={ativo}
+              className={`card p-3.5 md:p-4 text-left flex flex-col h-full ${ativo ? 'border-primary-700 bg-primary-50' : 'card-interactive'} ${g.itens.length === 0 ? 'opacity-60' : ''}`}>
+              <span className="flex items-start justify-between gap-2 min-h-[22px]">
+                <span className="text-[15px] leading-[22px] font-semibold text-ink-900">{g.titulo}</span>
+                {tudoPago ? <Pill tom="done" className="text-xs">pago</Pill>
+                  : g.atrasado > 0 ? <Pill tom="late" className="mt-0.5">atrasado</Pill>
+                  : data && data === hoje ? <Pill tom="today" className="text-xs">hoje</Pill> : null}
+              </span>
+              <span className="text-xs text-ink-500">{data ? `${DIA_SEMANA[new Date(data + 'T12:00:00').getDay()]}, ${formatDate(data)}` : 'outros dias'}</span>
+              <span className="mt-3 text-lg font-semibold text-ink-900 tnum leading-none">{formatCurrency(g.total)}</span>
+              <span className="block h-1 rounded-full bg-ink-100 overflow-hidden mt-2.5">
+                <span className="block h-1 rounded-full bg-primary-700" style={{ width: `${pct}%` }} />
+              </span>
+              <span className="text-xs text-ink-500 mt-1.5">{g.itens.length === 0 ? 'nada neste dia' : `${pagos} de ${g.itens.length} pago${g.itens.length > 1 ? 's' : ''}`}</span>
+              {esperandoRH(g).length > 0 && <Pill tom="attention" className="text-xs mt-1">{esperandoRH(g).length} aguardando RH</Pill>}
             </button>
           )
         })}
@@ -424,86 +445,103 @@ export default function PorDiaDePagamento({ mes, nomeMes, aguardando, irParaConf
 
       {/* Lista do dia escolhido */}
       {aberto && (
-        <div className="card overflow-hidden">
-          <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <p className="text-base font-semibold text-ink-900">
+        <section className="card overflow-hidden">
+          <div className="card-head">
+            <div className="min-w-0">
+              <h2 className="text-[15px] leading-[22px] font-semibold text-ink-900">
                 {aberto.titulo}
                 {dataDoGrupo(aberto) && <span className="text-sm font-normal text-ink-500"> · {DIA_SEMANA[new Date(dataDoGrupo(aberto)! + 'T12:00:00').getDay()]}, {formatDate(dataDoGrupo(aberto)!)}</span>}
-              </p>
-              <p className="text-xs text-ink-500">
+              </h2>
+              <p className="text-xs text-ink-500 mt-0.5">
                 {aberto.itens.length} pagamento{aberto.itens.length !== 1 ? 's' : ''}
-                {aberto.pendente > 0 && <> · falta pagar <strong className="text-ink-800">{formatCurrency(aberto.pendente)}</strong></>}
-                {aberto.pago > 0 && <> · pago <span className="text-green-700">{formatCurrency(aberto.pago)}</span></>}
+                {aberto.pendente > 0 && <> · falta pagar <strong className="text-ink-800 tnum">{formatCurrency(aberto.pendente)}</strong></>}
+                {aberto.pago > 0 && <> · pago <span className="text-primary-700 tnum">{formatCurrency(aberto.pago)}</span></>}
               </p>
             </div>
             {aberto.itens.length > 0 && (
-              <div className="flex gap-2">
-                <button className="btn-secondary text-xs" disabled={!!gerando} onClick={() => baixarLista(aberto)}><FileDown size={14} />Lista deste dia</button>
+              <div className="flex gap-2 flex-wrap">
+                <button className="btn-secondary btn-sm" disabled={!!gerando} onClick={() => baixarLista(aberto)}><FileDown size={14} strokeWidth={1.75} />Lista deste dia</button>
                 {aberto.itens.filter(p => p.status !== 'Pago' && !p.aguardando).length > 1 && (
-                  <button className="btn-secondary text-xs" disabled={pagarVarios.isPending} onClick={() => pagarTodos(aberto)}><CheckCheck size={14} />Pagar todos</button>
+                  <button className="btn-secondary btn-sm" disabled={pagarVarios.isPending} onClick={() => pagarTodos(aberto)}><CheckCheck size={14} strokeWidth={1.75} />Pagar todos</button>
                 )}
               </div>
             )}
           </div>
           {aberto.itens.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-ink-500">Nada com vencimento {aberto.chave === 'avulso' ? 'em outros dias' : 'neste dia'}.</p>
+            <p className="px-4 py-10 text-center text-sm text-ink-500">Nada com vencimento {aberto.chave === 'avulso' ? 'em outros dias' : 'neste dia'}.</p>
           ) : (
-            <div className="divide-y divide-ink-100">
-              {aberto.itens.map(p => {
-                const pago = p.status === 'Pago'
-                const atrasado = !pago && !p.aguardando && p.due_date < hoje
-                const nome = pessoa(p)
-                const b = banco(p)
-                const contaBanco = textoBanco(b)
-                return (
-                  <div key={p.id} className={`flex items-start gap-3 px-4 py-3 ${pago ? 'bg-green-50/30' : ''}`}>
-                    <span className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${nome ? corDoAvatar(nome) : 'bg-ink-100 text-ink-500'}`}>
-                      {nome ? iniciais(nome) : '—'}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      {nome && p.employee_id ? (
-                        <button className="text-sm font-semibold text-ink-900 hover:underline text-left" title="Abrir a jornada"
-                          onClick={() => navigate(`/jornada?pessoa=${p.employee_id}&mes=${p.reference_month || mes}`)}>{nome}</button>
-                      ) : <p className="text-sm font-semibold text-ink-900">{p.description}</p>}
-                      <p className="text-[11px] text-ink-500 truncate">
-                        {[cliente(p), aberto.chave === 'avulso' ? `vence ${formatDate(p.due_date)}` : null,
-                          p.reference_month && p.reference_month !== mes ? `trabalho de ${mesCurto(p.reference_month)}` : null,
-                          nome ? p.description : p.category].filter(Boolean).join(' · ')}
-                      </p>
-                      {/* O que o contador precisa para pagar */}
-                      {(b?.pix || contaBanco) ? (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
-                          {b?.pix && (
-                            <button onClick={() => copiar(b.pix!)} className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-800 bg-primary-50 rounded px-1.5 py-0.5 hover:bg-primary-100" title="Copiar a chave PIX">
-                              PIX {b.pix} <Copy size={11} />
-                            </button>
-                          )}
-                          {contaBanco && <span className="text-[11px] text-ink-500">{contaBanco}</span>}
-                        </div>
-                      ) : nome ? <p className="text-[11px] text-amber-700 mt-1">Sem PIX e sem conta no cadastro</p> : null}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className={`text-base font-semibold tnum ${pago ? 'text-green-700' : p.aguardando ? 'text-ink-400' : atrasado ? 'text-red-600' : 'text-ink-900'}`}>{formatCurrency(Number(p.amount) || 0)}</p>
-                      {pago
-                        ? <><p className="text-[11px] text-green-700 flex items-center justify-end gap-1 mt-1"><Check size={12} />pago{p.paid_at ? ` ${formatDate(String(p.paid_at).slice(0, 10))}` : ''}</p>
-                            <Comprovante p={p} /></>
-                        : p.aguardando
-                        ? <button className="mt-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 hover:bg-amber-100" onClick={p.aguardando.irPara}
-                            title={p.aguardando.motivo}>Aguardando RH →</button>
-                        : <button className={`mt-1 text-xs py-1.5 px-3 ${atrasado ? 'btn-danger' : 'btn-primary'}`} disabled={pagarVarios.isPending} onClick={() => pagar(p)}>{atrasado ? 'Pagar (atrasado)' : 'Pagar'}</button>}
-                    </div>
-                  </div>
-                )
-              })}
+            <div className="md:overflow-x-auto">
+              <table className="rtable">
+                <thead>
+                  <tr>
+                    <th>Colaborador</th>
+                    <th>PIX / conta</th>
+                    <th className="num">Valor</th>
+                    <th className="actions">Situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {aberto.itens.map(p => {
+                    const pago = p.status === 'Pago'
+                    const atrasado = !pago && !p.aguardando && p.due_date < hoje
+                    const nome = pessoa(p)
+                    const b = banco(p)
+                    const contaBanco = textoBanco(b)
+                    return (
+                      <tr key={p.id} className={pago ? 'row-done' : atrasado ? 'row-late' : ''}>
+                        <td data-label="">
+                          <div className="min-w-0">
+                            {nome && p.employee_id ? (
+                              <button className="font-semibold text-ink-900 hover:underline text-left" title="Abrir a jornada"
+                                onClick={() => navigate(`/jornada?pessoa=${p.employee_id}&mes=${p.reference_month || mes}`)}>{nome}</button>
+                            ) : <p className="font-semibold text-ink-900">{p.description}</p>}
+                            <p className="text-xs font-normal text-ink-500">
+                              {[cliente(p), aberto.chave === 'avulso' ? `vence ${formatDate(p.due_date)}` : null,
+                                p.reference_month && p.reference_month !== mes ? `trabalho de ${mesCurto(p.reference_month)}` : null,
+                                nome ? p.description : p.category].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                        </td>
+                        {/* O que o contador precisa para pagar */}
+                        <td data-label="PIX / conta">
+                          <div className="min-w-0">
+                            {(b?.pix || contaBanco) ? (
+                              <div className="flex flex-wrap items-center justify-end md:justify-start gap-x-3 gap-y-1">
+                                {b?.pix && (
+                                  <button onClick={() => copiar(b.pix!)} className="inline-flex items-center gap-1 text-xs font-medium text-primary-800 bg-primary-50 rounded px-1.5 py-0.5 hover:bg-primary-100 break-all text-left" title="Copiar a chave PIX">
+                                    PIX {b.pix} <Copy size={11} className="shrink-0" />
+                                  </button>
+                                )}
+                                {contaBanco && <span className="text-xs text-ink-500">{contaBanco}</span>}
+                              </div>
+                            ) : nome ? <span className="text-xs text-amber-700">Sem PIX e sem conta no cadastro</span> : null}
+                          </div>
+                        </td>
+                        <td data-label="Valor" className="num">
+                          {p.aguardando
+                            ? <span className="stamp stamp-plain text-ink-400">{formatCurrency(Number(p.amount) || 0)}</span>
+                            : <Stamp>{formatCurrency(Number(p.amount) || 0)}</Stamp>}
+                        </td>
+                        <td data-label="Situação" className="actions">
+                          <div className="inline-flex flex-col items-end gap-1">
+                            {pago
+                              ? <><Pill tom="done" className="text-xs">pago{p.paid_at ? ` ${formatDate(String(p.paid_at).slice(0, 10))}` : ''}</Pill>
+                                  <Comprovante p={p} /></>
+                              : p.aguardando
+                              ? <button className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-amber-50" onClick={p.aguardando.irPara}
+                                  title={p.aguardando.motivo}><Pill tom="attention" className="text-xs">Aguardando RH →</Pill></button>
+                              : <button className={`btn-sm ${atrasado ? 'btn-danger' : 'btn-primary'}`} disabled={pagarVarios.isPending} onClick={() => pagar(p)}>{atrasado ? 'Pagar (atrasado)' : 'Pagar'}</button>}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-        </div>
+        </section>
       )}
-
-      <p className="text-[11px] text-ink-400 px-1">
-        Pelo vencimento: a 2ª quinzena da consultoria vence no dia 8 do mês seguinte ao trabalhado e aparece aqui com "trabalho de" o mês dela. Cancelados não entram.
-      </p>
     </div>
   )
 }
@@ -531,9 +569,9 @@ function Comprovante({ p }: { p: Saida }) {
   return (
     <>
       {p.comprovante_url
-        ? <button className="mt-1 text-[11px] text-primary-700 inline-flex items-center gap-1 hover:underline" onClick={ver}><Paperclip size={11} />comprovante</button>
-        : <button className="mt-1 text-[11px] text-ink-500 inline-flex items-center gap-1 hover:text-primary-700" disabled={enviando} onClick={() => ref.current?.click()}>
-            <Upload size={11} />{enviando ? 'enviando…' : 'anexar comprovante'}</button>}
+        ? <button className="text-xs font-medium text-primary-700 inline-flex items-center gap-1 hover:underline" onClick={ver}><Paperclip size={12} strokeWidth={1.75} />comprovante</button>
+        : <button className="text-xs text-ink-500 inline-flex items-center gap-1 hover:text-primary-700" disabled={enviando} onClick={() => ref.current?.click()}>
+            <Upload size={12} strokeWidth={1.75} />{enviando ? 'enviando…' : 'anexar comprovante'}</button>}
       <input ref={ref} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => anexar(e.target.files?.[0])} />
     </>
   )

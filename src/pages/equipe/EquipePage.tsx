@@ -5,10 +5,13 @@ import toast from 'react-hot-toast'
 import { ChevronLeft, ChevronRight, FileDown, Plus, Trash2, FileText, Check, X, Pencil, Repeat } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
-import { formatCurrency, formatDate, corDoAvatar, hojeISO, formatLocalTime } from '../../lib/utils'
+import { formatCurrency, formatDate, hojeISO, formatLocalTime } from '../../lib/utils'
 import { getSignedUrl } from '../../lib/storage'
 import { SignedLink } from '../../components/ui/SignedFile'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { SkeletonRows } from '../../components/ui/Skeleton'
+import { PageHeader, Fatos, Fato, Pill, Stamp, Segmentos } from '../../components/ui/kit'
+import type { Tom } from '../../components/ui/kit'
 import { comprimirImagem, miniaturaJpeg } from '../../lib/imagem'
 import {
   periodoDe, andarPeriodo, saldoDoCaixa, textoDoSaldo, ROTULO_PAPEL, ROTULO_TIPO_CAIXA,
@@ -48,11 +51,19 @@ type InicialVisita = {
 }
 type Dados = { perfis: Perfil[]; atividades: Atividade[]; compromissos: Compromisso[]; supervisoes: Supervisao[]; caixa: LancamentoCaixa[]; caixaErro: boolean; visitas: VisitaEquipe[]; visitasErro: boolean }
 
-const COR_SITUACAO: Record<SituacaoVisitaEquipe, string> = {
-  programada: 'bg-sky-50 text-sky-700', sem_horario: 'bg-amber-50 text-amber-700', realizada: 'bg-green-50 text-green-700',
-  pendente: 'bg-amber-50 text-amber-700', aprovada: 'bg-green-50 text-green-700', recusada: 'bg-red-50 text-red-700',
+// Situação com o tom do sistema (DESIGN.md): uma cor = um significado.
+// Programada fica sem tom (bolinha vazia); recusada não tem efeito (cinza).
+const TOM_SITUACAO: Record<SituacaoVisitaEquipe, Tom | undefined> = {
+  programada: undefined, sem_horario: 'attention', realizada: 'done',
+  pendente: 'attention', aprovada: 'done', recusada: 'muted',
 }
-const COR_TIPO: Record<TipoVisitaEquipe, string> = { visita: 'bg-emerald-50 text-emerald-800', supervisao: 'bg-teal-50 text-teal-800' }
+// Botões só-ícone das linhas: 32px no computador, 40px no celular
+const ICONE = 'btn-icon w-8 h-8 max-md:w-10 max-md:h-10'
+// Escolha em grade nas janelas: a mesma cara do .segmented, com botões de 40px
+const GRADE_ESCOLHA = 'grid gap-0.5 p-0.5 rounded-lg border border-line bg-ground'
+const opcaoEscolha = (on: boolean) =>
+  `h-10 px-1 rounded-md text-[13px] leading-tight transition-colors ${on ? 'bg-white text-ink-900 font-semibold ring-1 ring-line' : 'font-medium text-ink-500 hover:text-ink-900'}`
+const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const situacao = (v: VisitaEquipe) => situacaoDaVisitaEquipe(v, hojeISO())
 // A própria pessoa corrige e apaga enquanto não foi decidida (paga) — a não paga, sempre
 const editavel = (v: VisitaEquipe) => v.status === 'pendente' || v.status === 'registrada'
@@ -75,6 +86,9 @@ const hora = (ts: string) => formatLocalTime(ts)
 // checked_in_at é carimbo real (com fuso): converte para o horário do aparelho
 const horaReal = (ts: string) => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) // fuso-ok: carimbo real
 const situacaoSup = (s: Supervisao) => s.status === 'nao_realizada' ? 'Não realizada' : s.status === 'agendada' ? 'Agendada' : 'Realizada'
+const tomSup = (s: Supervisao): Tom | undefined => situacaoSup(s) === 'Realizada' ? 'done' : situacaoSup(s) === 'Não realizada' ? 'late' : undefined
+const tomCompromisso = (status?: string | null): Tom | undefined =>
+  /realiz/i.test(status || '') ? 'done' : /falt/i.test(status || '') ? 'late' : /cancel/i.test(status || '') ? 'muted' : undefined
 const doUsuario = (c: Compromisso, uid: string) => c.recruiter_id === uid || (c.participant_ids || []).includes(uid)
 
 /** Tudo do período — de todo mundo (lista da chefia) ou de uma pessoa */
@@ -148,74 +162,106 @@ export default function EquipePage() {
     setParams(q)
   }
 
+  // Período do relatório e das listas (vai na barra logo abaixo do título)
+  const controles = (
+    <div className="flex items-center gap-2 flex-wrap max-md:[&_.segmented>button]:h-10">
+      <Segmentos<TipoPeriodo> rotulo="Período do relatório e das listas" valor={tipo}
+        opcoes={[{ valor: 'semana', rotulo: 'Semana' }, { valor: 'mes', rotulo: 'Mês' }]}
+        onChange={k => ir({ periodo: k === 'mes' ? 'mes' : null, ref: periodo.ini })} />
+      <div className="inline-flex items-center rounded-lg border border-line bg-white">
+        <button className="btn-icon max-md:w-11 max-md:h-11" aria-label="Período anterior" onClick={() => ir({ ref: andarPeriodo(periodo, -1).ini })}><ChevronLeft size={16} strokeWidth={1.75} /></button>
+        <span className="px-1 text-sm font-medium text-ink-900 text-center tnum sm:min-w-[13rem]">
+          <span className="sm:hidden">{maiuscula(periodo.curto)}</span>
+          <span className="hidden sm:inline">{maiuscula(periodo.rotulo)}</span>
+        </span>
+        <button className="btn-icon max-md:w-11 max-md:h-11" aria-label="Próximo período" onClick={() => ir({ ref: andarPeriodo(periodo, 1).ini })}><ChevronRight size={16} strokeWidth={1.75} /></button>
+      </div>
+    </div>
+  )
+
+  // O título fica com cada tela (a da pessoa mostra o nome dela quando a contabilidade abre)
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <p className="eyebrow mb-1">{chefia ? 'Operação' : 'Pessoal'}</p>
-          <h1 className="page-title">{chefia && !pessoa ? 'Equipe' : 'Meu trabalho'}</h1>
-          <p className="text-sm text-ink-500 mt-1">Seu calendário com atividades, reuniões, visitas e supervisões — e o relatório para entregar à chefe.</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex rounded-xl border border-ink-200 bg-white p-0.5" title="Período do relatório e das listas">
-            {(['semana', 'mes'] as const).map(k => (
-              <button key={k} onClick={() => ir({ periodo: k === 'mes' ? 'mes' : null, ref: periodo.ini })}
-                className={`px-3 py-1.5 text-sm rounded-lg ${tipo === k ? 'bg-ink-900 text-white' : 'text-ink-600'}`}>{k === 'semana' ? 'Semana' : 'Mês'}</button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1 card p-1">
-            <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Anterior" onClick={() => ir({ ref: andarPeriodo(periodo, -1).ini })}><ChevronLeft size={16} /></button>
-            <span className="px-2 text-sm font-medium text-ink-800 min-w-[10rem] text-center first-letter:uppercase">{periodo.rotulo}</span>
-            <button className="p-2 rounded-lg hover:bg-ink-100" aria-label="Próximo" onClick={() => ir({ ref: andarPeriodo(periodo, 1).ini })}><ChevronRight size={16} /></button>
-          </div>
-        </div>
-      </div>
-
       {chefia && !pessoa
-        ? <ListaEquipe periodo={periodo} abrir={id => ir({ pessoa: id })} />
+        ? <ListaEquipe periodo={periodo} controles={controles} abrir={id => ir({ pessoa: id })} />
         : pessoa
-          ? <PerfilEquipe uid={pessoa} periodo={periodo} proprio={pessoa === profile?.id} chefia={chefia} voltar={chefia ? () => ir({ pessoa: null }) : undefined} />
-          : <p className="text-sm text-ink-500">Carregando…</p>}
+          ? <PerfilEquipe uid={pessoa} periodo={periodo} controles={controles} proprio={pessoa === profile?.id} chefia={chefia} voltar={chefia ? () => ir({ pessoa: null }) : undefined} />
+          : <><PageHeader title="Meu trabalho" /><div className="toolbar">{controles}</div><SkeletonRows count={4} /></>}
     </div>
   )
 }
 
 // ── Lista (chefia) ────────────────────────────────────────────────────────
-function ListaEquipe({ periodo, abrir }: { periodo: Periodo; abrir: (id: string) => void }) {
+function ListaEquipe({ periodo, controles, abrir }: { periodo: Periodo; controles: React.ReactNode; abrir: (id: string) => void }) {
   const { data, isLoading, error } = useQuery({ queryKey: ['equipe', periodo.ini, periodo.fim], queryFn: () => carregar(periodo) })
   const membros = useMemo(() => (data?.perfis || []).filter(p => p.role !== 'contabilidade'), [data])
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
-  if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
+  // Zero fica apagado na tabela: a coluna continua, o olho vai para o que tem
+  const fraco = (n: number) => (n === 0 ? 'text-ink-400' : undefined)
   return (
-    <div className="card divide-y divide-ink-100 overflow-hidden">
-      {membros.map(m => {
-        const r = resumoDe(data, m.id, periodo)
-        return (
-          <button key={m.id} onClick={() => abrir(m.id)} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/70">
-            <span className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${corDoAvatar(m.full_name)}`}>{iniciais(m.full_name)}</span>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-ink-900 truncate">{m.full_name}</p>
-              <p className="text-xs text-ink-500">
-                {ROTULO_PAPEL[m.role] || m.role}
-                {r.visitasPendentes > 0 && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">{r.visitasPendentes} visita{r.visitasPendentes > 1 ? 's' : ''} para aprovar</span>}
-              </p>
-            </div>
-            <div className="hidden sm:grid grid-cols-5 gap-4 text-center shrink-0">
-              {([['Atividades', `${r.feitas}/${r.atividades.length}`], ['Reuniões', r.compromissos.length], ['Supervisões', r.supReal], ['Visitas', r.visitas.length], ['Compras', formatCurrency(r.movPeriodo.gasto)]] as const).map(([t, v]) => (
-                <div key={t}><p className="text-sm font-semibold text-ink-900 tnum">{v}</p><p className="text-[10px] text-ink-400">{t}</p></div>
-              ))}
-            </div>
-            <p className="sm:hidden text-xs text-ink-600 tnum shrink-0">{r.feitas}/{r.atividades.length} ativ.</p>
-          </button>
-        )
-      })}
-      {membros.length === 0 && <p className="px-4 py-6 text-sm text-ink-500 text-center">Ninguém na equipe ainda.</p>}
-    </div>
+    <>
+      <PageHeader title="Equipe" />
+      <div className="toolbar">{controles}</div>
+      {error ? <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
+        : isLoading || !data ? <SkeletonRows count={5} />
+        : membros.length === 0 ? <div className="card empty-state"><p className="empty-title">Ninguém na equipe ainda.</p></div>
+        : (
+          <div className="card overflow-hidden">
+            <table className="rtable">
+              <thead>
+                <tr>
+                  <th>Pessoa</th>
+                  <th className="num">Atividades</th>
+                  <th className="num">Reuniões</th>
+                  <th className="num">Supervisões</th>
+                  <th className="num">Visitas</th>
+                  <th className="num">Compras</th>
+                </tr>
+              </thead>
+              <tbody>
+                {membros.map(m => {
+                  const r = resumoDe(data, m.id, periodo)
+                  return (
+                    <tr key={m.id} className="cursor-pointer" onClick={() => abrir(m.id)}>
+                      <td data-label="">
+                        <button onClick={e => { e.stopPropagation(); abrir(m.id) }} className="flex items-center gap-3 min-w-0 text-left">
+                          <span className="w-9 h-9 rounded-full bg-ink-100 text-ink-700 flex items-center justify-center text-xs font-semibold shrink-0">{iniciais(m.full_name)}</span>
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-ink-900 truncate">{m.full_name}</span>
+                            <span className="block text-xs font-normal text-ink-500">{ROTULO_PAPEL[m.role] || m.role}</span>
+                            {r.visitasPendentes > 0 && <Pill tom="attention" className="mt-1 text-xs">{r.visitasPendentes} visita{r.visitasPendentes > 1 ? 's' : ''} para aprovar</Pill>}
+                          </span>
+                        </button>
+                      </td>
+                      <td data-label="Atividades" className={`num ${fraco(r.atividades.length) || ''}`}>{r.feitas}/{r.atividades.length}</td>
+                      <td data-label="Reuniões" className={`num ${fraco(r.compromissos.length) || ''}`}>{r.compromissos.length}</td>
+                      <td data-label="Supervisões" className={`num ${fraco(r.supReal) || ''}`}>{r.supReal}</td>
+                      <td data-label="Visitas" className={`num ${fraco(r.visitas.length) || ''}`}>{r.visitas.length}</td>
+                      <td data-label="Compras" className="num">
+                        {r.movPeriodo.gasto > 0 ? <Stamp>{formatCurrency(r.movPeriodo.gasto)}</Stamp> : <span className="text-ink-400">{formatCurrency(0)}</span>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+    </>
   )
 }
 
 // ── Perfil de uma pessoa ──────────────────────────────────────────────────
-function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; periodo: Periodo; proprio: boolean; voltar?: () => void; chefia: boolean }) {
+type Aba = 'calendario' | 'visitas' | 'atividades' | 'reunioes' | 'supervisoes' | 'compras'
+const ABAS: { k: Aba; t: string }[] = [
+  { k: 'calendario', t: 'Calendário' },
+  { k: 'visitas', t: 'Visitas e supervisões' },
+  { k: 'atividades', t: 'Atividades' },
+  { k: 'reunioes', t: 'Reuniões' },
+  { k: 'supervisoes', t: 'Supervisões da agenda' },
+  { k: 'compras', t: 'Compras' },
+]
+
+function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { uid: string; periodo: Periodo; controles: React.ReactNode; proprio: boolean; voltar?: () => void; chefia: boolean }) {
   const { profile } = useAuth()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -235,6 +281,8 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
   const [recusando, setRecusando] = useState<{ id: string; motivo: string } | null>(null)
   const [comFotos, setComFotos] = useState(true)
   const [gerando, setGerando] = useState(false)
+  // Uma área por vez (repaginação 12/2026): o calendário abre primeiro; o resto fica nas abas
+  const [aba, setAba] = useState<Aba>('calendario')
 
   // Cadastro de colaborador para o pagamento sair com nome, PIX e banco (só a chefia liga)
   const { data: colaboradores = [] } = useQuery({
@@ -301,8 +349,11 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
     onError: (e: Error) => toast.error(e.message),
   })
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
-  if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
+  const voltarBtn = voltar
+    ? <button onClick={voltar} className="btn-ghost btn-sm -ml-2.5 max-md:h-10"><ChevronLeft size={16} strokeWidth={1.75} />Equipe</button>
+    : undefined
+  if (error) return <><PageHeader title={proprio ? 'Meu trabalho' : 'Equipe'} voltar={voltarBtn} /><div className="notice notice-late">Não carregou: {(error as Error).message}</div></>
+  if (isLoading || !data) return <><PageHeader title={proprio ? 'Meu trabalho' : 'Equipe'} voltar={voltarBtn} /><div className="toolbar">{controles}</div><SkeletonRows count={4} /></>
 
   const perfil = data.perfis.find(p => p.id === uid)
   const nome = perfil?.full_name || 'Pessoa'
@@ -355,193 +406,305 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
     } finally { setGerando(false) }
   }
 
+  const naoFeitas = r.atividades.filter(a => a.done === false).length
+  const saldo = r.saldoAgora.saldo
+  const temCaixa = r.movPeriodo.gasto > 0 || Math.abs(saldo) > 0.004
+  const temFatos = r.atividades.length > 0 || r.compromissos.length > 0 || r.visitas.length > 0 || r.supervisoes.length > 0 || temCaixa
+
   return (
-    <div className="space-y-4">
-      {/* Pessoa + ações */}
-      <div className="card p-4 flex items-center gap-3 flex-wrap">
-        {voltar && <button onClick={voltar} className="btn-ghost p-2 -ml-2" aria-label="Equipe"><ChevronLeft size={18} /></button>}
-        <span className={`w-11 h-11 rounded-full flex items-center justify-center text-sm font-semibold shrink-0 ${corDoAvatar(nome)}`}>{iniciais(nome)}</span>
-        <div className="flex-1 min-w-[9rem]">
-          <p className="text-lg font-semibold text-ink-900 leading-tight">{nome}</p>
-          <p className="text-xs text-ink-500">{papel}</p>
-        </div>
-        {podeRegistrar && <button className="btn-secondary text-sm" onClick={() => setRegistrandoVisita({})}><Plus size={15} />Registrar</button>}
-        <label className="flex items-center gap-1.5 text-xs text-ink-600">
-          <input type="checkbox" checked={comFotos} onChange={e => setComFotos(e.target.checked)} /> fotos dos comprovantes
-        </label>
-        <button className="btn-primary text-sm" disabled={gerando} onClick={baixar}><FileDown size={15} />{gerando ? 'Gerando…' : 'Baixar relatório'}</button>
+    <div className="space-y-5">
+      <PageHeader
+        voltar={voltarBtn}
+        title={proprio ? 'Meu trabalho' : nome}
+        subtitle={proprio ? undefined : papel}
+        actions={<>
+          {podeRegistrar && <button className="btn-secondary" onClick={() => setRegistrandoVisita({})}><Plus size={16} strokeWidth={1.75} />Registrar</button>}
+          <label className="inline-flex items-center gap-2 h-9 max-md:h-11 px-1 text-[13px] text-ink-600 cursor-pointer select-none">
+            <input type="checkbox" className="w-4 h-4 accent-primary-700" checked={comFotos} onChange={e => setComFotos(e.target.checked)} />
+            fotos dos comprovantes
+          </label>
+          <button className="btn-primary" disabled={gerando} onClick={baixar}><FileDown size={16} strokeWidth={1.75} />{gerando ? 'Gerando…' : 'Baixar relatório'}</button>
+        </>}
+      />
+      <div className="toolbar">{controles}</div>
+
+      {/* Resumo do período: só o que tem número; tocar abre a aba */}
+      {temFatos && (
+        <Fatos>
+          {r.atividades.length > 0 && (
+            <Fato rotulo="Atividades" valor={`${r.feitas} de ${r.atividades.length}`} dica="feitas" onClick={() => setAba('atividades')} />
+          )}
+          {r.compromissos.length > 0 && (
+            <Fato rotulo="Reuniões e compromissos" valor={r.compromissos.length} dica="no período" onClick={() => setAba('reunioes')} />
+          )}
+          {r.visitas.length > 0 && (
+            <Fato rotulo="Visitas e supervisões" valor={r.visitas.length} tom={r.visitasPendentes ? 'attention' : undefined}
+              dica={[r.minutosVisitas ? `${horasTexto(r.minutosVisitas)} registradas` : 'registradas', r.visitasPendentes ? `${r.visitasPendentes} aguardando aprovação` : null].filter(Boolean).join(' · ')}
+              onClick={() => setAba('visitas')} />
+          )}
+          {r.supervisoes.length > 0 && (
+            <Fato rotulo="Supervisões (agenda)" valor={r.supReal} dica={`realizada${r.supReal === 1 ? '' : 's'} de ${r.supervisoes.length}`} onClick={() => setAba('supervisoes')} />
+          )}
+          {temCaixa && (
+            <Fato rotulo="Compras" valor={formatCurrency(r.movPeriodo.gasto)}
+              dica={<span className={saldo < -0.004 ? 'font-medium text-amber-700' : undefined}>{textoDoSaldo(saldo, formatCurrency)}</span>}
+              onClick={() => setAba('compras')} />
+          )}
+        </Fatos>
+      )}
+
+      <div className="tabbar" role="tablist" aria-label="Seções">
+        {ABAS.map(a => (
+          <button key={a.k} type="button" role="tab" aria-selected={aba === a.k} onClick={() => setAba(a.k)}
+            className={`tab ${aba === a.k ? 'tab-on' : ''}`}>{a.t}</button>
+        ))}
       </div>
 
       {/* Calendário grande do mês: tudo da pessoa */}
-      <MeuCalendario uid={uid} periodo={periodo} nomeCliente={nomeCliente}
-        registrar={podeRegistrar ? ini => setRegistrandoVisita(ini) : undefined}
-        apagar={proprio ? pedirApagar : undefined} marcar={proprio ? (id, v) => marcarAtividade.mutate({ id, v }) : undefined} />
-
-      {/* Resumo do período */}
-      <div className="card grid grid-cols-2 md:grid-cols-5 divide-x divide-ink-100 overflow-hidden">
-        {([
-          ['Atividades', `${r.feitas} de ${r.atividades.length}`, 'feitas'],
-          ['Reuniões e compromissos', String(r.compromissos.length), 'no período'],
-          ['Visitas e supervisões', String(r.visitas.length), r.minutosVisitas ? `${horasTexto(r.minutosVisitas)} registradas` : 'registradas'],
-          ['Supervisões (agenda)', String(r.supReal), `realizada${r.supReal === 1 ? '' : 's'} de ${r.supervisoes.length}`],
-          ['Compras', formatCurrency(r.movPeriodo.gasto), textoDoSaldo(r.saldoAgora.saldo, formatCurrency)],
-        ] as const).map(([t, v, s]) => (
-          <div key={t} className="px-4 py-3">
-            <p className="text-[11px] text-ink-500">{t}</p>
-            <p className="text-lg font-semibold text-ink-900 tnum">{v}</p>
-            <p className="text-[11px] text-ink-400 truncate">{s}</p>
-          </div>
-        ))}
-      </div>
+      {aba === 'calendario' && (
+        <MeuCalendario uid={uid} periodo={periodo} nomeCliente={nomeCliente}
+          registrar={podeRegistrar ? ini => setRegistrandoVisita(ini) : undefined}
+          apagar={proprio ? pedirApagar : undefined} marcar={proprio ? (id, v) => marcarAtividade.mutate({ id, v }) : undefined} />
+      )}
 
       {/* Visitas e supervisões registradas — não pagas (099) e pagas (076) */}
-      <div className="card overflow-hidden">
-        <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3 flex-wrap">
-          <div>
-            <p className="text-sm font-semibold text-ink-900">Visitas e supervisões</p>
-            <p className="text-xs text-ink-500">
-              {r.visitas.length} no período{r.minutosVisitas ? ` · ${horasTexto(r.minutosVisitas)}` : ''}
-              {r.valorVisitas > 0 ? ` · pagas ${formatCurrency(r.valorVisitas)}` : ''}{r.visitasPendentes ? ` · ${r.visitasPendentes} aguardando aprovação` : ''}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {chefia && !data.visitasErro && (
-              <select className="input w-auto text-xs py-1.5" title="Cadastro de colaborador para o pagamento das visitas pagas (nome, PIX e banco)"
-                value={perfil?.employee_id || ''} onChange={e => ligarCadastro.mutate(e.target.value)} disabled={ligarCadastro.isPending}>
-                <option value="">Recebe como: (sem cadastro ligado)</option>
-                {colaboradores.filter(c => c.status === 'Ativo' || c.id === perfil?.employee_id).map(c => <option key={c.id} value={c.id}>Recebe como: {c.full_name}</option>)}
-              </select>
-            )}
-            {podeRegistrar && <button className="btn-primary text-sm" onClick={() => setRegistrandoVisita({})}><Plus size={15} />Registrar</button>}
-          </div>
-        </div>
-        {data.visitasErro ? <p className="px-4 py-4 text-sm text-amber-700">Para registrar visita, rode a migração 076 no Supabase.</p>
-          : r.visitas.length === 0 ? <Vazio texto={proprio ? 'Nada registrado neste período. Toque em Registrar ou num dia do calendário.' : 'Nada registrado neste período.'} />
-          : (
-            <div className="divide-y divide-ink-100">
-              {r.visitas.map(v => {
-                const sit = situacao(v), tp = tipoDaVisita(v), paga = ehPaga(v)
-                return (
-                  <div key={v.id} className="px-4 py-2.5 flex items-start gap-3">
-                    <p className="w-14 shrink-0 text-xs font-semibold text-ink-700 pt-0.5">{formatDate(v.data).slice(0, 5)}</p>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm text-ink-900">
-                        <span className={`mr-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${COR_TIPO[tp]}`}>{ROTULO_TIPO_VISITA[tp]}</span>
-                        {v.client?.name || nomeCliente(v.client_id) || 'Cliente'}{v.unidade ? ` · ${v.unidade}` : ''}
-                      </p>
-                      <p className="text-xs text-ink-500">{[horarioDaVisita(v), v.observacoes].filter(Boolean).join(' · ')}</p>
-                      {v.motivo_recusa && <p className="text-xs text-red-600">Recusada: {v.motivo_recusa}</p>}
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${COR_SITUACAO[sit]}`}>{ROTULO_SITUACAO_VISITA[sit]}</span>
-                        {proprio && editavel(v) && <button className="text-[11px] underline text-ink-500 inline-flex items-center gap-0.5" onClick={() => setRegistrandoVisita(paraEditar(v))}><Pencil size={10} />editar</button>}
-                        {proprio && <button className="text-[11px] underline text-ink-500 inline-flex items-center gap-0.5" title="Registrar de novo em outro dia com os mesmos dados" onClick={() => setRegistrandoVisita(paraRepetir(v))}><Repeat size={10} />repetir</button>}
-                        {v.relatorio && <SignedLink value={v.relatorio} bucket="arquivos" className="text-[11px] underline text-ink-500 inline-flex items-center gap-1"><FileText size={11} />relatório</SignedLink>}
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      {paga ? <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(Number(v.valor) || 0)}</p> : <p className="text-[11px] text-ink-400">não paga</p>}
-                      {chefia && paga && v.status === 'pendente' && sit !== 'programada' && (
-                        <div className="flex gap-1">
-                          <button className="btn-primary text-[11px] py-1 px-2" disabled={decidirVisita.isPending}
-                            onClick={async () => { if (await confirmar({ titulo: `Aprovar a visita de ${formatCurrency(Number(v.valor) || 0)}?`, texto: 'Ela vira um lançamento em Pagamentos (dia 20 para visita até o dia 15; dia 8 do mês seguinte depois disso).', confirmar: 'Aprovar' })) decidirVisita.mutate({ id: v.id, aprovar: true }) }}>Aprovar</button>
-                          <button className="btn-secondary text-[11px] py-1 px-2" disabled={decidirVisita.isPending} onClick={() => setRecusando({ id: v.id, motivo: '' })}>Recusar</button>
-                        </div>
-                      )}
-                      {proprio && editavel(v) && (
-                        <button className="p-1 text-ink-400 hover:text-red-600" aria-label="Apagar" disabled={apagarVisita.isPending} onClick={() => pedirApagar(v)}><Trash2 size={14} /></button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
+      {aba === 'visitas' && (
+        <div className="card overflow-hidden">
+          {((chefia && !data.visitasErro) || r.valorVisitas > 0) && (
+            <div className="card-head">
+              <p className="text-[13px] text-ink-500">{r.valorVisitas > 0 ? <>Pagas <Stamp>{formatCurrency(r.valorVisitas)}</Stamp></> : null}</p>
+              {chefia && !data.visitasErro && (
+                <select className="input w-auto min-h-0 h-9 py-0 text-[13px]" title="Cadastro de colaborador para o pagamento das visitas pagas (nome, PIX e banco)"
+                  value={perfil?.employee_id || ''} onChange={e => ligarCadastro.mutate(e.target.value)} disabled={ligarCadastro.isPending}>
+                  <option value="">Recebe como: (sem cadastro ligado)</option>
+                  {colaboradores.filter(c => c.status === 'Ativo' || c.id === perfil?.employee_id).map(c => <option key={c.id} value={c.id}>Recebe como: {c.full_name}</option>)}
+                </select>
+              )}
             </div>
           )}
-      </div>
+          {data.visitasErro ? <div className="p-4 md:p-5"><p className="notice">Para registrar visita, rode a migração 076 no Supabase.</p></div>
+            : r.visitas.length === 0 ? <Vazio texto={proprio ? 'Nada registrado neste período. Toque em Registrar ou num dia do calendário.' : 'Nada registrado neste período.'} />
+            : (
+              <table className="rtable">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Tipo</th>
+                    <th>Cliente</th>
+                    <th>Horário</th>
+                    <th>Situação</th>
+                    <th className="num">Valor</th>
+                    <th><span className="sr-only">Ações</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.visitas.map(v => {
+                    const sit = situacao(v), tp = tipoDaVisita(v), paga = ehPaga(v)
+                    const podeDecidir = chefia && paga && v.status === 'pendente' && sit !== 'programada'
+                    return (
+                      <tr key={v.id} className={sit === 'recusada' ? 'row-muted' : undefined}>
+                        <td data-label="Data"><span className="tnum font-medium">{formatDate(v.data).slice(0, 5)}</span></td>
+                        <td data-label="Tipo">{ROTULO_TIPO_VISITA[tp]}</td>
+                        <td data-label="Cliente">
+                          <div className="min-w-0">
+                            <p>{v.client?.name || nomeCliente(v.client_id) || 'Cliente'}{v.unidade ? ` · ${v.unidade}` : ''}</p>
+                            {v.observacoes && <p className="text-[13px] text-ink-500">{v.observacoes}</p>}
+                            {v.motivo_recusa && <p className="text-[13px] text-ink-600">Recusada: {v.motivo_recusa}</p>}
+                            {v.relatorio && (
+                              <SignedLink value={v.relatorio} bucket="arquivos" className="inline-flex items-center gap-1 py-1 max-md:py-2 text-[13px] text-ink-600 underline decoration-line-strong underline-offset-2 hover:text-ink-900">
+                                <FileText size={14} strokeWidth={1.75} className="text-ink-400" />relatório
+                              </SignedLink>
+                            )}
+                          </div>
+                        </td>
+                        <td data-label="Horário" className="whitespace-nowrap">{horarioDaVisita(v) || <span className="text-ink-400">—</span>}</td>
+                        <td data-label="Situação"><Pill tom={TOM_SITUACAO[sit]}>{ROTULO_SITUACAO_VISITA[sit]}</Pill></td>
+                        <td data-label="Valor" className="num">{paga ? <Stamp>{formatCurrency(Number(v.valor) || 0)}</Stamp> : <span className="text-[13px] text-ink-500">não paga</span>}</td>
+                        <td data-label="" className="actions max-md:!justify-end">
+                          <div className="inline-flex items-center justify-end gap-1 flex-wrap">
+                            {podeDecidir && (
+                              <>
+                                <button className="btn-primary btn-sm" disabled={decidirVisita.isPending}
+                                  onClick={async () => { if (await confirmar({ titulo: `Aprovar a visita de ${formatCurrency(Number(v.valor) || 0)}?`, texto: 'Ela vira um lançamento em Pagamentos (dia 20 para visita até o dia 15; dia 8 do mês seguinte depois disso).', confirmar: 'Aprovar' })) decidirVisita.mutate({ id: v.id, aprovar: true }) }}>Aprovar</button>
+                                <button className="btn-secondary btn-sm" disabled={decidirVisita.isPending} onClick={() => setRecusando({ id: v.id, motivo: '' })}>Recusar</button>
+                              </>
+                            )}
+                            {proprio && editavel(v) && (
+                              <button className={ICONE} aria-label="Editar" title="Editar" onClick={() => setRegistrandoVisita(paraEditar(v))}><Pencil size={16} strokeWidth={1.75} /></button>
+                            )}
+                            {proprio && (
+                              <button className={ICONE} aria-label="Repetir" title="Registrar de novo em outro dia com os mesmos dados" onClick={() => setRegistrandoVisita(paraRepetir(v))}><Repeat size={16} strokeWidth={1.75} /></button>
+                            )}
+                            {proprio && editavel(v) && (
+                              <button className={`${ICONE} hover:!text-red-700`} aria-label="Apagar" title="Apagar" disabled={apagarVisita.isPending} onClick={() => pedirApagar(v)}><Trash2 size={16} strokeWidth={1.75} /></button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+        </div>
+      )}
 
       {/* Atividades por dia */}
-      <Secao titulo="Atividades" info={`${r.feitas} feita(s) · ${r.atividades.filter(a => a.done === false).length} não feita(s)`}
-        acao={proprio ? <button className="btn-secondary text-xs py-1.5" onClick={() => setRegistrandoVisita({ qual: 'atividade' })}><Plus size={13} />Atividade</button> : undefined}>
-        {r.atividades.length === 0 ? <Vazio texto="Nenhuma atividade no período." /> : [...atividadesPorDia].map(([dia, lista]) => (
-          <div key={dia} className="px-4 py-2.5">
-            <p className="text-xs font-semibold text-ink-500 first-letter:uppercase mb-1">{diaLongo(dia)}</p>
-            {lista.map(a => <LinhaAtividade key={a.id} a={a} marcar={proprio ? v => marcarAtividade.mutate({ id: a.id, v }) : undefined} />)}
-          </div>
-        ))}
-      </Secao>
-
-      {/* Reuniões e compromissos */}
-      <Secao titulo="Reuniões e compromissos" info={`${r.compromissos.length}`}
-        acao={proprio ? <button className="btn-secondary text-xs py-1.5" onClick={() => setRegistrandoVisita({ qual: 'reuniao' })}><Plus size={13} />Reunião</button> : undefined}>
-        {r.compromissos.length === 0 ? <Vazio texto="Nenhuma reunião ou compromisso no período." /> :
-          [...r.compromissos].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).map(c => (
-            <div key={c.id} className="px-4 py-2.5 flex items-start gap-3">
-              <div className="w-20 shrink-0">
-                <p className="text-xs font-semibold text-ink-700">{formatDate(c.scheduled_at.slice(0, 10))}</p>
-                <p className="text-[11px] text-ink-400">{hora(c.scheduled_at)}</p>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-ink-900"><span className="text-ink-500">{c.category || 'Compromisso'} · </span>{c.title}</p>
-                {c.client?.name && <p className="text-xs text-ink-500">{c.client.name}</p>}
-                {proprio && <button className="text-[11px] underline text-ink-500 inline-flex items-center gap-0.5" onClick={() => navigate(`/agenda/${c.id}/editar`)}><Pencil size={10} />editar</button>}
-              </div>
-              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${/realiz/i.test(c.status || '') ? 'bg-green-50 text-green-700' : /cancel|falt/i.test(c.status || '') ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{c.status || 'Agendada'}</span>
-            </div>
-          ))}
-      </Secao>
-
-      {/* Supervisões da agenda da Supervisão */}
-      <Secao titulo="Supervisões da agenda" info={`${r.supReal} realizada(s) de ${r.supervisoes.length}`}>
-        {r.supervisoes.length === 0 ? <Vazio texto="Nenhuma supervisão da agenda no período." /> :
-          [...r.supervisoes].sort((a, b) => a.visit_date.localeCompare(b.visit_date)).map(s => (
-            <div key={s.id} className="px-4 py-2.5 flex items-start gap-3">
-              <p className="w-20 shrink-0 text-xs font-semibold text-ink-700">{formatDate(s.visit_date)}</p>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-ink-900">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</p>
-                <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')}</p>
-              </div>
-              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${situacaoSup(s) === 'Realizada' ? 'bg-green-50 text-green-700' : situacaoSup(s) === 'Não realizada' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{situacaoSup(s)}</span>
-            </div>
-          ))}
-      </Secao>
-
-      {/* Caixa de compras */}
-      <div className="card overflow-hidden">
-        <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3 flex-wrap">
-          <div>
-            <p className="text-sm font-semibold text-ink-900">Compras e reembolsos</p>
-            <p className={`text-xs font-medium ${r.saldoAgora.saldo < -0.004 ? 'text-red-600' : 'text-ink-500'}`}>{textoDoSaldo(r.saldoAgora.saldo, formatCurrency)}</p>
-          </div>
-          {proprio && !data.caixaErro && <button className="btn-primary text-sm" onClick={() => setLancando(true)}><Plus size={15} />Lançar</button>}
-        </div>
-        {data.caixaErro ? <p className="px-4 py-4 text-sm text-amber-700">Para usar o caixa, rode a migração 075 no Supabase.</p>
-          : r.caixaPeriodo.length === 0 ? <Vazio texto={proprio ? 'Nada lançado neste período. Recebeu dinheiro para compras ou comprou algo? Toque em Lançar.' : 'Nada lançado neste período.'} />
-          : (
-            <div className="divide-y divide-ink-100">
-              {r.caixaPeriodo.map(c => (
-                <div key={c.id} className="px-4 py-2.5 flex items-center gap-3">
-                  <p className="w-14 shrink-0 text-xs font-semibold text-ink-700">{formatDate(c.data).slice(0, 5)}</p>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-ink-900 truncate"><span className="text-ink-500">{ROTULO_TIPO_CAIXA[c.tipo]} · </span>{c.descricao}</p>
-                    {c.client_id && <p className="text-xs text-ink-500">{nomeCliente(c.client_id)}</p>}
-                  </div>
-                  {c.comprovante && <SignedLink value={c.comprovante} bucket="arquivos" className="btn-ghost text-[11px] py-1 px-2 inline-flex items-center gap-1"><FileText size={12} />nota</SignedLink>}
-                  <p className={`text-sm font-semibold tnum shrink-0 ${c.tipo === 'recebido' ? 'text-green-700' : 'text-ink-900'}`}>{c.tipo === 'recebido' ? '+' : '−'} {formatCurrency(Number(c.valor) || 0)}</p>
-                  {proprio && (
-                    <button className="p-1.5 text-ink-400 hover:text-red-600" aria-label="Apagar" disabled={apagar.isPending}
-                      onClick={async () => { if (await confirmar({ titulo: 'Apagar este lançamento?', texto: `${c.descricao} · ${formatCurrency(Number(c.valor) || 0)}`, confirmar: 'Apagar', perigo: true })) apagar.mutate(c.id) }}>
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <div className="px-4 py-2.5 bg-ink-50/60 text-xs text-ink-600 flex flex-wrap gap-x-4 gap-y-1">
-                <span>Recebido <strong className="tnum">{formatCurrency(r.movPeriodo.recebido)}</strong></span>
-                <span>Compras <strong className="tnum">{formatCurrency(r.movPeriodo.gasto)}</strong></span>
-                {r.movPeriodo.devolvido > 0 && <span>Devolvido <strong className="tnum">{formatCurrency(r.movPeriodo.devolvido)}</strong></span>}
-              </div>
+      {aba === 'atividades' && (
+        <div className="card overflow-hidden">
+          {(naoFeitas > 0 || proprio) && (
+            <div className="card-head">
+              <p className="text-[13px] text-ink-500">{naoFeitas > 0 ? `${naoFeitas} não feita(s)` : ''}</p>
+              {proprio && <button className="btn-secondary btn-sm" onClick={() => setRegistrandoVisita({ qual: 'atividade' })}><Plus size={14} strokeWidth={1.75} />Atividade</button>}
             </div>
           )}
-      </div>
+          {r.atividades.length === 0 ? <Vazio texto="Nenhuma atividade no período." /> : (
+            <div className="divide-y divide-line-soft">
+              {[...atividadesPorDia].map(([dia, lista]) => (
+                <div key={dia} className="px-4 md:px-5 py-3">
+                  <p className="lbl mb-1">{diaLongo(dia)}</p>
+                  {lista.map(a => <LinhaAtividade key={a.id} a={a} marcar={proprio ? v => marcarAtividade.mutate({ id: a.id, v }) : undefined} />)}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Reuniões e compromissos */}
+      {aba === 'reunioes' && (
+        <div className="card overflow-hidden">
+          {proprio && (
+            <div className="card-head">
+              <span />
+              <button className="btn-secondary btn-sm" onClick={() => setRegistrandoVisita({ qual: 'reuniao' })}><Plus size={14} strokeWidth={1.75} />Reunião</button>
+            </div>
+          )}
+          {r.compromissos.length === 0 ? <Vazio texto="Nenhuma reunião ou compromisso no período." /> : (
+            <table className="rtable">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Hora</th>
+                  <th>Tipo</th>
+                  <th>Assunto</th>
+                  <th>Cliente</th>
+                  <th>Situação</th>
+                  {proprio && <th><span className="sr-only">Ações</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {[...r.compromissos].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)).map(c => (
+                  <tr key={c.id}>
+                    <td data-label="Data"><span className="tnum font-medium">{formatDate(c.scheduled_at.slice(0, 10))}</span></td>
+                    <td data-label="Hora" className="tnum">{hora(c.scheduled_at)}</td>
+                    <td data-label="Tipo">{c.category || 'Compromisso'}</td>
+                    <td data-label="Assunto">{c.title}</td>
+                    <td data-label="Cliente">{c.client?.name || <span className="text-ink-400">—</span>}</td>
+                    <td data-label="Situação"><Pill tom={tomCompromisso(c.status)}>{c.status || 'Agendada'}</Pill></td>
+                    {proprio && (
+                      <td data-label="" className="actions max-md:!justify-end">
+                        <button className={ICONE} aria-label="Editar" title="Editar" onClick={() => navigate(`/agenda/${c.id}/editar`)}><Pencil size={16} strokeWidth={1.75} /></button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* Supervisões da agenda da Supervisão */}
+      {aba === 'supervisoes' && (
+        <div className="card overflow-hidden">
+          {r.supervisoes.length === 0 ? <Vazio texto="Nenhuma supervisão da agenda no período." /> : (
+            <table className="rtable">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Cliente</th>
+                  <th>Detalhe</th>
+                  <th>Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...r.supervisoes].sort((a, b) => a.visit_date.localeCompare(b.visit_date)).map(s => {
+                  const detalhe = [s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')
+                  return (
+                    <tr key={s.id}>
+                      <td data-label="Data"><span className="tnum font-medium">{formatDate(s.visit_date)}</span></td>
+                      <td data-label="Cliente">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</td>
+                      <td data-label="Detalhe" className="text-[13px] text-ink-600">{detalhe || <span className="text-ink-400">—</span>}</td>
+                      <td data-label="Situação"><Pill tom={tomSup(s)}>{situacaoSup(s)}</Pill></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* Caixa de compras */}
+      {aba === 'compras' && (
+        <div className="card overflow-hidden">
+          {proprio && !data.caixaErro && (
+            <div className="card-head">
+              <span />
+              <button className="btn-primary btn-sm" onClick={() => setLancando(true)}><Plus size={14} strokeWidth={2} />Lançar</button>
+            </div>
+          )}
+          {data.caixaErro ? <div className="p-4 md:p-5"><p className="notice">Para usar o caixa, rode a migração 075 no Supabase.</p></div>
+            : r.caixaPeriodo.length === 0 ? <Vazio texto={proprio ? 'Nada lançado neste período. Recebeu dinheiro para compras ou comprou algo? Toque em Lançar.' : 'Nada lançado neste período.'} />
+            : (
+              <>
+                <table className="rtable">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Tipo</th>
+                      <th>Descrição</th>
+                      <th>Cliente</th>
+                      <th>Nota</th>
+                      <th className="num">Valor</th>
+                      {proprio && <th><span className="sr-only">Ações</span></th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.caixaPeriodo.map(c => (
+                      <tr key={c.id}>
+                        <td data-label="Data"><span className="tnum font-medium">{formatDate(c.data).slice(0, 5)}</span></td>
+                        <td data-label="Tipo">{ROTULO_TIPO_CAIXA[c.tipo]}</td>
+                        <td data-label="Descrição">{c.descricao}</td>
+                        <td data-label="Cliente">{c.client_id ? nomeCliente(c.client_id) : <span className="text-ink-400">—</span>}</td>
+                        <td data-label="Nota">
+                          {c.comprovante
+                            ? <SignedLink value={c.comprovante} bucket="arquivos" className="inline-flex items-center gap-1 py-1 max-md:py-2 text-[13px] text-ink-600 underline decoration-line-strong underline-offset-2 hover:text-ink-900"><FileText size={14} strokeWidth={1.75} className="text-ink-400" />nota</SignedLink>
+                            : <span className="text-ink-400">—</span>}
+                        </td>
+                        <td data-label="Valor" className="num"><Stamp>{c.tipo === 'recebido' ? '+' : '−'} {formatCurrency(Number(c.valor) || 0)}</Stamp></td>
+                        {proprio && (
+                          <td data-label="" className="actions max-md:!justify-end">
+                            <button className={`${ICONE} hover:!text-red-700`} aria-label="Apagar" title="Apagar" disabled={apagar.isPending}
+                              onClick={async () => { if (await confirmar({ titulo: 'Apagar este lançamento?', texto: `${c.descricao} · ${formatCurrency(Number(c.valor) || 0)}`, confirmar: 'Apagar', perigo: true })) apagar.mutate(c.id) }}>
+                              <Trash2 size={16} strokeWidth={1.75} />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="card-foot justify-start gap-x-6">
+                  <span>Recebido <Stamp>{formatCurrency(r.movPeriodo.recebido)}</Stamp></span>
+                  <span>Compras <Stamp>{formatCurrency(r.movPeriodo.gasto)}</Stamp></span>
+                  {r.movPeriodo.devolvido > 0 && <span>Devolvido <Stamp>{formatCurrency(r.movPeriodo.devolvido)}</Stamp></span>}
+                </div>
+              </>
+            )}
+        </div>
+      )}
 
       {lancando && <LancarCaixa uid={uid} clientes={clientes} fechar={() => setLancando(false)} />}
       {registrandoVisita && <Registrar uid={uid} clientes={clientes} inicial={registrandoVisita} fechar={() => setRegistrandoVisita(null)} />}
@@ -564,42 +727,28 @@ function PerfilEquipe({ uid, periodo, proprio, voltar, chefia }: { uid: string; 
 
 function LinhaAtividade({ a, marcar }: { a: Atividade; marcar?: (v: boolean | null) => void }) {
   return (
-    <div className="flex items-start gap-2 py-1">
-      <span className={`mt-0.5 w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${a.done === true ? 'bg-green-600' : a.done === false ? 'bg-red-500' : 'border border-ink-300'}`}>
-        {a.done === true && <Check size={10} className="text-white" strokeWidth={3} />}
-        {a.done === false && <X size={10} className="text-white" strokeWidth={3} />}
+    <div className="flex items-start gap-3 py-1.5">
+      <span className={`mt-px w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0 ${a.done === true ? 'bg-primary-700' : a.done === false ? 'bg-red-600' : 'border border-ink-300 bg-white'}`}>
+        {a.done === true && <Check size={11} className="text-white" strokeWidth={3} />}
+        {a.done === false && <X size={11} className="text-white" strokeWidth={3} />}
       </span>
-      <div className="min-w-0">
+      <div className="flex-1 min-w-0">
         <p className={`text-sm ${a.done === false ? 'text-ink-500' : 'text-ink-800'}`}>{a.activity_name}</p>
-        {a.notes && <p className="text-xs text-ink-400">{a.notes}</p>}
+        {a.notes && <p className="text-xs text-ink-500">{a.notes}</p>}
       </div>
       {marcar && (
-        <div className="ml-auto flex rounded-lg border border-ink-200 overflow-hidden text-[11px] shrink-0">
-          <button onClick={() => marcar(a.done === true ? null : true)} title="Feita"
-            className={`px-2 py-1 font-medium ${a.done === true ? 'bg-green-600 text-white' : 'bg-white text-ink-500 hover:bg-green-50'}`}>✓ Feita</button>
-          <button onClick={() => marcar(a.done === false ? null : false)} title="Não feita"
-            className={`px-2 py-1 font-medium border-l border-ink-200 ${a.done === false ? 'bg-red-500 text-white' : 'bg-white text-ink-500 hover:bg-red-50'}`}>✕ Não</button>
+        <div className="segmented shrink-0 max-md:[&>button]:h-10" role="group" aria-label="Situação da atividade">
+          <button type="button" aria-pressed={a.done === true} title="Feita" onClick={() => marcar(a.done === true ? null : true)}
+            className={a.done === true ? '!text-primary-700' : undefined}><Check size={14} strokeWidth={2} />Feita</button>
+          <button type="button" aria-pressed={a.done === false} title="Não feita" onClick={() => marcar(a.done === false ? null : false)}
+            className={a.done === false ? '!text-red-700' : undefined}><X size={14} strokeWidth={2} />Não</button>
         </div>
       )}
     </div>
   )
 }
 
-function Secao({ titulo, info, acao, children }: { titulo: string; info?: string; acao?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="card overflow-hidden">
-      <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3 min-w-0 flex-wrap">
-          <p className="text-sm font-semibold text-ink-900">{titulo}</p>
-          {info && <p className="text-xs text-ink-500">{info}</p>}
-        </div>
-        {acao}
-      </div>
-      <div className="divide-y divide-ink-100">{children}</div>
-    </div>
-  )
-}
-const Vazio = ({ texto }: { texto: string }) => <p className="px-4 py-4 text-sm text-ink-500">{texto}</p>
+const Vazio = ({ texto }: { texto: string }) => <p className="px-4 md:px-5 py-8 text-center text-sm text-ink-500">{texto}</p>
 
 // ── Lançar no caixa (a própria pessoa) ────────────────────────────────────
 function LancarCaixa({ uid, clientes, fechar }: { uid: string; clientes: { id: string; name: string }[]; fechar: () => void }) {
@@ -641,10 +790,9 @@ function LancarCaixa({ uid, clientes, fechar }: { uid: string; clientes: { id: s
     <div className="modal-overlay" onClick={fechar}>
       <div className="modal-box max-w-md space-y-4" onClick={e => e.stopPropagation()}>
         <h3 className="text-lg font-semibold text-ink-900">Lançar no caixa</h3>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-ink-100/70">
+        <div className={`${GRADE_ESCOLHA} grid-cols-3`} role="group" aria-label="Tipo de lançamento">
           {([['recebido', 'Recebi dinheiro'], ['compra', 'Fiz uma compra'], ['devolvido', 'Devolvi a sobra']] as const).map(([k, t]) => (
-            <button key={k} type="button" onClick={() => setTipo(k)}
-              className={`h-10 rounded-lg text-xs sm:text-sm font-medium ${tipo === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
+            <button key={k} type="button" aria-pressed={tipo === k} onClick={() => setTipo(k)} className={opcaoEscolha(tipo === k)}>{t}</button>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -850,12 +998,12 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
             <div className="flex flex-wrap gap-1.5">
               {modelos.map(m => (
                 <span key={m.id} className="inline-flex items-center rounded-full border border-ink-200 bg-white text-xs">
-                  <button type="button" className="pl-3 pr-1.5 py-1.5 text-ink-800" onClick={() => usarModelo(m)}>
+                  <button type="button" className="pl-3 pr-1.5 py-1.5 max-sm:py-2.5 text-ink-800" onClick={() => usarModelo(m)}>
                     {ROTULO_TIPO_VISITA[tipoDaVisita(m)]} · {nomeCli(m.client_id)}{m.unidade ? ` · ${m.unidade}` : ''}{ehPaga(m) && m.valor ? ` · ${formatCurrency(Number(m.valor) || 0)}` : ''}{m.entrada && m.saida ? ` · ${m.entrada.slice(0, 5)}–${m.saida.slice(0, 5)}` : ''}
                   </button>
-                  <button type="button" className="pr-2 pl-1 py-1.5 text-ink-400 hover:text-red-600" aria-label="Apagar modelo"
+                  <button type="button" className="pr-2.5 pl-1.5 py-1.5 max-sm:py-2.5 text-ink-400 hover:text-red-700" aria-label="Apagar modelo"
                     onClick={async () => { if (await confirmar({ titulo: 'Apagar este modelo?', texto: 'O que já foi registrado continua.', confirmar: 'Apagar' })) apagarModelo.mutate(m.id) }}>
-                    <X size={12} />
+                    <X size={14} strokeWidth={1.75} />
                   </button>
                 </span>
               ))}
@@ -945,10 +1093,9 @@ function Registrar({ uid, clientes, inicial, fechar }: { uid: string; clientes: 
   return (
     <div className="modal-overlay" onClick={fechar}>
       <div className="modal-box max-w-md space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className={`grid gap-1 p-1 rounded-xl bg-ink-100/70 ${opcoes.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
+        <div className={`${GRADE_ESCOLHA} ${opcoes.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`} role="group" aria-label="O que registrar">
           {opcoes.map(k => (
-            <button key={k} type="button" onClick={() => setQual(k)}
-              className={`h-9 px-1 rounded-lg text-[13px] font-medium leading-tight ${qual === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{ROTULO_QUAL[k]}</button>
+            <button key={k} type="button" aria-pressed={qual === k} onClick={() => setQual(k)} className={opcaoEscolha(qual === k)}>{ROTULO_QUAL[k]}</button>
           ))}
         </div>
         {qual === 'reuniao' ? <FormReuniao uid={uid} clientes={clientes} dia={inicial.data} fechar={fechar} />
@@ -1019,7 +1166,8 @@ function FormReuniao({ uid, clientes, dia, fechar }: { uid: string; clientes: { 
       <div className="flex flex-wrap gap-1.5">
         {TIPOS_REUNIAO.map(c => (
           <button key={c} type="button" onClick={() => { setCategoria(c); if (c === 'Ligação') setModalidade('Telefone') }}
-            className={`px-3 py-1.5 rounded-xl text-sm font-medium border-2 ${categoria === c ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-ink-200 text-ink-500 hover:border-ink-300'}`}>{c}</button>
+            aria-pressed={categoria === c}
+            className={`px-3 h-9 max-sm:h-10 rounded-lg text-sm font-medium border transition-colors ${categoria === c ? 'border-primary-700 bg-primary-50 text-primary-800' : 'border-line text-ink-600 hover:border-line-strong'}`}>{c}</button>
         ))}
       </div>
       <div>
@@ -1057,7 +1205,7 @@ function FormReuniao({ uid, clientes, dia, fechar }: { uid: string; clientes: { 
                 const on = outros.includes(p.id)
                 return (
                   <button key={p.id} type="button" onClick={() => setOutros(o => on ? o.filter(x => x !== p.id) : [...o, p.id])}
-                    className={`px-2.5 py-1 rounded-full text-xs font-medium border ${on ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-ink-200 text-ink-500'}`}>{p.full_name.split(' ')[0]}</button>
+                    aria-pressed={on} className={`px-3 h-8 max-sm:h-10 rounded-full text-xs font-medium border transition-colors ${on ? 'border-primary-700 bg-primary-50 text-primary-800' : 'border-line text-ink-600'}`}>{p.full_name.split(' ')[0]}</button>
                 )
               })}
             </div>
@@ -1075,10 +1223,9 @@ function FormReuniao({ uid, clientes, dia, fechar }: { uid: string; clientes: { 
         <label className="label">Notas <span className="text-ink-400 font-normal">— opcional</span></label>
         <textarea className="input" rows={2} value={notas} onChange={e => setNotas(e.target.value)} placeholder="Pauta, o que foi decidido…" />
       </div>
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit">
+      <div className="segmented max-sm:[&>button]:h-10" role="group" aria-label="Situação">
         {(['Agendada', 'Realizada'] as const).map(s => (
-          <button key={s} type="button" onClick={() => setSituacao(s)}
-            className={`px-3 h-8 rounded-lg text-sm font-medium ${status === s ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{s === 'Agendada' ? 'Vai acontecer' : 'Já aconteceu'}</button>
+          <button key={s} type="button" aria-pressed={status === s} onClick={() => setSituacao(s)}>{s === 'Agendada' ? 'Vai acontecer' : 'Já aconteceu'}</button>
         ))}
       </div>
       <div className="flex flex-col-reverse sm:flex-row gap-2">
@@ -1139,11 +1286,11 @@ function FormAtividade({ uid, dia, fechar }: { uid: string; dia?: string; fechar
         <label className="label">Qual atividade *</label>
         <div className="flex flex-wrap gap-1.5">
           {tipos.map(t => (
-            <button key={t.id} type="button" onClick={() => { setEscolhida(t.name); setOutro(false) }}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium border ${!outro && escolhida === t.name ? 'bg-primary-600 text-white border-primary-600' : 'bg-white border-ink-200 text-ink-600 hover:border-primary-300'}`}>{t.name}</button>
+            <button key={t.id} type="button" aria-pressed={!outro && escolhida === t.name} onClick={() => { setEscolhida(t.name); setOutro(false) }}
+              className={`px-3 h-9 max-sm:h-10 rounded-full text-sm font-medium border transition-colors ${!outro && escolhida === t.name ? 'bg-primary-700 text-white border-primary-700' : 'bg-white border-line text-ink-600 hover:border-line-strong'}`}>{t.name}</button>
           ))}
-          <button type="button" onClick={() => { setOutro(true); setEscolhida('') }}
-            className={`px-3 py-1.5 rounded-full text-sm font-medium border ${outro ? 'bg-primary-600 text-white border-primary-600' : 'bg-white border-dashed border-ink-300 text-ink-500'}`}>+ Outra</button>
+          <button type="button" aria-pressed={outro} onClick={() => { setOutro(true); setEscolhida('') }}
+            className={`px-3 h-9 max-sm:h-10 rounded-full text-sm font-medium border transition-colors ${outro ? 'bg-primary-700 text-white border-primary-700' : 'bg-white border-dashed border-ink-300 text-ink-500'}`}>+ Outra</button>
         </div>
         {outro && <input className="input mt-2" value={texto} onChange={e => setTexto(e.target.value)} placeholder="Descreva (fica salva na sua lista)" autoFocus />}
       </div>
@@ -1151,10 +1298,9 @@ function FormAtividade({ uid, dia, fechar }: { uid: string; dia?: string; fechar
         <label className="label">Observação <span className="text-ink-400 font-normal">— opcional</span></label>
         <textarea className="input" rows={2} value={notas} onChange={e => setNotas(e.target.value)} />
       </div>
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit">
+      <div className="segmented max-sm:[&>button]:h-10" role="group" aria-label="Situação">
         {([[true, 'Feita'], [null, 'A fazer']] as const).map(([v, t]) => (
-          <button key={t} type="button" onClick={() => setFeitaEscolha(v)}
-            className={`px-3 h-8 rounded-lg text-sm font-medium ${feita === v ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
+          <button key={t} type="button" aria-pressed={feita === v} onClick={() => setFeitaEscolha(v)}>{t}</button>
         ))}
       </div>
       <div className="flex flex-col-reverse sm:flex-row gap-2">
@@ -1168,18 +1314,18 @@ function FormAtividade({ uid, dia, fechar }: { uid: string; dia?: string; fechar
 // ── Calendário grande do mês (pedido de 19/10/2026) ───────────────────────
 // Tudo da pessoa: visitas e supervisões registradas, supervisões da
 // agenda da Supervisão, reuniões e compromissos, e as atividades do dia.
-type ItemDia = { chave: string; ordem: string; cor: string; ponto: string; texto: string }
-const COR_CAL = {
-  visita: { cor: 'bg-emerald-100 text-emerald-900', ponto: 'bg-emerald-500' },
-  supervisao: { cor: 'bg-teal-100 text-teal-900', ponto: 'bg-teal-500' },
-  programada: { cor: 'bg-sky-100 text-sky-900', ponto: 'bg-sky-500' },
-  sem_horario: { cor: 'bg-amber-100 text-amber-900', ponto: 'bg-amber-500' },
-  recusada: { cor: 'bg-red-50 text-red-700 line-through', ponto: 'bg-red-500' },
-  agenda: { cor: 'bg-violet-100 text-violet-900', ponto: 'bg-violet-500' },
-  reuniao: { cor: 'bg-blue-100 text-blue-900', ponto: 'bg-blue-500' },
-  atividades: { cor: 'bg-ink-100 text-ink-700', ponto: 'bg-ink-400' },
-  atividadesOk: { cor: 'bg-green-100 text-green-800', ponto: 'bg-green-600' },
-} as const
+// 12/2026 (repaginação): a cor do item diz a SITUAÇÃO (feito, agendado, falta o
+// horário, não aconteceu); o tipo já vem escrito no texto ("Visita · Cliente").
+// Antes eram 7 cores por tipo — arco-íris que não dizia o que pede ação.
+type TomCal = 'feito' | 'agendado' | 'atencao' | 'atraso'
+type ItemDia = { chave: string; ordem: string; tom: TomCal; texto: string }
+const COR_CAL: Record<TomCal, { cor: string; ponto: string; rotulo: string }> = {
+  feito: { cor: 'bg-primary-50 text-primary-800', ponto: 'bg-primary-700', rotulo: 'Feito' },
+  agendado: { cor: 'bg-ink-100 text-ink-700', ponto: 'bg-ink-400', rotulo: 'Agendado' },
+  atencao: { cor: 'bg-amber-50 text-amber-800', ponto: 'bg-amber-400', rotulo: 'Falta o horário' },
+  atraso: { cor: 'bg-red-50 text-red-700 line-through', ponto: 'bg-red-600', rotulo: 'Recusada ou não realizada' },
+}
+const ORDEM_TOM: TomCal[] = ['feito', 'agendado', 'atencao', 'atraso']
 
 function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }: {
   uid: string; periodo: Periodo; nomeCliente: (id?: string | null) => string
@@ -1221,50 +1367,62 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
     if (!data) return out
     for (const v of data.visitas.filter(x => x.user_id === uid)) {
       const sit = situacao(v), tp = tipoDaVisita(v)
-      const c = sit === 'recusada' ? COR_CAL.recusada : sit === 'programada' ? COR_CAL.programada : sit === 'sem_horario' ? COR_CAL.sem_horario : COR_CAL[tp]
+      const tom: TomCal = sit === 'recusada' ? 'atraso' : sit === 'programada' ? 'agendado' : sit === 'sem_horario' ? 'atencao' : 'feito'
       const d = de(v.data)
       d.visitas.push(v)
-      d.itens.push({ chave: 'v' + v.id, ordem: (v.entrada || '99').slice(0, 5), ...c, texto: `${v.entrada ? v.entrada.slice(0, 5) + ' ' : ''}${ROTULO_TIPO_VISITA[tp]} · ${v.client?.name || nomeCliente(v.client_id) || 'Cliente'}` })
+      d.itens.push({ chave: 'v' + v.id, ordem: (v.entrada || '99').slice(0, 5), tom, texto: `${v.entrada ? v.entrada.slice(0, 5) + ' ' : ''}${ROTULO_TIPO_VISITA[tp]} · ${v.client?.name || nomeCliente(v.client_id) || 'Cliente'}` })
     }
     for (const s of data.supervisoes.filter(x => x.supervisor_id === uid)) {
       const d = de(s.visit_date)
       d.supervisoes.push(s)
-      d.itens.push({ chave: 's' + s.id, ordem: '98', ...(s.status === 'nao_realizada' ? COR_CAL.recusada : COR_CAL.agenda), texto: `Supervisão · ${s.client?.name || 'Cliente'}` })
+      const tom: TomCal = s.status === 'nao_realizada' ? 'atraso' : situacaoSup(s) === 'Realizada' ? 'feito' : 'agendado'
+      d.itens.push({ chave: 's' + s.id, ordem: '98', tom, texto: `Supervisão · ${s.client?.name || 'Cliente'}` })
     }
     for (const c of data.compromissos.filter(x => doUsuario(x, uid))) {
       const d = de(c.scheduled_at.slice(0, 10))
       d.compromissos.push(c)
-      d.itens.push({ chave: 'c' + c.id, ordem: hora(c.scheduled_at), ...COR_CAL.reuniao, texto: `${hora(c.scheduled_at)} ${c.title}` })
+      const t = tomCompromisso(c.status)
+      const tom: TomCal = t === 'done' ? 'feito' : t === 'late' || t === 'muted' ? 'atraso' : 'agendado'
+      d.itens.push({ chave: 'c' + c.id, ordem: hora(c.scheduled_at), tom, texto: `${hora(c.scheduled_at)} ${c.title}` })
     }
     for (const at of data.atividades.filter(x => x.user_id === uid)) de(at.activity_date).atividades.push(at)
     for (const [, d] of out) {
       d.itens.sort((x, y) => x.ordem.localeCompare(y.ordem))
       if (d.atividades.length) {
         const feitas = d.atividades.filter(x => x.done === true).length
-        d.itens.push({ chave: 'atv', ordem: '99', ...(feitas === d.atividades.length ? COR_CAL.atividadesOk : COR_CAL.atividades), texto: `Atividades ${feitas}/${d.atividades.length}` })
+        d.itens.push({ chave: 'atv', ordem: '99', tom: feitas === d.atividades.length ? 'feito' : 'agendado', texto: `Atividades ${feitas}/${d.atividades.length}` })
       }
     }
     return out
   }, [data, uid, nomeCliente])
 
+  // Legenda só com o que aparece neste mês
+  const legenda = useMemo(() => {
+    const usados = new Set<TomCal>()
+    for (const [d, x] of doDia) if (d.slice(0, 7) === mes) x.itens.forEach(i => usados.add(i.tom))
+    return ORDEM_TOM.filter(t => usados.has(t))
+  }, [doDia, mes])
+
   const dia = aberto ? doDia.get(aberto) : undefined
   return (
     <div className="card overflow-hidden">
-      <div className="px-4 py-3 border-b border-ink-100 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1">
-          <button className="p-1.5 rounded-lg hover:bg-ink-100" aria-label="Mês anterior" onClick={() => andar(-1)}><ChevronLeft size={16} /></button>
-          <p className="text-sm font-semibold text-ink-900 min-w-[9rem] text-center first-letter:uppercase">{nomeMes}</p>
-          <button className="p-1.5 rounded-lg hover:bg-ink-100" aria-label="Próximo mês" onClick={() => andar(1)}><ChevronRight size={16} /></button>
-          {isLoading && <span className="text-[11px] text-ink-400 ml-1">carregando…</span>}
+      <div className="card-head">
+        <div className="flex items-center gap-1 -ml-2">
+          <button className={ICONE} aria-label="Mês anterior" onClick={() => andar(-1)}><ChevronLeft size={16} strokeWidth={1.75} /></button>
+          <h2 className="section-title min-w-[10rem] justify-center">{maiuscula(nomeMes)}</h2>
+          <button className={ICONE} aria-label="Próximo mês" onClick={() => andar(1)}><ChevronRight size={16} strokeWidth={1.75} /></button>
+          {isLoading && <span className="text-xs text-ink-500 ml-1">carregando…</span>}
         </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-500">
-          {([['visita', 'Visita'], ['supervisao', 'Supervisão'], ['programada', 'Programada'], ['sem_horario', 'Falta o horário'], ['agenda', 'Supervisão (agenda)'], ['reuniao', 'Reunião'], ['atividades', 'Atividades']] as const).map(([k, t]) => (
-            <span key={k} className="inline-flex items-center gap-1"><i className={`w-2 h-2 rounded-full ${COR_CAL[k].ponto}`} />{t}</span>
-          ))}
-        </div>
+        {legenda.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">
+            {legenda.map(k => (
+              <span key={k} className="inline-flex items-center gap-1.5"><i className={`w-2 h-2 rounded-full ${COR_CAL[k].ponto}`} />{COR_CAL[k].rotulo}</span>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="grid grid-cols-7 text-center text-[10px] text-ink-400 border-b border-ink-100">
-        {['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(d => <div key={d} className="py-1.5">{d}</div>)}
+      <div className="grid grid-cols-7">
+        {['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(d => <div key={d} className="th px-0 flex items-center justify-center">{d}</div>)}
       </div>
       <div className="grid grid-cols-7">
         {grade.dias.map(d => {
@@ -1274,38 +1432,37 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
           return (
             <button key={d} type="button" onClick={() => setAberto(d)}
               title={itens.length ? itens.map(i => i.texto).join('\n') : registrar ? 'Registrar ou programar neste dia' : undefined}
-              className={`min-h-[4.25rem] sm:min-h-[7.5rem] border-b border-r border-ink-100 p-1 sm:p-1.5 text-left align-top transition-colors hover:bg-primary-50/50
-                ${fora ? 'bg-ink-50/60 text-ink-300' : noPeriodo ? 'bg-primary-50/30' : ''}`}>
-              <span className={`text-[11px] font-semibold ${d === hoje ? 'inline-flex w-5 h-5 items-center justify-center rounded-full bg-primary-600 text-white' : ''}`}>{Number(d.slice(8))}</span>
+              className={`min-h-[4.5rem] sm:min-h-[7.5rem] border-b border-r border-line-soft [&:nth-child(7n)]:border-r-0 p-1 sm:p-1.5 text-left align-top transition-colors hover:bg-ink-50
+                ${fora ? 'bg-ink-50 text-ink-400' : noPeriodo ? 'bg-primary-50/60' : ''}`}>
+              <span className={`text-xs font-semibold tnum ${d === hoje ? 'inline-flex w-6 h-6 items-center justify-center rounded-full bg-primary-700 text-white' : 'inline-block px-1 leading-6'}`}>{Number(d.slice(8))}</span>
               {/* Celular: só as bolinhas; tocando no dia abre tudo */}
-              <div className="sm:hidden mt-1 flex flex-wrap gap-0.5">
-                {itens.slice(0, 6).map(i => <i key={i.chave} className={`w-1.5 h-1.5 rounded-full ${i.ponto}`} />)}
+              <div className="sm:hidden mt-1 flex flex-wrap gap-0.5 px-0.5">
+                {itens.slice(0, 6).map(i => <i key={i.chave} className={`w-1.5 h-1.5 rounded-full ${COR_CAL[i.tom].ponto}`} />)}
               </div>
               <div className="hidden sm:block mt-1 space-y-0.5">
-                {itens.slice(0, 5).map(i => <p key={i.chave} className={`truncate rounded px-1 text-[10.5px] leading-4 ${i.cor} ${fora ? 'opacity-60' : ''}`}>{i.texto}</p>)}
-                {itens.length > 5 && <p className="text-[10px] text-ink-500 px-1">+{itens.length - 5}</p>}
+                {itens.slice(0, 5).map(i => <p key={i.chave} className={`truncate rounded px-1 text-[11px] leading-4 ${COR_CAL[i.tom].cor} ${fora ? 'opacity-60' : ''}`}>{i.texto}</p>)}
+                {itens.length > 5 && <p className="text-[11px] text-ink-500 px-1">+{itens.length - 5}</p>}
               </div>
             </button>
           )
         })}
       </div>
-      <p className="px-4 py-2 text-[11px] text-ink-400">Toque num dia para ver tudo{registrar ? ' e registrar visita, supervisão, reunião ou atividade' : ''}.{periodo.tipo === 'semana' ? ' A semana do relatório fica destacada.' : ''}</p>
+      <div className="card-foot">
+        <span>Toque num dia para ver tudo{registrar ? ' e registrar' : ''}.{periodo.tipo === 'semana' ? ' A semana do relatório fica destacada.' : ''}</span>
+      </div>
 
       {aberto && (
         <div className="modal-overlay" onClick={() => setAberto(null)}>
           <div className="modal-box max-w-lg space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs text-ink-500">Meu dia</p>
-                <h3 className="text-lg font-semibold text-ink-900 first-letter:uppercase">{diaLongo(aberto)}</h3>
-              </div>
-              <button className="p-1 text-ink-400 hover:text-ink-700" onClick={() => setAberto(null)} aria-label="Fechar"><X size={18} /></button>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-lg font-semibold text-ink-900">{maiuscula(diaLongo(aberto))}</h3>
+              <button className={`${ICONE} -mr-2`} onClick={() => setAberto(null)} aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
             </div>
             {registrar && (
               <div className="grid grid-cols-2 gap-2">
                 {(['visita', 'supervisao', 'reuniao', 'atividade'] as const).map(k => (
-                  <button key={k} className="btn-secondary text-sm justify-center" onClick={() => { setAberto(null); registrar({ data: aberto, qual: k }) }}>
-                    <Plus size={14} />{ROTULO_QUAL[k]}
+                  <button key={k} className="btn-secondary justify-center" onClick={() => { setAberto(null); registrar({ data: aberto, qual: k }) }}>
+                    <Plus size={16} strokeWidth={1.75} className="text-ink-500" />{ROTULO_QUAL[k]}
                   </button>
                 ))}
               </div>
@@ -1313,28 +1470,32 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
             {!dia || (!dia.visitas.length && !dia.supervisoes.length && !dia.compromissos.length && !dia.atividades.length)
               ? <p className="text-sm text-ink-500">Nada neste dia.</p>
               : (
-                <div className="space-y-4">
+                <div className="space-y-5">
                   {dia.visitas.length > 0 && (
                     <BlocoDia titulo="Visitas e supervisões">
                       {dia.visitas.map(v => {
                         const sit = situacao(v), tp = tipoDaVisita(v)
                         return (
-                          <div key={v.id} className="py-2 flex items-start gap-2">
+                          <div key={v.id} className="py-2.5 flex items-start gap-3">
                             <div className="flex-1 min-w-0">
                               <p className="text-sm text-ink-900">
-                                <span className={`mr-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${COR_TIPO[tp]}`}>{ROTULO_TIPO_VISITA[tp]}</span>
+                                <span className="text-ink-500">{ROTULO_TIPO_VISITA[tp]} · </span>
                                 {v.client?.name || nomeCliente(v.client_id) || 'Cliente'}{v.unidade ? ` · ${v.unidade}` : ''}
                               </p>
                               <p className="text-xs text-ink-500">{[horarioDaVisita(v), ehPaga(v) ? `paga · ${formatCurrency(Number(v.valor) || 0)}` : 'não paga', v.observacoes].filter(Boolean).join(' · ')}</p>
-                              <div className="flex items-center gap-2 mt-1 flex-wrap">
-                                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${COR_SITUACAO[sit]}`}>{ROTULO_SITUACAO_VISITA[sit]}</span>
-                                {v.relatorio && <SignedLink value={v.relatorio} bucket="arquivos" className="text-[11px] underline text-ink-500 inline-flex items-center gap-1"><FileText size={11} />relatório</SignedLink>}
+                              <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+                                <Pill tom={TOM_SITUACAO[sit]}>{ROTULO_SITUACAO_VISITA[sit]}</Pill>
+                                {v.relatorio && (
+                                  <SignedLink value={v.relatorio} bucket="arquivos" className="inline-flex items-center gap-1 py-1 text-[13px] text-ink-600 underline decoration-line-strong underline-offset-2 hover:text-ink-900">
+                                    <FileText size={14} strokeWidth={1.75} className="text-ink-400" />relatório
+                                  </SignedLink>
+                                )}
                               </div>
                             </div>
                             {registrar && editavel(v) && (
                               <div className="flex items-center gap-1 shrink-0">
-                                <button className="btn-ghost text-xs py-1 px-2" onClick={() => { setAberto(null); registrar(paraEditar(v)) }}><Pencil size={12} />{sit === 'sem_horario' || sit === 'programada' ? 'Pôr horário' : 'Editar'}</button>
-                                {apagar && <button className="p-1 text-ink-400 hover:text-red-600" aria-label="Apagar" onClick={() => apagar(v)}><Trash2 size={14} /></button>}
+                                <button className="btn-ghost btn-sm max-md:h-10" onClick={() => { setAberto(null); registrar(paraEditar(v)) }}><Pencil size={14} strokeWidth={1.75} />{sit === 'sem_horario' || sit === 'programada' ? 'Pôr horário' : 'Editar'}</button>
+                                {apagar && <button className={`${ICONE} hover:!text-red-700`} aria-label="Apagar" title="Apagar" onClick={() => apagar(v)}><Trash2 size={16} strokeWidth={1.75} /></button>}
                               </div>
                             )}
                           </div>
@@ -1345,16 +1506,16 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
                   {dia.supervisoes.length > 0 && (
                     <BlocoDia titulo="Supervisões da agenda" acao={{ rotulo: 'Abrir Supervisão', ir: () => navigate('/supervisao') }}>
                       {dia.supervisoes.map(s => (
-                        <div key={s.id} className="py-2 flex items-start justify-between gap-2">
+                        <div key={s.id} className="py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <p className="text-sm text-ink-900">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</p>
                             {(s.checked_in_at || s.observations) && <p className="text-xs text-ink-500">{[s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.observations].filter(Boolean).join(' · ')}</p>}
                           </div>
                           {s.status === 'agendada' && s.visit_date <= hoje ? (
-                            <button className="btn-secondary text-xs py-1 px-2.5 shrink-0" disabled={checkIn.isPending} onClick={() => checkIn.mutate(s.id)}>
-                              <Check size={13} />Check-in
+                            <button className="btn-secondary btn-sm shrink-0" disabled={checkIn.isPending} onClick={() => checkIn.mutate(s.id)}>
+                              <Check size={14} strokeWidth={2} />Check-in
                             </button>
-                          ) : <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${situacaoSup(s) === 'Realizada' ? 'bg-green-50 text-green-700' : situacaoSup(s) === 'Não realizada' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{situacaoSup(s)}</span>}
+                          ) : <Pill tom={tomSup(s)} className="shrink-0">{situacaoSup(s)}</Pill>}
                         </div>
                       ))}
                     </BlocoDia>
@@ -1362,8 +1523,8 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
                   {dia.compromissos.length > 0 && (
                     <BlocoDia titulo="Reuniões e compromissos" acao={{ rotulo: 'Abrir Reuniões', ir: () => navigate('/agenda') }}>
                       {[...dia.compromissos].sort((x, y) => x.scheduled_at.localeCompare(y.scheduled_at)).map(c => (
-                        <div key={c.id} className="py-2 flex items-start gap-3">
-                          <p className="w-12 shrink-0 text-xs font-semibold text-ink-700 pt-0.5">{hora(c.scheduled_at)}</p>
+                        <div key={c.id} className="py-2.5 flex items-start gap-3">
+                          <p className="w-12 shrink-0 text-sm font-medium text-ink-700 tnum">{hora(c.scheduled_at)}</p>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm text-ink-900"><span className="text-ink-500">{c.category || 'Compromisso'} · </span>{c.title}</p>
                             {c.client?.name && <p className="text-xs text-ink-500">{c.client.name}</p>}
@@ -1389,11 +1550,11 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
 function BlocoDia({ titulo, acao, children }: { titulo: string; acao?: { rotulo: string; ir: () => void }; children: React.ReactNode }) {
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-2 border-b border-ink-100 pb-1">
-        <p className="text-xs font-semibold text-ink-500">{titulo}</p>
-        {acao && <button className="text-[11px] text-primary-700 hover:underline" onClick={acao.ir}>{acao.rotulo}</button>}
+      <div className="flex items-center justify-between gap-2 border-b border-line pb-1.5">
+        <p className="lbl">{titulo}</p>
+        {acao && <button className="link-action text-xs py-1.5 -my-1.5" onClick={acao.ir}>{acao.rotulo}</button>}
       </div>
-      <div className="divide-y divide-ink-100">{children}</div>
+      <div className="divide-y divide-line-soft">{children}</div>
     </div>
   )
 }

@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { formatCurrency, formatDate, hojeISO } from '../../lib/utils'
 import { SignedLink } from '../../components/ui/SignedFile'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { Fatos, Pill } from '../../components/ui/kit'
 import { baixarPlanilhaComAnexos } from '../../lib/planilhaComComprovantes'
 
 /**
@@ -190,7 +191,7 @@ export default function Reembolsos({ mes }: { mes: string }) {
     setBaixando(null)
   }
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+  if (error) return <div className="notice notice-late">Não carregou: {(error as Error).message}</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
 
   const cartoes: [Filtro, string, Linha[], string, typeof Clock][] = [
@@ -199,87 +200,89 @@ export default function Reembolsos({ mes }: { mes: string }) {
     ['segunda', 'Na segunda', resumo.segunda, 'text-primary-800', CalendarClock],
     ['negado', 'Negados', resumo.negado, 'text-ink-400', Ban],
   ]
+  // Só cor (11/12/2026): amarelo = para analisar, cinza = negado; o resto neutro
+  const tomDoCartao: Partial<Record<Filtro, string>> = { analisar: 'fact-attention', negado: 'fact-muted' }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Resumo: tocar filtra */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {cartoes.map(([k, rotulo, xs, cor, Icone]) => (
-          <button key={k} onClick={() => setFiltro(f => f === k ? 'todos' : k)}
-            className={`card px-3 py-2.5 text-left transition-colors ${filtro === k ? 'border-primary-500 ring-1 ring-primary-200' : 'hover:border-ink-300'}`}>
-            <p className="text-[11px] text-ink-500 flex items-center gap-1"><Icone size={12} />{rotulo} · {xs.length}</p>
-            <p className={`text-lg font-semibold tnum ${cor}`}>{formatCurrency(soma(xs))}</p>
+      <Fatos>
+        {cartoes.map(([k, rotulo, xs]) => (
+          <button key={k} type="button" onClick={() => setFiltro(f => f === k ? 'todos' : k)} aria-pressed={filtro === k}
+            className={`text-left transition-colors ${tomDoCartao[k] || ''} ${filtro === k ? 'bg-primary-50' : 'hover:bg-ink-50'}`}>
+            <dt>{rotulo} · {xs.length}</dt>
+            <dd>{formatCurrency(soma(xs))}</dd>
           </button>
         ))}
-      </div>
+      </Fatos>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <label className="relative flex-1 min-w-[14rem] max-w-sm">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400" />
-          <input className="input text-sm !py-1.5 !pl-8" placeholder="Procurar pessoa ou o quê (ex.: Hellen, Uber)" value={busca} onChange={e => setBusca(e.target.value)} />
-        </label>
-        <p className="text-xs text-ink-500 flex-1 min-w-[10rem]">
-          <CheckCircle2 size={12} className="inline -mt-0.5 text-green-700" /> Já pago: <b className="text-ink-800">{formatCurrency(soma(resumo.pago))}</b>
-          {filtro !== 'todos' && <> · <button className="text-primary-700 underline" onClick={() => setFiltro('todos')}>ver todos</button></>}
+      <div className="toolbar">
+        <div className="search-field w-full sm:w-auto">
+          <Search size={16} strokeWidth={1.75} className="shrink-0" />
+          <input placeholder="Procurar pessoa ou o quê (ex.: Hellen, Uber)" aria-label="Procurar pessoa ou o quê" value={busca} onChange={e => setBusca(e.target.value)} />
+        </div>
+        <p className="text-[13px] text-ink-500 flex-1 min-w-[10rem]">
+          Já pago: <b className="text-primary-700 tnum">{formatCurrency(soma(resumo.pago))}</b>
+          {filtro !== 'todos' && <> · <button className="link-action" onClick={() => setFiltro('todos')}>ver todos</button></>}
         </p>
-        <button className="btn-secondary text-sm" disabled={!linhas.length || !!baixando} onClick={baixarComprovantes}
-          title="Os comprovantes num PDF só, um por página, em ordem de nome">
-          <Paperclip size={15} />Comprovantes (PDF)
-        </button>
-        <button className="btn-secondary text-sm" disabled={!linhas.length || !!baixando} onClick={baixar}>
-          <Download size={15} />{baixando || 'Planilha'}
-        </button>
+        <div className="flex gap-2 flex-wrap">
+          <button className="btn-secondary" disabled={!linhas.length || !!baixando} onClick={baixarComprovantes}
+            title="Os comprovantes num PDF só, um por página, em ordem de nome">
+            <Paperclip size={16} strokeWidth={1.75} />Comprovantes (PDF)
+          </button>
+          <button className="btn-secondary" disabled={!linhas.length || !!baixando} onClick={baixar}>
+            <Download size={16} strokeWidth={1.75} />{baixando || 'Planilha'}
+          </button>
+        </div>
       </div>
 
       {visiveis.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-ink-500">{termo ? `Nada com "${busca.trim()}" neste mês. Troque o mês no topo para procurar em outro.` : linhas.length ? 'Nada neste filtro.' : 'Nenhum reembolso neste mês.'}</div>
+        <div className="card empty-state"><p className="empty-text">{termo ? `Nada com "${busca.trim()}" neste mês. Troque o mês no topo para procurar em outro.` : linhas.length ? 'Nada neste filtro.' : 'Nenhum reembolso neste mês.'}</p></div>
       ) : (
-        <div className="card overflow-hidden divide-y divide-ink-100">
+        <div className="card overflow-hidden divide-y divide-line-soft">
           {visiveis.map(l => (
-            <div key={l.id} className={`px-4 py-3 space-y-2 ${l.onde === 'negado' ? 'bg-ink-50/60' : l.onde === 'analisar' ? 'bg-amber-50/40' : ''}`}>
+            <div key={l.id} className="px-4 md:px-5 py-3.5 space-y-2.5">
               <div className="flex items-start gap-3 flex-wrap">
                 <div className="flex-1 min-w-[12rem]">
                   <p className="text-sm font-semibold text-ink-900">{l.employee?.full_name || '—'}
                     {l.client?.name && <span className="font-normal text-ink-500"> · {l.client.name}</span>}</p>
                   <p className="text-sm text-ink-700">{l.description}
-                    {l.category && l.category !== 'Reembolso' && <span className="badge bg-ink-100 text-ink-600 text-[10px] ml-1.5">{l.category}</span>}</p>
-                  <p className="text-[11px] text-ink-500">Pedido em {l.created_at ? formatDate(l.created_at.slice(0, 10)) : '—'}{l.notes ? ` · "${l.notes}"` : ''}
-                    {outroMes(l) && <span className="ml-1.5 badge bg-amber-100 text-amber-800 text-[10px]">pedido de {nomeDoMes(l.reference_month!)}</span>}</p>
+                    {l.category && l.category !== 'Reembolso' && <span className="badge bg-ink-100 text-ink-600 ml-1.5">{l.category}</span>}</p>
+                  <p className="text-xs text-ink-500 mt-0.5">Pedido em {l.created_at ? formatDate(l.created_at.slice(0, 10)) : '—'}{l.notes ? ` · "${l.notes}"` : ''}
+                    {outroMes(l) && <Pill tom="attention" className="ml-2 text-xs">pedido de {nomeDoMes(l.reference_month!)}</Pill>}</p>
                 </div>
                 <div className="text-right shrink-0">
-                  <p className={`text-base font-semibold tnum ${l.onde === 'negado' ? 'text-ink-400 line-through' : 'text-ink-900'}`}>{formatCurrency(Number(l.amount))}</p>
+                  <p className={`stamp text-[15px] ${l.onde === 'negado' ? 'stamp-plain text-ink-400 line-through' : ''}`}>{formatCurrency(Number(l.amount))}</p>
                   {l.receipt_url || l.ajuda?.comprovante_url ? (
-                    <SignedLink value={(l.receipt_url || l.ajuda?.comprovante_url)!} bucket="arquivos" className="text-xs text-primary-700 inline-flex items-center gap-1 hover:underline">
-                      <Paperclip size={11} />Ver nota
+                    <SignedLink value={(l.receipt_url || l.ajuda?.comprovante_url)!} bucket="arquivos" className="text-xs font-medium text-primary-700 inline-flex items-center gap-1 hover:underline">
+                      <Paperclip size={12} strokeWidth={1.75} />Ver nota
                     </SignedLink>
-                  ) : <span className="text-[11px] text-red-600">Sem nota</span>}
+                  ) : <span className="text-xs font-medium text-red-700">Sem nota</span>}
                 </div>
               </div>
 
               {/* Onde é pago + ações */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-semibold px-2 py-1 rounded-lg ${
-                  l.onde === 'analisar' ? 'bg-amber-100 text-amber-800' : l.onde === 'negado' ? 'bg-ink-100 text-ink-500'
-                  : l.onde === 'segunda' ? 'bg-primary-50 text-primary-800' : 'bg-ink-100 text-ink-800'}`}>{ondeTexto(l)}</span>
+              <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+                <Pill tom={l.onde === 'analisar' ? 'attention' : l.onde === 'negado' ? 'muted' : undefined} className="font-semibold">{ondeTexto(l)}</Pill>
                 {(l.onde === 'salario' || l.onde === 'segunda') && (
-                  <span className={`text-xs font-medium ${l.pago ? 'text-green-700' : 'text-amber-700'}`}>{l.pago && <Check size={12} className="inline -mt-0.5" />} {l.pagoTexto}</span>
+                  <Pill tom={l.pago ? 'done' : 'attention'}>{l.pagoTexto}</Pill>
                 )}
                 <div className="flex gap-1.5 flex-wrap ml-auto">
                   {l.onde === 'analisar' && (
                     <>
-                      <button className="btn-primary text-xs py-1.5" disabled={mexendo === l.id} onClick={() => aprovar(l, false)}><Check size={12} />Aprovar · no salário</button>
-                      {l.reembolso && <button className="btn-secondary text-xs py-1.5" disabled={mexendo === l.id} onClick={() => aprovar(l, true)}><Check size={12} />Aprovar · segunda {seg}</button>}
-                      <button className="btn-secondary text-xs py-1.5 text-red-600" disabled={mexendo === l.id} onClick={() => negar(l)}><X size={12} />Negar</button>
+                      <button className="btn-primary btn-sm" disabled={mexendo === l.id} onClick={() => aprovar(l, false)}><Check size={13} />Aprovar · no salário</button>
+                      {l.reembolso && <button className="btn-secondary btn-sm" disabled={mexendo === l.id} onClick={() => aprovar(l, true)}><Check size={13} />Aprovar · segunda {seg}</button>}
+                      <button className="btn-secondary btn-sm text-red-700" disabled={mexendo === l.id} onClick={() => negar(l)}><X size={13} />Negar</button>
                     </>
                   )}
                   {l.onde === 'salario' && l.reembolso && !l.pago && (
-                    <button className="btn-secondary text-xs py-1.5" disabled={mexendo === l.id} onClick={() => paraSegunda(l)}><ArrowRightLeft size={12} />Mudar para a segunda {seg}</button>
+                    <button className="btn-secondary btn-sm" disabled={mexendo === l.id} onClick={() => paraSegunda(l)}><ArrowRightLeft size={13} strokeWidth={1.75} />Mudar para a segunda {seg}</button>
                   )}
                   {l.onde === 'segunda' && !l.pago && (
-                    <button className="btn-secondary text-xs py-1.5" disabled={mexendo === l.id} onClick={() => paraSalario(l)}><ArrowRightLeft size={12} />Mudar para o salário</button>
+                    <button className="btn-secondary btn-sm" disabled={mexendo === l.id} onClick={() => paraSalario(l)}><ArrowRightLeft size={13} strokeWidth={1.75} />Mudar para o salário</button>
                   )}
                   {l.onde === 'negado' && (
-                    <button className="btn-ghost text-xs py-1.5" disabled={mexendo === l.id} onClick={() => reabrir(l)}>Analisar de novo</button>
+                    <button className="btn-ghost btn-sm" disabled={mexendo === l.id} onClick={() => reabrir(l)}>Analisar de novo</button>
                   )}
                 </div>
               </div>
@@ -289,7 +292,7 @@ export default function Reembolsos({ mes }: { mes: string }) {
           ))}
         </div>
       )}
-      <p className="text-[11px] text-ink-500">
+      <p className="text-xs text-ink-500 px-1">
         <b>No salário</b>: sai junto com o pagamento do mês (dia 8, 15 ou 20 da pessoa). <b>Na segunda</b>: sai na ajuda de custo da segunda-feira indicada e não soma no salário.
         Só dá para mudar o que ainda não foi pago.
       </p>
@@ -301,7 +304,7 @@ export default function Reembolsos({ mes }: { mes: string }) {
 function ObservacaoRH({ valor, salvar }: { valor: string; salvar: (v: string) => Promise<boolean> }) {
   const [txt, setTxt] = useState(valor)
   const [aberta, setAberta] = useState(!!valor)
-  if (!aberta) return <button className="text-xs text-primary-700 hover:underline" onClick={() => setAberta(true)}>+ Observação</button>
+  if (!aberta) return <button className="text-xs font-medium text-primary-700 hover:underline" onClick={() => setAberta(true)}>+ Observação</button>
   return (
     <input className="input text-sm !py-1.5" placeholder="Observação do RH (sai na planilha)" value={txt} autoFocus={!valor}
       onChange={e => setTxt(e.target.value)}

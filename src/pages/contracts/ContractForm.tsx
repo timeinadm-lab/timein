@@ -12,6 +12,7 @@ import type { ClienteContrato, PessoaContrato, VinculoContrato } from '../../lib
 import { baixarBlob, blobDoContrato } from '../../lib/contratoPdf'
 import { anexarNoVinculo, enviarPdfContrato } from '../../lib/anexarContrato'
 import { vinculoEncerrado } from '../../lib/vinculo'
+import { PageHeader, Secao } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 type Pessoa = PessoaContrato & { id: string; full_name: string; status?: string | null }
@@ -334,18 +335,19 @@ export default function ContractForm() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
-      <div className="flex items-center gap-3">
-        <button type="button" onClick={() => navigate(-1)} className="btn-ghost p-2" aria-label="Voltar"><ArrowLeft size={18} /></button>
-        <div>
-          <p className="eyebrow mb-0.5">Documentos</p>
-          <h1 className="page-title-sm">{isEdit ? 'Editar contrato' : 'Novo contrato'}</h1>
-        </div>
-      </div>
+    <div className="max-w-3xl mx-auto space-y-5">
+      <PageHeader
+        voltar={
+          <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm max-md:h-10 -ml-2.5">
+            <ArrowLeft size={16} strokeWidth={1.75} /> Voltar
+          </button>
+        }
+        title={isEdit ? 'Editar contrato' : 'Novo contrato'}
+      />
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <section className="card p-4 sm:p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-ink-900">Quem</h2>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Quem</h2>
           <div>
             <label className="label">Buscar colaborador</label>
             <input className="input" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Nome" />
@@ -379,7 +381,7 @@ export default function ContractForm() {
             </div>
           )}
           {form.link_id && cliente && (
-            <p className="text-sm text-ink-600">Cliente do vínculo: <strong className="text-ink-900">{cliente.name}</strong>
+            <p className="text-sm text-ink-500">Cliente do vínculo: <strong className="font-semibold text-ink-900">{cliente.name}</strong>
               {link?.contract_file_url ? ' · este vínculo já tem um arquivo de contrato. Marque abaixo para substituir.' : ' · ainda sem arquivo de contrato.'}
             </p>
           )}
@@ -395,57 +397,61 @@ export default function ContractForm() {
           </div>
         </section>
 
-        <section className="card p-4 sm:p-5 space-y-3">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <h2 className="text-sm font-semibold text-ink-900">Modelo</h2>
-            <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => navigate('/templates/novo')}>Criar modelo</button>
+        <section className="card p-4 md:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h2 className="section-title">Modelo</h2>
+            <button type="button" className="link-action" onClick={() => navigate('/templates/novo')}>Criar modelo</button>
           </div>
           {(templates?.length ?? 0) === 0 && (
-            <p className="text-xs text-ink-500">Nenhum modelo salvo ainda. O modelo padrão abaixo já preenche nome, CPF, CNPJ, serviço, valor e datas.</p>
+            <p className="hint !mt-0">Nenhum modelo salvo ainda. O modelo padrão já preenche nome, CPF, CNPJ, serviço, valor e datas.</p>
           )}
-          <select className="input" value={form.template_id} onChange={e => { setForm(f => ({ ...f, template_id: e.target.value })); setTravado(false) }}>
+          <select className="input" aria-label="Modelo" value={form.template_id} onChange={e => { setForm(f => ({ ...f, template_id: e.target.value })); setTravado(false) }}>
             <option value={MODELO_PADRAO_ID}>Modelo padrão Time IN</option>
             <option value="">Sem modelo (texto livre)</option>
             {templates?.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </section>
 
-        <section className="card p-4 sm:p-5 space-y-3">
+        <section className="card p-4 md:p-5 space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h2 className="text-sm font-semibold text-ink-900">Prévia</h2>
-            <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => { setConteudo(gerado.texto); setTravado(false) }}>
-              Preencher de novo com os dados
-            </button>
+            <h2 className="section-title">Prévia</h2>
+            <div className="flex items-center gap-4 flex-wrap">
+              <button type="button" className="link-action" onClick={() => { setConteudo(gerado.texto); setTravado(false) }}>
+                Preencher de novo com os dados
+              </button>
+              <button type="button" className="btn-secondary btn-sm max-md:h-10" onClick={baixarPrevia}>
+                <FileDown size={14} strokeWidth={1.75} /> Baixar PDF
+              </button>
+            </div>
           </div>
           {faltando.length > 0 && (
-            <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <p className="notice">
               Ainda sem dado: {faltando.map(k => ROTULO_VARIAVEL[k] || k).join(', ')}. Complete a ficha ou edite o texto.
             </p>
           )}
           <textarea
             className="input font-sans text-sm leading-relaxed min-h-[18rem]"
+            aria-label="Texto do contrato"
             value={conteudo}
             onChange={e => { setConteudo(e.target.value); setTravado(true) }}
             placeholder="O texto do contrato aparece aqui."
           />
-          <button type="button" className="btn-secondary text-sm" onClick={baixarPrevia}>
-            <FileDown size={15} /> Baixar PDF
-          </button>
         </section>
 
-        <section className="card p-4 sm:p-5 space-y-4">
-          <label className="flex items-start gap-2 cursor-pointer">
+        <section className="card p-4 md:p-5 space-y-4">
+          <h2 className="section-title">Arquivo e assinatura</h2>
+          <label className="flex items-start gap-2.5 cursor-pointer">
             <input type="checkbox" className="rounded mt-0.5" checked={form.anexar} disabled={!form.link_id}
               onChange={e => setForm(f => ({ ...f, anexar: e.target.checked }))} />
-            <span className="text-sm">
+            <span className="text-sm text-ink-900">
               Anexar o PDF ao vínculo
-              <span className="block text-xs text-ink-500">O vínculo deixa de aparecer como “sem contrato”. Só vale quando há um vínculo escolhido.</span>
+              <span className="hint !mt-0.5">O vínculo deixa de aparecer como “sem contrato”. Só vale quando há um vínculo escolhido.</span>
             </span>
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="flex items-center gap-2 cursor-pointer">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <label className="flex items-center gap-2.5 cursor-pointer min-h-[38px]">
               <input type="checkbox" className="rounded" checked={form.signed} onChange={e => setForm(f => ({ ...f, signed: e.target.checked }))} />
-              <span className="text-sm">Já assinado</span>
+              <span className="text-sm text-ink-900">Já assinado</span>
             </label>
             {form.signed && (
               <div>
@@ -454,41 +460,41 @@ export default function ContractForm() {
               </div>
             )}
           </div>
-          <details className="border border-ink-100 rounded-lg px-3 py-2">
-            <summary className="text-sm font-medium cursor-pointer">Supervisão e observações</summary>
-            <div className="space-y-3 pt-3">
-              <div>
-                <label className="label">Responsável interno</label>
-                <input className="input" value={form.employee_responsible} onChange={e => setForm(f => ({ ...f, employee_responsible: e.target.value }))} />
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" className="rounded" checked={form.requires_supervision} onChange={e => setForm(f => ({ ...f, requires_supervision: e.target.checked }))} />
-                <span className="text-sm">Requer supervisão</span>
-              </label>
-              {form.requires_supervision && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">Visitas por mês</label>
-                    <input className="input" type="number" min="0" value={form.supervision_visits_per_month} onChange={e => setForm(f => ({ ...f, supervision_visits_per_month: e.target.value }))} />
-                  </div>
-                  <div>
-                    <label className="label">Supervisor</label>
-                    <select className="input" value={form.supervisor_id} onChange={e => setForm(f => ({ ...f, supervisor_id: e.target.value }))}>
-                      <option value="">Selecionar…</option>
-                      {supervisors?.map(s => <option key={s.id} value={s.id}>{s.full_name} ({s.role})</option>)}
-                    </select>
-                  </div>
-                </div>
-              )}
-              <div>
-                <label className="label">Observações internas</label>
-                <textarea className="input" rows={3} value={form.observations} onChange={e => setForm(f => ({ ...f, observations: e.target.value }))} />
-              </div>
-            </div>
-          </details>
         </section>
 
-        <div className="flex flex-col-reverse sm:flex-row gap-3">
+        <Secao titulo="Supervisão e observações">
+          <div className="space-y-4">
+            <div>
+              <label className="label">Responsável interno</label>
+              <input className="input" value={form.employee_responsible} onChange={e => setForm(f => ({ ...f, employee_responsible: e.target.value }))} />
+            </div>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input type="checkbox" className="rounded" checked={form.requires_supervision} onChange={e => setForm(f => ({ ...f, requires_supervision: e.target.checked }))} />
+              <span className="text-sm text-ink-900">Requer supervisão</span>
+            </label>
+            {form.requires_supervision && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Visitas por mês</label>
+                  <input className="input" type="number" min="0" value={form.supervision_visits_per_month} onChange={e => setForm(f => ({ ...f, supervision_visits_per_month: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="label">Supervisor</label>
+                  <select className="input" value={form.supervisor_id} onChange={e => setForm(f => ({ ...f, supervisor_id: e.target.value }))}>
+                    <option value="">Selecionar…</option>
+                    {supervisors?.map(s => <option key={s.id} value={s.id}>{s.full_name} ({s.role})</option>)}
+                  </select>
+                </div>
+              </div>
+            )}
+            <div>
+              <label className="label">Observações internas</label>
+              <textarea className="input" rows={3} value={form.observations} onChange={e => setForm(f => ({ ...f, observations: e.target.value }))} />
+            </div>
+          </div>
+        </Secao>
+
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
           <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => navigate(-1)}>Cancelar</button>
           <button type="submit" className="btn-primary w-full sm:w-auto" disabled={salvar.isPending}>
             {salvar.isPending ? 'Salvando…' : 'Salvar e gerar PDF'}

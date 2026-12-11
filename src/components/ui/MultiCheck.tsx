@@ -5,6 +5,8 @@ interface Props {
   label?: string
 }
 
+// Repaginação 12/2026: botões de marcar com o raio dos controles (8px),
+// borda do sistema e alvo de toque de 40px no celular.
 export default function MultiCheck({ options, value, onChange, label }: Props) {
   const toggle = (opt: string) => {
     onChange(value.includes(opt) ? value.filter(v => v !== opt) : [...value, opt])
@@ -19,10 +21,11 @@ export default function MultiCheck({ options, value, onChange, label }: Props) {
             key={opt}
             type="button"
             onClick={() => toggle(opt)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+            aria-pressed={value.includes(opt)}
+            className={`inline-flex items-center h-8 max-sm:h-10 px-3 rounded-lg text-[13px] font-medium border transition-colors ${
               value.includes(opt)
-                ? 'bg-primary-600 border-primary-600 text-white'
-                : 'bg-white border-gray-300 text-gray-700 hover:border-primary-400'
+                ? 'bg-primary-700 border-primary-700 text-white'
+                : 'bg-white border-line text-ink-700 hover:border-line-strong hover:bg-ink-50'
             }`}
           >
             {opt}

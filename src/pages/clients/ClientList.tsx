@@ -7,7 +7,8 @@ import { formatDate, daysUntil, hojeISO } from '../../lib/utils'
 import { vinculoEncerrado } from '../../lib/vinculo'
 import Pagination from '../../components/ui/Pagination'
 import DeletePinModal from '../../components/ui/DeletePinModal'
-import { SkeletonCards, EmptyState } from '../../components/ui/Skeleton'
+import { SkeletonRows, EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Pill, Stamp } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
 export default function ClientList() {
@@ -78,116 +79,111 @@ export default function ClientList() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Carteira</p>
-          <h1 className="page-title">
-            Clientes
-            {clients && <span className="ml-2 text-base font-semibold text-ink-400 align-middle">{clients.length}</span>}
-          </h1>
-        </div>
-        {canManageClient && (
-          <button onClick={() => navigate('/clientes/novo')} className="btn-primary text-sm">
-            <Plus size={16} /> Novo Cliente
+      <PageHeader
+        title="Clientes"
+        subtitle={clients ? `${clients.length} ${clients.length === 1 ? 'cliente' : 'clientes'}` : undefined}
+        actions={canManageClient && (
+          <button onClick={() => navigate('/clientes/novo')} className="btn-primary">
+            <Plus size={16} strokeWidth={1.75} /> Novo cliente
           </button>
         )}
-      </div>
+      />
 
-      <div className="card p-3">
-        <div className="relative">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+      <div className="toolbar">
+        <label className="search-field">
+          <Search size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
           <input
-            className="input pl-9"
             placeholder="Buscar por nome..."
+            aria-label="Buscar cliente por nome"
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}
           />
-        </div>
+        </label>
       </div>
 
       {isLoading ? (
-        <SkeletonCards count={6} cols={3} />
+        <SkeletonRows count={6} />
       ) : clients?.length === 0 ? (
         <EmptyState
           icon={Building2}
           title="Nenhum cliente encontrado"
           hint={search ? 'Tente buscar por outro nome.' : 'Cadastre seu primeiro cliente para começar a vincular colaboradores.'}
-          actionLabel={canManageClient && !search ? '+ Novo Cliente' : undefined}
+          actionLabel={canManageClient && !search ? 'Novo cliente' : undefined}
           onAction={canManageClient && !search ? () => navigate('/clientes/novo') : undefined}
         />
       ) : (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paginated.map(c => {
-              const days = daysUntil(c.contract_end)
-              return (
-                <div
-                  key={c.id}
-                  className="card card-interactive p-5 relative"
-                  onClick={() => navigate(`/clientes/${c.id}`)}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setConfirmDelete({ id: c.id, name: c.name }) }}
-                    className="absolute top-2 right-2 p-1.5 rounded-lg text-ink-300 hover:text-red-600 hover:bg-red-50 transition-colors"
-                    title="Excluir cliente"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                  <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-primary-50 flex items-center justify-center flex-shrink-0">
-                      <Building2 size={20} className="text-primary-600" />
-                    </div>
-                    <div className="flex-1 min-w-0 pr-6">
-                      <div className="flex items-center gap-1.5">
-                        {/* Cobertura: nenhum = vermelho, abaixo da meta = amarelo,
-                            meta batida = verde. Mede quem está atendendo hoje —
-                            coisa que a vaga não mede (vaga é recrutamento). */}
-                        {(() => {
-                          const meta = (c as { target_employees?: number }).target_employees ?? 1
-                          const tem = coberturaPorCliente?.[c.id] ?? 0
-                          const cor = tem === 0 ? 'bg-red-500' : tem < meta ? 'bg-amber-400' : 'bg-green-500'
-                          const txt = tem === 0
-                            ? 'Sem colaborador vinculado'
-                            : tem < meta ? `${tem} de ${meta} colaboradores` : `${tem} colaborador(es) — coberto`
-                          return <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${cor}`} title={txt} />
-                        })()}
-                        <h3 className="font-display font-bold text-ink-900 truncate">{c.name}</h3>
-                      </div>
-                      {c.contact_name && <p className="text-sm text-ink-500 truncate">{c.contact_name}</p>}
-                      {c.contact_phone && <p className="text-sm text-ink-400">{c.contact_phone}</p>}
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-ink-100 flex items-center justify-between text-xs text-ink-500">
-                    <span>{c.contract_end ? `Vigência até ${formatDate(c.contract_end)}` : 'Contrato indeterminado'}</span>
-                    {c.contract_end && days !== null && (
-                      <span className={`badge ${days < 0 ? 'bg-red-100 text-red-700' : days <= 15 ? 'bg-amber-100 text-amber-700' : 'bg-primary-100 text-primary-700'}`}>
-                        {days < 0 ? 'Vencido' : days === 0 ? 'Vence hoje' : `${days}d`}
-                      </span>
-                    )}
-                  </div>
-                  {(() => {
-                    const meta = (c as { target_employees?: number }).target_employees ?? 1
-                    const tem = coberturaPorCliente?.[c.id] ?? 0
-                    return (
-                      <p className={`text-xs mt-1.5 font-medium ${tem === 0 ? 'text-red-600' : tem < meta ? 'text-amber-600' : 'text-green-600'}`}>
-                        {tem === 0
-                          ? 'Nenhum colaborador vinculado'
-                          // 04/12/2026: "2/1 colaborador vinculados" confundia. Agora: "2 colaboradores" ou "1 de 2 colaboradores"
-                          : tem < meta ? `${tem} de ${meta} colaboradores` : `${tem} colaborador${tem > 1 ? 'es' : ''}`}
-                      </p>
-                    )
-                  })()}
-                </div>
-              )
-            })}
-          </div>
-          {(clients?.length ?? 0) > PAGE_SIZE && (
-            <div className="card">
-              <Pagination page={page} total={clients?.length ?? 0} pageSize={PAGE_SIZE} onChange={setPage} />
-            </div>
-          )}
-        </>
+        <div className="card overflow-hidden">
+          <table className="rtable">
+            <thead>
+              <tr>
+                <th>Cliente</th>
+                <th>Contato</th>
+                <th>Colaboradores</th>
+                <th>Contrato</th>
+                <th className="w-12"><span className="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {paginated.map(c => {
+                const days = daysUntil(c.contract_end)
+                // Cobertura: nenhum = vermelho, abaixo da meta = amarelo,
+                // meta batida = verde. Mede quem está atendendo hoje —
+                // coisa que a vaga não mede (vaga é recrutamento).
+                const meta = (c as { target_employees?: number }).target_employees ?? 1
+                const tem = coberturaPorCliente?.[c.id] ?? 0
+                return (
+                  <tr key={c.id} className="cursor-pointer" onClick={() => navigate(`/clientes/${c.id}`)}>
+                    <td data-label="Cliente" className="font-semibold text-ink-900">{c.name}</td>
+                    <td data-label="Contato">
+                      {c.contact_name || c.contact_phone ? (
+                        <div className="min-w-0">
+                          {c.contact_name && <p className="truncate">{c.contact_name}</p>}
+                          {c.contact_phone && <p className="text-[13px] text-ink-500 tnum">{c.contact_phone}</p>}
+                        </div>
+                      ) : <span className="text-ink-400">—</span>}
+                    </td>
+                    <td data-label="Colaboradores">
+                      {tem === 0 ? (
+                        <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-red-700">
+                          <span className="dot dot-late" /> Nenhum colaborador vinculado
+                        </span>
+                      ) : tem < meta ? (
+                        <Pill tom="attention">{tem} de {meta} colaboradores</Pill>
+                      ) : (
+                        // 04/12/2026: "2/1 colaborador vinculados" confundia. Agora: "2 colaboradores" ou "1 de 2 colaboradores"
+                        <Pill tom="done">{tem} colaborador{tem > 1 ? 'es' : ''}</Pill>
+                      )}
+                    </td>
+                    <td data-label="Contrato">
+                      {c.contract_end ? (
+                        <span className="inline-flex items-center gap-2 flex-wrap justify-end md:justify-start">
+                          <Stamp atrasado={days !== null && days < 0}>{formatDate(c.contract_end)}</Stamp>
+                          {days !== null && (
+                            days < 0 ? <Pill tom="late">Vencido</Pill>
+                            : days <= 15 ? <Pill tom="attention">{days === 0 ? 'Vence hoje' : `${days}d`}</Pill>
+                            : <span className="text-[13px] text-ink-500 tnum">{days}d</span>
+                          )}
+                        </span>
+                      ) : <span className="text-ink-500">Indeterminado</span>}
+                    </td>
+                    <td className="actions !justify-end" data-label="">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setConfirmDelete({ id: c.id, name: c.name }) }}
+                        className="btn-icon max-md:w-11 max-md:h-11 hover:!text-red-700"
+                        title="Excluir cliente"
+                        aria-label={`Excluir cliente ${c.name}`}
+                      >
+                        <Trash2 size={16} strokeWidth={1.75} />
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <Pagination page={page} total={clients?.length ?? 0} pageSize={PAGE_SIZE} onChange={setPage} />
+        </div>
       )}
 
       <DeletePinModal

@@ -8,6 +8,7 @@ import { formatCurrency, formatDate, hojeISO } from '../../lib/utils'
 import { vinculoAtivo } from '../../lib/vinculo'
 import { getSignedUrl } from '../../lib/storage'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { Fatos, Fato, Pill } from '../../components/ui/kit'
 import { extensaoDoArquivo, comprimirImagem } from '../../lib/imagem'
 import { ptBR } from 'date-fns/locale'
 import { sincronizarSemanasDoContrato } from '../../lib/ajudaSemanasContrato'
@@ -223,72 +224,76 @@ export default function AjudaDeCusto({ mes }: { mes: string }) {
     finally { setBaixando(null) }
   }
 
-  if (semMigracao) return <div className="card p-4 text-sm text-amber-800 bg-amber-50 border-amber-200">Para usar a Ajuda de custo, rode a migração 083 no Supabase.</div>
+  if (semMigracao) return <div className="notice">Para usar a Ajuda de custo, rode a migração 083 no Supabase.</div>
   if (isLoading || !data) return <p className="text-sm text-ink-500">Carregando…</p>
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Resumo + ações */}
-      <div className="grid grid-cols-3 gap-2">
+      <Fatos>
         {[['Total do mês', total, 'text-ink-900'], ['Pago', pago, 'text-green-700'], ['A pagar', total - pago, 'text-amber-700']].map(([r, v, c]) => (
-          <div key={r as string} className="card px-3 py-2.5">
-            <p className="text-[11px] text-ink-500">{r as string}</p>
-            <p className={`text-base sm:text-xl font-semibold tnum ${c}`}>{formatCurrency(v as number)}</p>
-          </div>
+          <Fato key={r as string} rotulo={r as string} valor={formatCurrency(v as number)}
+            tom={c === 'text-green-700' ? 'done' : c === 'text-amber-700' ? 'attention' : undefined} />
         ))}
-      </div>
-      <div className="flex gap-2 flex-wrap">
-        <select className="input w-auto flex-1 min-w-[10rem]" value={filtroCliente} onChange={e => setFiltroCliente(e.target.value)}>
-          <option value="">Todos os clientes</option>
-          {[...new Set(data.ajudas.map(a => a.client_id).filter(Boolean))].map(id => <option key={id!} value={id!}>{nomeCli.get(id!)}</option>)}
-        </select>
-        <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70">
-          {([['tabela', 'Tabela', Table2], ['lista', 'Lista', List]] as const).map(([k, t, I]) => (
-            <button key={k} type="button" onClick={() => setModo(k)} className={`h-8 px-2.5 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 ${modo === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}><I size={14} />{t}</button>
-          ))}
+      </Fatos>
+      <div className="toolbar">
+        <div className="flex gap-2 flex-wrap items-center flex-1 min-w-0">
+          <select className="input w-auto flex-1 sm:flex-none min-w-[10rem]" aria-label="Cliente" value={filtroCliente} onChange={e => setFiltroCliente(e.target.value)}>
+            <option value="">Todos os clientes</option>
+            {[...new Set(data.ajudas.map(a => a.client_id).filter(Boolean))].map(id => <option key={id!} value={id!}>{nomeCli.get(id!)}</option>)}
+          </select>
+          <div className="segmented" role="group" aria-label="Como ver">
+            {([['tabela', 'Tabela', Table2], ['lista', 'Lista', List]] as const).map(([k, t, I]) => (
+              <button key={k} type="button" aria-pressed={modo === k} onClick={() => setModo(k)}><I size={14} strokeWidth={1.75} />{t}</button>
+            ))}
+          </div>
         </div>
-        <button className={`btn-secondary text-sm ${painelPlanilha ? 'ring-2 ring-primary-200' : ''}`} disabled={!lista.length} onClick={() => setPainelPlanilha(v => !v)}><Download size={15} />Planilha</button>
-        <button className="btn-primary text-sm" onClick={() => setForm({ periodo: 'semana', inicio: segunda(hojeISO() < ini || hojeISO() > fimMes ? ini : hojeISO()), tipo: 'Hospedagem', status: 'Pendente' })}><Plus size={15} />Lançar</button>
+        <div className="flex gap-2">
+          <button className={`btn-secondary ${painelPlanilha ? 'bg-ink-100' : ''}`} aria-expanded={painelPlanilha} disabled={!lista.length} onClick={() => setPainelPlanilha(v => !v)}><Download size={16} strokeWidth={1.75} />Planilha</button>
+          <button className="btn-primary" onClick={() => setForm({ periodo: 'semana', inicio: segunda(hojeISO() < ini || hojeISO() > fimMes ? ini : hojeISO()), tipo: 'Hospedagem', status: 'Pendente' })}><Plus size={16} />Lançar</button>
+        </div>
       </div>
 
       {/* Escolha da planilha: mês inteiro ou uma semana */}
       {painelPlanilha && (
-        <div className="card p-4 space-y-3 border-primary-200">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-ink-900">Baixar planilha da ajuda de custo</p>
-            <button className="p-1 text-ink-400 hover:text-ink-700" onClick={() => setPainelPlanilha(false)} title="Fechar"><X size={16} /></button>
+        <section className="card">
+          <div className="card-head">
+            <h2 className="section-title">Baixar planilha da ajuda de custo</h2>
+            <button className="btn-icon md:w-8 md:h-8" onClick={() => setPainelPlanilha(false)} title="Fechar" aria-label="Fechar"><X size={16} /></button>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[{ k: 'mes', t: 'Mês inteiro', s: format(parseISO(ini), 'MMMM', { locale: ptBR }) },
-              ...semanas.map((s, i) => ({ k: s.de, t: `Semana ${i + 1}`, s: `${curto(s.de)} a ${curto(s.ate)}` }))].map(o => {
-              const qtd = o.k === 'mes' ? lista.filter(a => a.valor > 0 || a.status === 'Pago').length
-                : lista.filter(a => a.periodo === 'semana' && a.inicio === o.k && (a.valor > 0 || a.status === 'Pago')).length
-              return (
-                <button key={o.k} type="button" onClick={() => setEscolhaPlanilha(o.k)} disabled={!qtd}
-                  className={`px-3 py-2 rounded-xl border text-left min-w-[7.5rem] disabled:opacity-40 ${escolhaPlanilha === o.k ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-200' : 'border-ink-200 hover:border-ink-300'}`}>
-                  <p className="text-sm font-medium text-ink-900">{o.t}</p>
-                  <p className="text-[11px] text-ink-500">{o.s} · {qtd} lanç.</p>
-                </button>
-              )
-            })}
+          <div className="p-4 md:p-5 space-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[{ k: 'mes', t: 'Mês inteiro', s: format(parseISO(ini), 'MMMM', { locale: ptBR }) },
+                ...semanas.map((s, i) => ({ k: s.de, t: `Semana ${i + 1}`, s: `${curto(s.de)} a ${curto(s.ate)}` }))].map(o => {
+                const qtd = o.k === 'mes' ? lista.filter(a => a.valor > 0 || a.status === 'Pago').length
+                  : lista.filter(a => a.periodo === 'semana' && a.inicio === o.k && (a.valor > 0 || a.status === 'Pago')).length
+                return (
+                  <button key={o.k} type="button" onClick={() => setEscolhaPlanilha(o.k)} disabled={!qtd} aria-pressed={escolhaPlanilha === o.k}
+                    className={`px-3 py-2 rounded-lg border text-left min-w-[7.5rem] transition-colors disabled:opacity-40 ${escolhaPlanilha === o.k ? 'border-primary-700 bg-primary-50' : 'border-line hover:border-ink-300'}`}>
+                    <p className="text-sm font-medium text-ink-900">{o.t}</p>
+                    <p className="text-xs text-ink-500">{o.s} · {qtd} lanç.</p>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-ink-500">
+              A planilha sai sozinha (.xlsx): <b>Para pagar</b> (uma linha por pessoa, com PIX, ajuda do contrato, reembolsos, outros custos e total), <b>Lançamentos</b> e uma aba por cliente.
+              Os comprovantes saem à parte num PDF, um por página — o "Anexo" da planilha é o número no PDF.
+              {filtroCliente ? <> Só o cliente filtrado: <b>{nomeCli.get(filtroCliente)}</b>.</> : null}
+            </p>
           </div>
-          <p className="text-[11px] text-ink-500">
-            A planilha sai sozinha (.xlsx): <b>Para pagar</b> (uma linha por pessoa, com PIX, ajuda do contrato, reembolsos, outros custos e total), <b>Lançamentos</b> e uma aba por cliente.
-            Os comprovantes saem à parte num PDF, um por página — o "Anexo" da planilha é o número no PDF.
-            {filtroCliente ? <> Só o cliente filtrado: <b>{nomeCli.get(filtroCliente)}</b>.</> : null}
-          </p>
-          <div className="flex justify-end gap-2 flex-wrap">
-            <button className="btn-secondary text-sm" disabled={!!baixando} onClick={baixarComprovantes}><Paperclip size={15} />Comprovantes (PDF)</button>
-            <button className="btn-primary text-sm" disabled={!!baixando} onClick={baixarPlanilha}><Download size={15} />{baixando || 'Baixar planilha'}</button>
+          <div className="card-foot justify-end">
+            <button className="btn-secondary" disabled={!!baixando} onClick={baixarComprovantes}><Paperclip size={16} strokeWidth={1.75} />Comprovantes (PDF)</button>
+            <button className="btn-primary" disabled={!!baixando} onClick={baixarPlanilha}><Download size={16} strokeWidth={1.75} />{baixando || 'Baixar planilha'}</button>
           </div>
-        </div>
+        </section>
       )}
 
       {modo === 'tabela' && porCliente.length > 0 ? (
         <TabelaSemanas lista={lista} semanas={semanas} pessoas={data.todasPessoas} nomeCli={nomeCli} vinculos={data.vinculos} saidas={data.saidas}
           abrir={a => setForm(a)} mudou={() => qc.invalidateQueries({ queryKey: ['ajudas-custo'] })} />
       ) : !porCliente.length ? (
-        <div className="card p-8 text-center text-sm text-ink-500">Nenhuma ajuda de custo neste mês. Toque em <b>Lançar</b>.</div>
+        <div className="card empty-state"><p className="empty-text">Nenhuma ajuda de custo neste mês. Toque em <b>Lançar</b>.</p></div>
       ) : porCliente.map(g => {
         const secoes = [
           ...semanas.map((s, i) => ({ titulo: `Semana ${i + 1}`, sub: `${curto(s.de)} a ${curto(s.ate)}`, itens: g.itens.filter(a => a.periodo === 'semana' && a.inicio >= s.de && a.inicio <= s.ate) })),
@@ -296,35 +301,35 @@ export default function AjudaDeCusto({ mes }: { mes: string }) {
         ].filter(s => s.itens.length)
         const totalCli = g.itens.reduce((s, a) => s + a.valor, 0)
         return (
-          <div key={g.cid} className="card overflow-hidden">
-            <div className="px-4 py-3 bg-primary-900 text-white flex items-center justify-between gap-3">
-              <p className="font-semibold truncate">{g.nome}</p>
-              <p className="font-semibold tnum shrink-0">{formatCurrency(totalCli)}</p>
+          <section key={g.cid} className="card overflow-hidden">
+            <div className="card-head">
+              <h2 className="section-title min-w-0 truncate">{g.nome}</h2>
+              <p className="font-semibold text-ink-900 tnum shrink-0">{formatCurrency(totalCli)}</p>
             </div>
             {secoes.map(s => {
               const st = s.itens.reduce((t, a) => t + a.valor, 0)
               return (
                 <div key={s.titulo}>
-                  <div className="px-4 py-2 bg-ink-50 border-y border-ink-100 flex items-center justify-between text-xs">
+                  <div className="px-4 md:px-5 py-2 bg-ink-50 border-b border-line-soft flex items-center justify-between gap-3 text-xs">
                     <span className="font-semibold text-ink-700">{s.titulo} {s.sub && <span className="font-normal text-ink-500">· {s.sub}</span>}</span>
                     <span className="font-semibold text-ink-700 tnum">{formatCurrency(st)}</span>
                   </div>
-                  <div className="divide-y divide-ink-100">
+                  <div className="divide-y divide-line-soft border-b border-line-soft last:border-b-0">
                     {s.itens.map(a => {
                       const T = TIPOS_AJUDA.find(t => t.nome === a.tipo) || TIPOS_AJUDA.find(t => t.nome === 'Outro')!
                       return (
-                        <button key={a.id} onClick={() => setForm(a)} className="w-full px-4 py-2.5 flex items-center gap-3 text-left hover:bg-ink-50/60">
-                          <span className="w-8 h-8 rounded-lg bg-ink-100 text-ink-600 flex items-center justify-center shrink-0"><T.Icone size={15} /></span>
+                        <button key={a.id} onClick={() => setForm(a)} className="w-full px-4 md:px-5 py-2.5 flex items-center gap-3 text-left hover:bg-ink-50">
+                          <T.Icone size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium text-ink-900 truncate">{data.todasPessoas.get(a.employee_id || '') || '—'}</p>
                             <p className="text-xs text-ink-500 truncate">{a.link_id ? 'Contrato · paga na segunda' : <>{a.tipo}{a.descricao ? ` · ${a.descricao}` : ''}</>}</p>
-                            {a.observacao && <p className="text-[11px] text-primary-800 truncate">Obs.: {a.observacao}</p>}
+                            {a.observacao && <p className="text-xs text-ink-600 truncate">Obs.: {a.observacao}</p>}
                           </div>
                           <div className="text-right shrink-0">
-                            <p className="text-sm font-semibold tnum text-ink-900">{formatCurrency(a.valor)}</p>
-                            <p className={`text-[11px] font-medium ${a.status === 'Pago' ? 'text-green-700' : a.valor === 0 ? 'text-ink-400' : 'text-amber-700'}`}>
-                              {a.status === 'Pago' ? 'Pago' : a.valor === 0 ? 'Sem ajuda' : 'A pagar'}{a.comprovante_url && <Paperclip size={10} className="inline ml-1 -mt-0.5" />}
-                            </p>
+                            <p className="stamp">{formatCurrency(a.valor)}</p>
+                            <Pill tom={a.status === 'Pago' ? 'done' : a.valor === 0 ? 'muted' : 'attention'} className="text-xs">
+                              {a.status === 'Pago' ? 'Pago' : a.valor === 0 ? 'Sem ajuda' : 'A pagar'}{a.comprovante_url && <Paperclip size={11} strokeWidth={1.75} className="text-ink-400" aria-label="Com comprovante" />}
+                            </Pill>
                           </div>
                         </button>
                       )
@@ -333,7 +338,7 @@ export default function AjudaDeCusto({ mes }: { mes: string }) {
                 </div>
               )
             })}
-          </div>
+          </section>
         )
       })}
 
@@ -424,17 +429,17 @@ function FormAjuda({ inicial, pessoas, clientes, vinculos, fimMes, fechar, salvo
       <div className="modal-box max-w-md space-y-4" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-ink-900">{editando ? 'Ajuda de custo' : 'Lançar ajuda de custo'}</h3>
-          <button onClick={fechar} className="p-2 -mr-2 text-ink-400" aria-label="Fechar"><X size={18} /></button>
+          <button onClick={fechar} className="btn-icon -mr-2" aria-label="Fechar"><X size={18} /></button>
         </div>
 
         {editando && (
-          <div className={`rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 ${f.status === 'Pago' ? 'bg-green-50' : 'bg-amber-50'}`}>
-            <p className={`text-sm font-semibold ${f.status === 'Pago' ? 'text-green-800' : 'text-amber-800'}`}>
+          <div className="rounded-lg border border-line bg-ink-50 px-3 py-2.5 flex items-center justify-between gap-2">
+            <Pill tom={f.status === 'Pago' ? 'done' : 'attention'} className="font-semibold">
               {f.status === 'Pago' ? `Pago${f.pago_em ? ' em ' + formatDate(f.pago_em) : ''}` : 'A pagar'}
-            </p>
+            </Pill>
             {f.status === 'Pago'
-              ? <button className="btn-ghost text-xs" onClick={() => marcarPago(false)}><Undo2 size={13} />Desfazer</button>
-              : <button className="btn-primary text-xs" onClick={() => marcarPago(true)}><CheckCircle2 size={14} />Marcar pago</button>}
+              ? <button className="btn-ghost btn-sm" onClick={() => marcarPago(false)}><Undo2 size={13} strokeWidth={1.75} />Desfazer</button>
+              : <button className="btn-primary btn-sm" onClick={() => marcarPago(true)}><CheckCircle2 size={14} strokeWidth={1.75} />Marcar pago</button>}
           </div>
         )}
 
@@ -457,8 +462,9 @@ function FormAjuda({ inicial, pessoas, clientes, vinculos, fimMes, fechar, salvo
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
             {TIPOS_AJUDA.map(t => (
               <button key={t.nome} type="button" onClick={() => muda({ tipo: t.nome })}
-                className={`rounded-xl border px-1 py-2 flex flex-col items-center gap-1 text-[11px] font-medium ${f.tipo === t.nome ? 'border-primary-600 bg-primary-50 text-primary-800' : 'border-ink-200 text-ink-600'}`}>
-                <t.Icone size={17} />{t.nome}
+                aria-pressed={f.tipo === t.nome}
+                className={`rounded-lg border px-1 py-2 min-h-[44px] flex flex-col items-center gap-1 text-xs font-medium transition-colors ${f.tipo === t.nome ? 'border-primary-700 bg-primary-50 text-primary-800' : 'border-line text-ink-600 hover:border-ink-300'}`}>
+                <t.Icone size={17} strokeWidth={1.75} />{t.nome}
               </button>
             ))}
           </div>
@@ -466,22 +472,22 @@ function FormAjuda({ inicial, pessoas, clientes, vinculos, fimMes, fechar, salvo
         <div><label className="label">Descrição</label><input className="input" value={f.descricao || ''} onChange={e => muda({ descricao: e.target.value })} placeholder={TIPOS_AJUDA.find(t => t.nome === f.tipo)?.dica || 'Ex.: Airbnb Hellen'} /></div>
 
         {doReembolso ? (
-          <div className="rounded-xl bg-primary-50 border border-primary-100 px-3 py-2.5 text-sm text-primary-900">
+          <div className="rounded-lg bg-ink-50 border border-line px-3.5 py-2.5 text-sm text-ink-800">
             <p className="font-medium">Reembolso aprovado · semana de {formatDate(f.inicio!)} a {formatDate(f.fim!)}</p>
-            <p className="text-xs mt-0.5 text-primary-800">Entrou sozinho quando o pedido foi aprovado e não soma no salário. Para não pagar, deixe o valor em 0.</p>
+            <p className="text-xs mt-0.5 text-ink-600">Entrou sozinho quando o pedido foi aprovado e não soma no salário. Para não pagar, deixe o valor em 0.</p>
             <button type="button" className="text-xs font-medium text-primary-700 underline mt-1" onClick={verNota}>Ver nota do pedido</button>
           </div>
         ) : doContrato ? (
-          <div className="rounded-xl bg-primary-50 border border-primary-100 px-3 py-2.5 text-sm text-primary-900">
+          <div className="rounded-lg bg-ink-50 border border-line px-3.5 py-2.5 text-sm text-ink-800">
             <p className="font-medium">Ajuda de custo do contrato · semana de {formatDate(f.inicio!)} a {formatDate(f.fim!)}</p>
-            <p className="text-xs mt-0.5 text-primary-800">Criada sozinha toda semana (paga na segunda). Para não pagar esta semana, deixe o valor em 0. O valor fixo muda na ficha do colaborador.</p>
+            <p className="text-xs mt-0.5 text-ink-600">Criada sozinha toda semana (paga na segunda). Para não pagar esta semana, deixe o valor em 0. O valor fixo muda na ficha do colaborador.</p>
           </div>
         ) : (
         <div>
           <label className="label">Período</label>
-          <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 mb-2">
+          <div className="segmented flex w-full mb-2" role="group" aria-label="Período">
             {([['semana', 'Semana'], ['mes', 'Mês inteiro']] as const).map(([k, t]) => (
-              <button key={k} type="button" onClick={() => muda({ periodo: k })} className={`flex-1 h-9 rounded-lg text-sm font-medium ${f.periodo === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
+              <button key={k} type="button" aria-pressed={f.periodo === k} onClick={() => muda({ periodo: k })} className="flex-1 justify-center !h-9">{t}</button>
             ))}
           </div>
           {f.periodo === 'semana' ? (
@@ -508,14 +514,14 @@ function FormAjuda({ inicial, pessoas, clientes, vinculos, fimMes, fechar, salvo
 
         {editando && (
           <div className="flex items-center gap-2 flex-wrap">
-            {f.comprovante_url && <button className="btn-secondary text-sm" onClick={verComprovante}><Paperclip size={14} />Ver comprovante</button>}
-            <button className="btn-ghost text-sm" onClick={() => arqRef.current?.click()}><Paperclip size={14} />{f.comprovante_url ? 'Trocar comprovante' : 'Anexar comprovante'}</button>
+            {f.comprovante_url && <button className="btn-secondary" onClick={verComprovante}><Paperclip size={16} strokeWidth={1.75} />Ver comprovante</button>}
+            <button className="btn-ghost" onClick={() => arqRef.current?.click()}><Paperclip size={16} strokeWidth={1.75} />{f.comprovante_url ? 'Trocar comprovante' : 'Anexar comprovante'}</button>
             <input ref={arqRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => anexar(e.target.files?.[0])} />
           </div>
         )}
 
         <div className="flex gap-2">
-          {editando && !doContrato && !doReembolso && <button className="btn-ghost text-red-600 text-sm mr-auto" onClick={excluir}><Trash2 size={15} />Excluir</button>}
+          {editando && !doContrato && !doReembolso && <button className="btn-ghost text-red-700 mr-auto" onClick={excluir}><Trash2 size={16} strokeWidth={1.75} />Excluir</button>}
           <button className="btn-secondary flex-1" onClick={fechar}>Cancelar</button>
           <button className="btn-primary flex-1" disabled={salvando || !!falta} onClick={salvar}>{salvando ? 'Salvando…' : editando ? 'Salvar' : 'Lançar'}</button>
         </div>
@@ -588,35 +594,35 @@ function TabelaSemanas({ lista, semanas, pessoas, nomeCli, vinculos, saidas, abr
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
             <thead>
-              <tr className="bg-ink-50 text-[11px] text-ink-500">
-                <th className="text-left font-medium px-3 py-2 sticky left-0 bg-ink-50 min-w-[11rem]">Pessoa · cliente</th>
+              <tr>
+                <th className="th text-left sticky left-0 z-[1] min-w-[11rem] align-top py-2">Pessoa · cliente</th>
                 {semanas.map((sem, i) => {
                   const pend = linhas.map(l => l.porSemana.get(sem.de)).filter((a): a is Ajuda => !!a && a.status !== 'Pago' && a.valor > 0)
                   return (
-                    <th key={sem.de} className="font-medium px-2 py-2 text-right min-w-[8rem] align-top">
-                      <div className="text-ink-700">Semana {i + 1}</div>
-                      <div>{curto(sem.de)} a {curto(sem.ate)}</div>
+                    <th key={sem.de} className="th text-right min-w-[8rem] align-top py-2">
+                      <div>Semana {i + 1}</div>
+                      <div className="font-normal normal-case tracking-normal text-ink-500">{curto(sem.de)} a {curto(sem.ate)}</div>
                       {pend.length > 0 && (
-                        <button className="mt-1 text-[11px] font-semibold text-primary-700 hover:underline"
+                        <button className="mt-1 text-xs font-semibold normal-case tracking-normal text-primary-700 hover:underline"
                           onClick={() => pagar(pend.map(a => a.id), pend.reduce((t, a) => t + a.valor, 0), curto(sem.de))}>Pagar semana</button>
                       )}
                     </th>
                   )
                 })}
-                <th className="font-medium px-3 py-2 text-right align-top">Total</th>
+                <th className="th text-right align-top py-2">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-ink-100">
+            <tbody className="divide-y divide-line-soft">
               {linhas.map(l => {
                 const fim = fimDaLinha(l)
                 // Já saiu (contrato que ainda vai acabar não é "desvinculada")
                 const encerrada = fim.dia === '' || (!!fim.dia && fim.dia < hojeISO())
                 return (
                 <tr key={l.chave} className={encerrada ? 'bg-ink-50/60' : ''}>
-                  <td className={`px-3 py-1.5 sticky left-0 ${encerrada ? 'bg-ink-50' : 'bg-white'}`}>
+                  <td className={`px-3 py-2 sticky left-0 ${encerrada ? 'bg-ink-50' : 'bg-white'}`}>
                     <p className={`font-medium truncate max-w-[14rem] ${encerrada ? 'text-ink-500' : 'text-ink-900'}`}>{pessoas.get(l.employee_id || '') || '—'}</p>
                     <p className="text-[11px] text-ink-500 truncate max-w-[14rem]">{nomeCli.get(l.client_id || '') || 'Sem cliente'} · {l.rotulo}</p>
-                    {encerrada && <p className="text-[10px] font-semibold text-ink-500 mt-0.5">{fim.motivo} · só histórico</p>}
+                    {encerrada && <p className="text-[11px] font-semibold text-ink-500 mt-0.5">{fim.motivo} · só histórico</p>}
                   </td>
                   {semanas.map(sem => {
                     const a = l.porSemana.get(sem.de)
@@ -624,8 +630,9 @@ function TabelaSemanas({ lista, semanas, pessoas, nomeCli, vinculos, saidas, abr
                     const fora = fim.dia !== null && sem.de > fim.dia
                     const pagoFora = fora && a?.status === 'Pago'
                     return (
-                      <td key={sem.de} className={`px-1.5 py-1 text-right ${pagoFora ? 'bg-red-50' : a?.status === 'Pago' ? 'bg-green-50' : ''} ${a?.observacao ? 'border-r-2 border-r-primary-300' : ''}`}
+                      <td key={sem.de} className={`relative px-1.5 py-1 text-right ${pagoFora ? 'bg-red-50' : a?.status === 'Pago' ? 'bg-green-50' : ''}`}
                         title={pagoFora ? `Pago por semana depois do fim (${fim.motivo}) — confira` : a?.observacao ? `Obs.: ${a.observacao}` : undefined}>
+                        {a?.observacao && <span className="dot dot-info absolute top-1 right-1" aria-label="Tem observação" />}
                         {a?.status === 'Pago' ? (
                           <button className="w-full text-right tnum text-green-800 font-medium px-1.5 py-1 rounded hover:bg-green-100"
                             title={`Pago${a.pago_em ? ' em ' + formatDate(a.pago_em) : ''} — toque para desfazer ou anexar comprovante`} onClick={() => abrir(a)}>
@@ -635,7 +642,7 @@ function TabelaSemanas({ lista, semanas, pessoas, nomeCli, vinculos, saidas, abr
                           <div className="flex items-center gap-1 justify-end">
                             <CelulaValor valor={a.valor} salvar={v => salvarValor(a, v)} />
                             <button className={`p-1 rounded ${a.valor > 0 ? 'text-ink-400 hover:text-green-700 hover:bg-green-50' : 'invisible'}`}
-                              title="Marcar pago" onClick={() => pagar([a.id], a.valor, curto(sem.de))}><Check size={14} /></button>
+                              title="Marcar pago" aria-label="Marcar pago" onClick={() => pagar([a.id], a.valor, curto(sem.de))}><Check size={14} /></button>
                           </div>
                         ) : l.link_id && !fora ? (
                           <div className="flex items-center gap-1 justify-end">
@@ -651,7 +658,7 @@ function TabelaSemanas({ lista, semanas, pessoas, nomeCli, vinculos, saidas, abr
               ) })}
             </tbody>
             <tfoot>
-              <tr className="bg-ink-50 font-semibold text-ink-800">
+              <tr className="bg-ink-50 font-semibold text-ink-900 border-t-[3px] border-double border-line-strong">
                 <td className="px-3 py-2 sticky left-0 bg-ink-50">Total</td>
                 {semanas.map(sem => (
                   <td key={sem.de} className="px-3 py-2 text-right tnum">{formatCurrency(linhas.reduce((t, l) => t + (l.porSemana.get(sem.de)?.valor || 0), 0))}</td>
@@ -661,26 +668,26 @@ function TabelaSemanas({ lista, semanas, pessoas, nomeCli, vinculos, saidas, abr
             </tfoot>
           </table>
         </div>
-        <p className="px-3 py-2 text-[11px] text-ink-500 border-t border-ink-100">
-          Digite o valor e saia da célula (ou Enter) para salvar — ex.: semana proporcional. 0 = não paga essa semana. Verde = pago; toque para desfazer ou pôr observação. Traço verde à direita = tem observação (passe o mouse para ler). Cinza = vínculo encerrado (fica só o histórico; o que estava a pagar depois do último dia sai sozinho).
+        <p className="card-foot block text-xs">
+          Digite o valor e saia da célula (ou Enter) para salvar — ex.: semana proporcional. 0 = não paga essa semana. Verde = pago; toque para desfazer ou pôr observação. Ponto roxo no canto = tem observação (passe o mouse para ler). Cinza = vínculo encerrado (fica só o histórico; o que estava a pagar depois do último dia sai sozinho).
         </p>
       </div>
       {custosMes.length > 0 && (
-        <div className="card overflow-hidden">
-          <p className="px-4 py-2 bg-ink-50 border-b border-ink-100 text-xs font-semibold text-ink-700">Custos do mês</p>
-          <div className="divide-y divide-ink-100">
+        <section className="card overflow-hidden">
+          <div className="card-head"><h2 className="section-title">Custos do mês</h2></div>
+          <div className="divide-y divide-line-soft">
             {custosMes.map(a => (
-              <button key={a.id} onClick={() => abrir(a)} className="w-full px-4 py-2 flex items-center gap-3 text-left hover:bg-ink-50/60">
+              <button key={a.id} onClick={() => abrir(a)} className="w-full px-4 md:px-5 py-2.5 flex items-center gap-3 text-left hover:bg-ink-50">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-ink-900 truncate">{pessoas.get(a.employee_id || '') || '—'}</p>
                   <p className="text-xs text-ink-500 truncate">{nomeCli.get(a.client_id || '') || 'Sem cliente'} · {a.tipo}{a.descricao ? ` · ${a.descricao}` : ''}</p>
                 </div>
-                <p className="text-sm font-semibold tnum">{formatCurrency(a.valor)}</p>
-                <p className={`text-[11px] font-medium w-14 text-right ${a.status === 'Pago' ? 'text-green-700' : 'text-amber-700'}`}>{a.status === 'Pago' ? 'Pago' : 'A pagar'}</p>
+                <p className="stamp">{formatCurrency(a.valor)}</p>
+                <Pill tom={a.status === 'Pago' ? 'done' : 'attention'} className="text-xs w-[4.5rem] justify-end">{a.status === 'Pago' ? 'Pago' : 'A pagar'}</Pill>
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   )

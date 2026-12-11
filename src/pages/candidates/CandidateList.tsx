@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Search, MessageCircle, Trash2, LayoutGrid, Download, Upload, X, Check, SlidersHorizontal, Pencil } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
-import { formatWhatsApp, PIPELINE_COLORS, PIPELINE_STAGES, BRAZIL_STATES, AREA_INTEREST_OPTIONS, TOOLS_OPTIONS, EXPERIENCE_TIME_OPTIONS } from '../../lib/utils'
+import { formatWhatsApp, PIPELINE_STAGES, BRAZIL_STATES, AREA_INTEREST_OPTIONS, TOOLS_OPTIONS, EXPERIENCE_TIME_OPTIONS } from '../../lib/utils'
 import { format } from 'date-fns'
 import { lerCarimbo, ultimaRespostaDeCada, lerVolumeRefeicoes, respostaMaisNova } from '../../lib/candidatosImport'
 import type { Chaves } from '../../lib/candidatosImport'
@@ -11,7 +11,9 @@ import { camposParaAtualizar } from '../../lib/candidatosImport'
 import { exportToCSV } from '../../lib/exportUtils'
 import { parseCSV, parseXLSX } from '../../lib/xlsxImport'
 import Pagination from '../../components/ui/Pagination'
-import { SkeletonCards, EmptyState } from '../../components/ui/Skeleton'
+import { SkeletonRows, EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Pill } from '../../components/ui/kit'
+import EtapaPill from './EtapaPill'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
 
@@ -480,47 +482,51 @@ export default function CandidateList() {
     if (!temSobre && Object.values(colMap).includes('sobre')) toast.error('O texto "Conte um pouco sobre você" não foi salvo: rode a migração 107 no Supabase e importe de novo.', { duration: 9000 })
   }
 
+  // Repaginação 12/2026 (DESIGN.md): a contagem sobe para o topo, ao lado do
+  // título; a linha de baixo fica só com "mostrar contratados" e a ordem.
+  const contagem = isLoading
+    ? 'Procurando…'
+    : totalCount > 0 ? `${totalCount.toLocaleString('pt-BR')} ${totalCount === 1 ? 'pessoa' : 'pessoas'}` : undefined
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Banco de talentos</p>
-          <h1 className="page-title">
-            Candidatos
-            {totalCount > 0 && <span className="ml-2 text-base font-semibold text-ink-400 align-middle">{totalCount}</span>}
-          </h1>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <button onClick={() => navigate('/candidatos/kanban')} className="btn-secondary text-sm"><LayoutGrid size={16} />Quadro</button>
-          <button onClick={handleExport} className="btn-secondary text-sm"><Download size={16} />Exportar</button>
-          <button onClick={() => fileRef.current?.click()} className="btn-secondary text-sm"><Upload size={16} />Importar planilha</button>
-          <button onClick={() => navigate('/candidatos/novo')} className="btn-primary text-sm"><Plus size={16} />Novo</button>
+    <div className="space-y-5">
+      <PageHeader
+        title="Candidatos"
+        subtitle={contagem && <span className="tnum">{contagem}</span>}
+        actions={<>
+          <button onClick={() => navigate('/candidatos/kanban')} className="btn-secondary"><LayoutGrid size={16} strokeWidth={1.75} />Quadro</button>
+          <button onClick={handleExport} className="btn-secondary" aria-label="Exportar" title="Exportar"><Download size={16} strokeWidth={1.75} /><span className="max-sm:hidden">Exportar</span></button>
+          <button onClick={() => fileRef.current?.click()} className="btn-secondary" aria-label="Importar planilha" title="Importar planilha"><Upload size={16} strokeWidth={1.75} /><span className="max-sm:hidden">Importar planilha</span></button>
+          <button onClick={() => navigate('/candidatos/novo')} className="btn-primary"><Plus size={16} strokeWidth={1.75} />Novo</button>
           <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={e => e.target.files?.[0] && handleFileSelect(e.target.files[0])} />
-        </div>
-      </div>
+        </>}
+      />
 
       <div className="space-y-3">
-        <div className="flex gap-2 flex-wrap items-center">
-          <div className="relative flex-1 min-w-[14rem]">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-            <input className="input pl-9" placeholder="Procurar por nome, cidade, e-mail ou telefone" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} />
+        <div className="toolbar">
+          <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0">
+            <label className="search-field flex-[1_1_16rem] max-md:h-11">
+              <Search size={16} strokeWidth={1.75} className="shrink-0 text-ink-400" />
+              <input className="max-md:!text-base" placeholder="Procurar por nome, cidade, e-mail ou telefone" aria-label="Procurar candidato"
+                value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} />
+            </label>
+            <select className="input w-auto max-md:flex-1 max-md:min-w-0" value={filterStage} onChange={e => { setFilterStage(e.target.value); setPage(1) }} aria-label="Estágio">
+              <option value="">Todos os estágios</option>
+              {PIPELINE_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select className="input w-auto max-md:flex-1 max-md:min-w-0" value={filterState} onChange={e => { setFilterState(e.target.value); setPage(1) }} aria-label="Estado">
+              <option value="">Todo o Brasil</option>
+              {BRAZIL_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <button className={`btn-secondary h-[38px] max-md:flex-1 ${showFilters ? '!bg-ink-100 !border-line-strong' : ''}`} onClick={() => setShowFilters(p => !p)} aria-expanded={showFilters}>
+              <SlidersHorizontal size={16} strokeWidth={1.75} />
+              Mais filtros{etiquetas.length > 0 ? ` (${etiquetas.length})` : ''}
+            </button>
           </div>
-          <select className="input w-auto" value={filterStage} onChange={e => { setFilterStage(e.target.value); setPage(1) }} aria-label="Estágio">
-            <option value="">Todos os estágios</option>
-            {PIPELINE_STAGES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select className="input w-auto" value={filterState} onChange={e => { setFilterState(e.target.value); setPage(1) }} aria-label="Estado">
-            <option value="">Todo o Brasil</option>
-            {BRAZIL_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <button className={`btn-secondary text-sm ${showFilters ? 'bg-ink-100 border-ink-300' : ''}`} onClick={() => setShowFilters(p => !p)} aria-expanded={showFilters}>
-            <SlidersHorizontal size={14} />
-            Mais filtros{etiquetas.length > 0 ? ` (${etiquetas.length})` : ''}
-          </button>
         </div>
 
         {showFilters && (
-          <div className="card p-4 space-y-4">
+          <div className="card p-4 md:p-5 space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
               <div>
                 <label className="label">Experiência em UAN</label>
@@ -609,11 +615,11 @@ export default function CandidateList() {
                 </select>
               </div>
             </div>
-            <div className="flex gap-x-5 gap-y-2 flex-wrap text-sm text-ink-700">
-              <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={fx.veiculo} onChange={e => mudarFx('veiculo', e.target.checked)} />Tem veículo próprio</label>
-              <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={fx.fds} onChange={e => mudarFx('fds', e.target.checked)} />Trabalha no fim de semana</label>
-              <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filterTravel} onChange={e => { setFilterTravel(e.target.checked); setPage(1) }} />Aceita viajar</label>
-              <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filterRelocation} onChange={e => { setFilterRelocation(e.target.checked); setPage(1) }} />Aceita mudar de cidade</label>
+            <div className="flex gap-x-5 gap-y-1 flex-wrap text-sm text-ink-700">
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-10"><input type="checkbox" className="accent-primary-700" checked={fx.veiculo} onChange={e => mudarFx('veiculo', e.target.checked)} />Tem veículo próprio</label>
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-10"><input type="checkbox" className="accent-primary-700" checked={fx.fds} onChange={e => mudarFx('fds', e.target.checked)} />Trabalha no fim de semana</label>
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-10"><input type="checkbox" className="accent-primary-700" checked={filterTravel} onChange={e => { setFilterTravel(e.target.checked); setPage(1) }} />Aceita viajar</label>
+              <label className="inline-flex items-center gap-2 cursor-pointer min-h-10"><input type="checkbox" className="accent-primary-700" checked={filterRelocation} onChange={e => { setFilterRelocation(e.target.checked); setPage(1) }} />Aceita mudar de cidade</label>
             </div>
           </div>
         )}
@@ -621,22 +627,21 @@ export default function CandidateList() {
         {etiquetas.length > 0 && (
           <div className="flex gap-1.5 flex-wrap items-center">
             {etiquetas.map(et => (
-              <button key={et.texto} onClick={() => { et.tirar(); setPage(1) }} title="Tirar este filtro"
-                className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 text-primary-800 border border-primary-200 pl-3 pr-2 py-1 text-xs hover:bg-primary-100">
-                {et.texto}<X size={12} />
+              <button key={et.texto} onClick={() => { et.tirar(); setPage(1) }} title="Tirar este filtro" aria-label={`Tirar filtro: ${et.texto}`}
+                className="inline-flex items-center gap-1.5 h-8 max-md:h-10 rounded-lg border border-line bg-white pl-3 pr-2 text-[13px] text-ink-700 hover:border-line-strong hover:text-ink-900 transition-colors">
+                {et.texto}<X size={14} strokeWidth={1.75} className="text-ink-400" />
               </button>
             ))}
-            <button className="text-xs text-ink-500 underline ml-1" onClick={limparFiltros}>Limpar tudo</button>
+            <button className="btn-ghost btn-sm max-md:h-10" onClick={limparFiltros}>Limpar tudo</button>
           </div>
         )}
 
-        <div className="flex items-center gap-3 flex-wrap text-sm text-ink-500">
-          <span className="tnum">{isLoading ? 'Procurando…' : `${totalCount.toLocaleString('pt-BR')} ${totalCount === 1 ? 'pessoa' : 'pessoas'}`}</span>
-          <label className="inline-flex items-center gap-2 cursor-pointer text-ink-700">
-            <input type="checkbox" checked={showHired} onChange={e => { setShowHired(e.target.checked); setPage(1) }} />
+        <div className="flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+          <label className="inline-flex items-center gap-2 cursor-pointer text-sm text-ink-700 min-h-10">
+            <input type="checkbox" className="accent-primary-700" checked={showHired} onChange={e => { setShowHired(e.target.checked); setPage(1) }} />
             Mostrar contratados e inativos
           </label>
-          <select className="input w-auto py-1.5 text-sm ml-auto" value={ordem} onChange={e => mudarOrdem(e.target.value as 'nome' | 'recentes' | 'antigos')} aria-label="Ordem">
+          <select className="input w-auto max-md:w-full" value={ordem} onChange={e => mudarOrdem(e.target.value as 'nome' | 'recentes' | 'antigos')} aria-label="Ordem">
             <option value="recentes">Responderam por último primeiro</option>
             <option value="antigos">Mais antigos primeiro</option>
             <option value="nome">Nome (A–Z)</option>
@@ -645,94 +650,115 @@ export default function CandidateList() {
       </div>
 
       {isLoading ? (
-        <SkeletonCards count={6} cols={1} />
+        <SkeletonRows count={8} />
+      ) : candidates?.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title="Ninguém com esses filtros"
+          hint={hasActiveFilters ? 'Tire um dos filtros acima para ver mais gente.' : 'Importe a planilha do formulário ou cadastre um candidato.'}
+        />
       ) : (
-        <>
-          {candidates?.length === 0 ? (
-            <EmptyState
-              icon={Search}
-              title="Ninguém com esses filtros"
-              hint={hasActiveFilters ? 'Tire um dos filtros acima para ver mais gente.' : 'Importe a planilha do formulário ou cadastre um candidato.'}
-            />
-          ) : (
-          // Uma lista, não um cartão por pessoa: dá para comparar 20 candidatos de uma vez.
-          // Clicar na linha abre a ficha (antes: botões "Ver" e "Editar" em cada cartão).
-          <div className="card overflow-hidden divide-y divide-ink-100">
-            <div className="hidden lg:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_7.5rem_5.5rem] gap-4 px-4 py-2.5 text-xs font-medium text-ink-500 bg-ink-50/70">
-              <span>Nome</span><span>Onde mora</span><span>Experiência</span><span>Disponibilidade</span><span>Estágio</span><span />
-            </div>
-            {paginated.map(c => {
-              const x = c as typeof c & { respondido_em?: string | null; idade?: string | null; available_start?: string | null; volume_refeicoes?: string | null; work_hours?: string | null; notas?: { observations: string | null }[] }
-              const quando = x.respondido_em || c.created_at
-              const novo = !!quando && Date.now() - new Date(quando).getTime() < 3 * 86400000
-              const nota = (x.notas || [])[0]?.observations
-              const semExp = /nenhuma/i.test(c.experience_time || '')
-              return (
-                <div key={c.id} role="link" tabIndex={0}
-                  onClick={() => navigate(`/candidatos/${c.id}`)} onKeyDown={e => { if (e.key === 'Enter') navigate(`/candidatos/${c.id}`) }}
-                  className="group grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_7.5rem_5.5rem] gap-x-4 gap-y-1 px-4 py-3 items-center cursor-pointer hover:bg-ink-50/70 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600">
-                  <div className="min-w-0">
-                    <p className="font-medium text-ink-900 truncate">
-                      {c.full_name}
-                      {novo && <span className="ml-2 badge bg-primary-50 text-primary-700 align-middle">Novo</span>}
-                    </p>
-                    <p className="text-xs text-ink-500 truncate">
-                      {c.formation === 'Ambos' ? 'Nutricionista e técnico' : c.formation || 'Formação não informada'}{x.idade ? `, ${x.idade}` : ''}
-                    </p>
-                    {nota && <p className="text-xs text-ink-700 mt-1 line-clamp-1" title={nota}><span className="text-ink-400">Última nota:</span> {nota}</p>}
-                  </div>
-                  <span className={`badge justify-self-end lg:hidden ${PIPELINE_COLORS[c.pipeline_stage] || 'bg-ink-100 text-ink-600'}`}>{c.pipeline_stage}</span>
-                  <p className="col-span-2 lg:col-span-1 text-sm text-ink-700 truncate">{[c.city, c.state].filter(Boolean).join(', ') || '—'}</p>
-                  <div className="col-span-2 lg:col-span-1 min-w-0">
-                    <p className={`text-sm truncate ${semExp ? 'text-ink-400' : 'text-ink-700'}`}>{semExp ? 'Primeira oportunidade' : c.experience_time || '—'}{!semExp && c.experience_area ? ` em ${c.experience_area}` : ''}</p>
-                    {x.volume_refeicoes && !/não poss/i.test(x.volume_refeicoes) && <p className="text-xs text-ink-500 truncate">{x.volume_refeicoes} refeições</p>}
-                  </div>
-                  <div className="col-span-2 lg:col-span-1 min-w-0 hidden lg:block">
-                    <p className="text-sm text-ink-700 truncate">{x.available_start || '—'}</p>
-                    {x.work_hours && <p className="text-xs text-ink-500 truncate">{x.work_hours === QUALQUER_ESCALA ? 'Qualquer escala' : x.work_hours}</p>}
-                  </div>
-                  <span className={`badge justify-self-start hidden lg:inline-flex ${PIPELINE_COLORS[c.pipeline_stage] || 'bg-ink-100 text-ink-600'}`}>{c.pipeline_stage}</span>
-                  <div className="col-span-2 lg:col-span-1 flex items-center justify-end gap-0.5 -my-1" onClick={e => e.stopPropagation()}>
-                    {c.whatsapp && (
-                      <a href={formatWhatsApp(c.whatsapp)} target="_blank" rel="noreferrer" className="btn-ghost p-2 !min-h-0" title="Chamar no WhatsApp" aria-label="Chamar no WhatsApp">
-                        <MessageCircle size={16} className="text-green-700" />
-                      </a>
-                    )}
-                    <button onClick={() => navigate(`/candidatos/${c.id}/editar`)} className="btn-ghost p-2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100" title="Editar" aria-label="Editar"><Pencil size={15} /></button>
-                    <button onClick={async () => { if (await confirmar({ titulo: `Excluir ${c.full_name || 'candidato'}?`, perigo: true })) deleteCandidate.mutate(c.id) }}
-                      className="btn-ghost p-2 text-ink-400 hover:text-red-600 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100" title="Excluir" aria-label="Excluir"><Trash2 size={15} /></button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-          )}
-          {(candidates?.length ?? 0) > 0 && <div className="card"><Pagination page={page} total={totalCount} pageSize={PAGE_SIZE} onChange={p => { setPage(p) }} /></div>}
-        </>
+        // Uma lista, não um cartão por pessoa: dá para comparar 20 candidatos de uma vez.
+        // Clicar na linha abre a ficha (antes: botões "Ver" e "Editar" em cada cartão).
+        // Repaginação 12/2026: tabela .rtable (vira cartão no celular) e a paginação
+        // no pé do mesmo cartão. Com o menu lateral aberto a área é estreita, então as
+        // colunas entram aos poucos: Disponibilidade só em tela larga (está na ficha),
+        // e no tablet o estágio vai para baixo do nome.
+        <div className="card overflow-hidden">
+          <table className="rtable md:table-fixed">
+            <thead>
+              <tr>
+                <th className="w-[30%]">Nome</th>
+                <th>Onde mora</th>
+                <th>Experiência</th>
+                <th className="max-xl:hidden">Disponibilidade</th>
+                <th className="w-[9.5rem] md:max-lg:hidden">Estágio</th>
+                <th className="w-32 actions"><span className="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {paginated.map(c => {
+                const x = c as typeof c & { respondido_em?: string | null; idade?: string | null; available_start?: string | null; volume_refeicoes?: string | null; work_hours?: string | null; notas?: { observations: string | null }[] }
+                const quando = x.respondido_em || c.created_at
+                const novo = !!quando && Date.now() - new Date(quando).getTime() < 3 * 86400000
+                const nota = (x.notas || [])[0]?.observations
+                const semExp = /nenhuma/i.test(c.experience_time || '')
+                return (
+                  <tr key={c.id} role="link" tabIndex={0}
+                    onClick={() => navigate(`/candidatos/${c.id}`)} onKeyDown={e => { if (e.key === 'Enter') navigate(`/candidatos/${c.id}`) }}
+                    className="group cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600">
+                    <td>
+                      <div className="min-w-0 w-full">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-medium text-ink-900 truncate">{c.full_name}</span>
+                          {novo && <Pill tom="today" className="shrink-0">Novo</Pill>}
+                        </div>
+                        <p className="text-xs font-normal text-ink-500 truncate">
+                          {c.formation === 'Ambos' ? 'Nutricionista e técnico' : c.formation || 'Formação não informada'}{x.idade ? `, ${x.idade}` : ''}
+                        </p>
+                        {nota && <p className="text-xs font-normal text-ink-700 mt-1 line-clamp-1" title={nota}><span className="text-ink-500">Última nota:</span> {nota}</p>}
+                        <div className="hidden md:max-lg:block mt-1.5"><EtapaPill etapa={c.pipeline_stage} className="whitespace-normal" /></div>
+                      </div>
+                    </td>
+                    <td data-label="Onde mora">
+                      <p className="min-w-0 truncate text-ink-700">{[c.city, c.state].filter(Boolean).join(', ') || '—'}</p>
+                    </td>
+                    <td data-label="Experiência">
+                      <div className="min-w-0">
+                        <p className={`truncate ${semExp ? 'text-ink-500' : 'text-ink-700'}`}>{semExp ? 'Primeira oportunidade' : c.experience_time || '—'}{!semExp && c.experience_area ? ` em ${c.experience_area}` : ''}</p>
+                        {x.volume_refeicoes && !/não poss/i.test(x.volume_refeicoes) && <p className="text-xs text-ink-500 truncate">{x.volume_refeicoes} refeições</p>}
+                      </div>
+                    </td>
+                    <td data-label="Disponibilidade" className="max-xl:!hidden">
+                      <p className="truncate text-ink-700">{x.available_start || '—'}</p>
+                      {x.work_hours && <p className="text-xs text-ink-500 truncate">{x.work_hours === QUALQUER_ESCALA ? 'Qualquer escala' : x.work_hours}</p>}
+                    </td>
+                    <td data-label="Estágio" className="md:max-lg:!hidden">
+                      <EtapaPill etapa={c.pipeline_stage} className="whitespace-normal" />
+                    </td>
+                    <td className="actions md:!px-2.5" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-0.5 -my-1.5 max-md:my-0 max-md:ml-auto">
+                        {c.whatsapp && (
+                          <a href={formatWhatsApp(c.whatsapp)} target="_blank" rel="noreferrer" className="btn-icon max-md:h-10 max-md:w-10" title="Chamar no WhatsApp" aria-label="Chamar no WhatsApp">
+                            <MessageCircle size={16} strokeWidth={1.75} />
+                          </a>
+                        )}
+                        <button onClick={() => navigate(`/candidatos/${c.id}/editar`)} className="btn-icon max-md:h-10 max-md:w-10 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 lg:focus:opacity-100" title="Editar" aria-label="Editar"><Pencil size={16} strokeWidth={1.75} /></button>
+                        <button onClick={async () => { if (await confirmar({ titulo: `Excluir ${c.full_name || 'candidato'}?`, perigo: true })) deleteCandidate.mutate(c.id) }}
+                          className="btn-icon max-md:h-10 max-md:w-10 hover:!text-red-600 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 lg:focus:opacity-100" title="Excluir" aria-label="Excluir"><Trash2 size={16} strokeWidth={1.75} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <Pagination page={page} total={totalCount} pageSize={PAGE_SIZE} onChange={p => { setPage(p) }} />
+        </div>
       )}
 
       {/* Modal de importação */}
       {importModal && (
         <div className="modal-overlay">
-          <div className="bg-white rounded-2xl shadow-lift w-full max-w-3xl max-h-[92vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b">
-              <h2 className="font-semibold text-lg">Importar Candidatos</h2>
-              <button onClick={() => setImportModal(false)} className="btn-ghost p-1"><X size={18} /></button>
+          <div className="bg-white rounded-xl shadow-lift w-full max-w-3xl max-h-[92vh] flex flex-col">
+            <div className="card-head">
+              <h2 className="section-title">Importar candidatos</h2>
+              <button onClick={() => setImportModal(false)} className="btn-icon -mr-2 max-md:h-10 max-md:w-10" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
             </div>
 
-            <div className="overflow-y-auto flex-1 p-6 space-y-4">
+            <div className="overflow-y-auto flex-1 p-4 md:p-5 space-y-5">
               {/* Preview */}
               <div>
-                <p className="text-sm font-medium text-gray-700 mb-2">Preview — primeiras 5 linhas ({importRows.length} total):</p>
-                <div className="overflow-x-auto border rounded-lg">
+                <p className="lbl mb-2">Prévia: primeiras 5 linhas</p>
+                <div className="overflow-x-auto border border-line rounded-lg">
                   <table className="text-xs w-full">
-                    <thead className="bg-gray-50">
-                      <tr>{importHeaders.map(h => <th key={h} className="px-3 py-2 text-left font-medium text-gray-500">{h}</th>)}</tr>
+                    <thead>
+                      <tr>{importHeaders.map(h => <th key={h} className="th !h-9">{h}</th>)}</tr>
                     </thead>
                     <tbody>
                       {importRows.slice(0, 5).map((row, i) => (
-                        <tr key={i} className="border-t">
-                          {row.map((cell, j) => <td key={j} className="px-3 py-1.5 text-gray-700">{cell || '-'}</td>)}
+                        <tr key={i} className="border-t border-line-soft">
+                          {row.map((cell, j) => <td key={j} className="px-3.5 py-2 text-ink-700 whitespace-nowrap">{cell || '-'}</td>)}
                         </tr>
                       ))}
                     </tbody>
@@ -742,16 +768,17 @@ export default function CandidateList() {
 
               {/* Mapeamento de colunas */}
               <div>
-                <p className="text-sm font-medium text-gray-700 mb-2">Mapeamento de colunas:</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <p className="lbl mb-2">Mapeamento de colunas</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
                   {importHeaders.map(h => (
-                    <div key={h} className="flex items-center gap-2">
-                      <span className="text-sm text-gray-600 w-32 truncate flex-shrink-0">{h}</span>
-                      <span className="text-gray-400">→</span>
+                    <div key={h} className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm text-ink-600 w-32 truncate flex-shrink-0" title={h}>{h}</span>
+                      <span className="text-ink-400" aria-hidden>→</span>
                       <select
-                        className="input flex-1 text-sm"
+                        className="input flex-1 min-w-0 text-sm"
                         value={colMap[h] || ''}
                         onChange={e => setColMap(prev => ({ ...prev, [h]: e.target.value }))}
+                        aria-label={`Campo para a coluna ${h}`}
                       >
                         {FIELD_OPTIONS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
                       </select>
@@ -761,16 +788,12 @@ export default function CandidateList() {
               </div>
             </div>
 
-            <div className="px-6 py-4 border-t flex items-center justify-between">
-              <p className="text-sm text-gray-500">{importRows.length} registros para importar</p>
-              <div className="flex gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 md:px-5 py-3 border-t border-line">
+              <p className="text-sm text-ink-500 tnum">{importRows.length} registros para importar</p>
+              <div className="flex gap-2 ml-auto">
                 <button className="btn-secondary" disabled={importing} onClick={() => setImportModal(false)}>Cancelar</button>
-                <button
-                  className="btn-primary flex items-center gap-2"
-                  onClick={handleImport}
-                  disabled={importing}
-                >
-                  {importing ? (progresso && progresso.total ? `Gravando ${progresso.feitos} de ${progresso.total}...` : 'Conferindo...') : <><Check size={14} />Importar</>}
+                <button className="btn-primary" onClick={handleImport} disabled={importing}>
+                  {importing ? (progresso && progresso.total ? `Gravando ${progresso.feitos} de ${progresso.total}...` : 'Conferindo...') : <><Check size={16} strokeWidth={1.75} />Importar</>}
                 </button>
               </div>
             </div>

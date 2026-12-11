@@ -41,8 +41,10 @@ export function tamanho(bytes: number): string {
   if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: bytes < 10_000_000 ? 1 : 0 })} MB`
   return `${(bytes / 1_000_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} GB`
 }
-const cor = (p: number) => (p >= 90 ? 'bg-red-600' : p >= 70 ? 'bg-amber-500' : 'bg-green-600')
-const corTexto = (p: number) => (p >= 90 ? 'text-red-600' : p >= 70 ? 'text-amber-700' : 'text-green-700')
+// Repaginação 12/2026: barra no verde do sistema enquanto há folga; âmbar e
+// vermelho só quando pede atenção (uma cor = um significado).
+const cor = (p: number) => (p >= 90 ? 'bg-red-600' : p >= 70 ? 'bg-amber-400' : 'bg-primary-700')
+const corTexto = (p: number) => (p >= 90 ? 'text-red-600' : p >= 70 ? 'text-amber-700' : 'text-ink-900')
 
 const NOMES_PASTA: Record<string, string> = {
   'arquivos/relatorios': 'Relatórios das visitas',
@@ -58,17 +60,17 @@ const nomeDaPasta = (p: string) => NOMES_PASTA[p]
 function Barra({ rotulo, usado, limite }: { rotulo: string; usado: number; limite: number }) {
   const p = porcento(usado, limite)
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-3">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <span className="text-sm text-ink-700">{rotulo}</span>
-        <span className="text-sm tnum">
-          <strong className="text-ink-900">{tamanho(usado)}</strong>
+        <span className="text-sm tnum whitespace-nowrap">
+          <strong className="font-semibold text-ink-900">{tamanho(usado)}</strong>
           <span className="text-ink-400"> de {tamanho(limite)} · </span>
-          <strong className={corTexto(p)}>{p.toLocaleString('pt-BR')}%</strong>
+          <strong className={`font-semibold ${corTexto(p)}`}>{p.toLocaleString('pt-BR')}%</strong>
         </span>
       </div>
-      <div className="h-2.5 rounded-full bg-ink-100 overflow-hidden">
-        <div className={`h-2.5 rounded-full transition-all ${cor(p)}`} style={{ width: `${Math.max(p, p > 0 ? 1 : 0)}%` }} />
+      <div className="h-2 rounded-full bg-ink-100 overflow-hidden">
+        <div className={`h-2 rounded-full ${cor(p)}`} style={{ width: `${Math.max(p, p > 0 ? 1 : 0)}%` }} />
       </div>
     </div>
   )
@@ -78,12 +80,12 @@ export default function MedidorEspaco() {
   const { data, isLoading, error } = useUsoDoSistema()
 
   return (
-    <section className="min-w-0">
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="section-title flex items-center gap-2"><HardDrive size={16} className="text-ink-400" />Espaço do sistema</h2>
+    <section className="card min-w-0">
+      <div className="card-head">
+        <h2 className="section-title"><HardDrive size={16} strokeWidth={1.75} className="text-ink-400" />Espaço do sistema</h2>
         <span className="text-xs text-ink-400">plano gratuito do Supabase</span>
       </div>
-      <div className="card p-4 space-y-4">
+      <div className="p-4 md:p-5 space-y-4">
         {error ? (
           <p className="text-sm text-amber-700">Para ver o medidor, rode a migração 074 no Supabase.</p>
         ) : isLoading || !data ? (
@@ -98,24 +100,27 @@ export default function MedidorEspaco() {
               <Barra rotulo="Arquivos (relatórios, comprovantes, contratos, fotos)" usado={data.arquivos_bytes} limite={LIMITE_ARQUIVOS} />
               <Barra rotulo="Banco de dados (registros)" usado={data.banco_bytes} limite={LIMITE_BANCO} />
 
-              <div className={`rounded-xl px-3 py-2.5 text-xs ${pArq >= 90 ? 'bg-red-50 text-red-800' : pArq >= 70 ? 'bg-amber-50 text-amber-900' : 'bg-ink-50 text-ink-700'}`}>
-                {ritmo > 0 ? (
-                  <>Nos últimos 30 dias entraram <strong>{tamanho(ritmo)}</strong> de arquivos.{' '}
-                    {meses != null && meses < 1
-                      ? <strong>Nesse ritmo, o espaço acaba em menos de 1 mês.</strong>
-                      : meses != null && <>Nesse ritmo, o espaço de arquivos acaba em <strong>~{Math.floor(meses)} {Math.floor(meses) === 1 ? 'mês' : 'meses'}</strong>.</>}
-                  </>
-                ) : <>Nenhum arquivo novo nos últimos 30 dias.</>}
-                {pArq >= 90 && <> Passando de 100% o Supabase pode parar o sistema e o portal.</>}
-              </div>
+              <p className={pArq >= 90 ? 'notice notice-late' : pArq >= 70 ? 'notice' : 'text-[13px] text-ink-500'}>
+                <span>
+                  {ritmo > 0 ? (
+                    <>Nos últimos 30 dias entraram <strong>{tamanho(ritmo)}</strong> de arquivos.{' '}
+                      {meses != null && meses < 1
+                        ? <strong>Nesse ritmo, o espaço acaba em menos de 1 mês.</strong>
+                        : meses != null && <>Nesse ritmo, o espaço de arquivos acaba em <strong>~{Math.floor(meses)} {Math.floor(meses) === 1 ? 'mês' : 'meses'}</strong>.</>}
+                    </>
+                  ) : <>Nenhum arquivo novo nos últimos 30 dias.</>}
+                  {pArq >= 90 && <> Passando de 100% o Supabase pode parar o sistema e o portal.</>}
+                </span>
+              </p>
 
               {data.por_pasta.length > 0 && (
-                <div className="space-y-1">
-                  <p className="text-[11px] font-medium text-ink-500">O que mais ocupa · {data.arquivos_qtd} arquivo{data.arquivos_qtd !== 1 ? 's' : ''}</p>
+                <div>
+                  <p className="lbl mb-1">O que mais ocupa · {data.arquivos_qtd} arquivo{data.arquivos_qtd !== 1 ? 's' : ''}</p>
                   {data.por_pasta.slice(0, 5).map(p => (
-                    <div key={p.pasta} className="flex items-center justify-between gap-3 text-xs">
-                      <span className="text-ink-600 truncate">{nomeDaPasta(p.pasta)} <span className="text-ink-400">· {p.qtd}</span></span>
-                      <span className="text-ink-800 tnum shrink-0">{tamanho(p.bytes)}</span>
+                    <div key={p.pasta} className="leader text-[13px] py-2 min-w-0">
+                      <span className="text-ink-700 truncate min-w-0">{nomeDaPasta(p.pasta)} <span className="text-ink-400 tnum">· {p.qtd}</span></span>
+                      <i />
+                      <b className="text-ink-900 shrink-0">{tamanho(p.bytes)}</b>
                     </div>
                   ))}
                 </div>

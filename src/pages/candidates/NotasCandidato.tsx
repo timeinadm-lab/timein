@@ -5,6 +5,7 @@ import { StickyNote, Trash2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { formatDate, hojeISO } from '../../lib/utils'
 import { useAuth } from '../../contexts/AuthContext'
+import { Secao, Stamp } from '../../components/ui/kit'
 
 /**
  * Notas do candidato (pedido de 07/10/2026: "mandando mensagem pra muita gente…
@@ -64,14 +65,14 @@ export default function NotasCandidato({ candidateId, compacta = false }: { cand
       <div className="flex flex-wrap gap-1.5">
         {RAPIDAS.map(r => (
           <button key={r} type="button" onClick={() => setTexto(t => t ? `${t} · ${r}` : r)}
-            className="text-[11px] px-2 py-1 rounded-lg border border-ink-200 text-ink-600 hover:border-primary-400 hover:text-primary-800">{r}</button>
+            className="h-8 max-md:h-10 px-2.5 rounded-lg border border-line bg-white text-[12.5px] text-ink-600 transition-colors hover:border-line-strong hover:text-ink-900">{r}</button>
         ))}
       </div>
       <div className="flex gap-2">
         <textarea className="input text-sm min-h-[2.5rem]" rows={2} value={texto} onChange={e => setTexto(e.target.value)}
-          placeholder="Ex.: mandei a vaga no WhatsApp, vai responder amanhã" autoFocus={compacta}
+          placeholder="Ex.: mandei a vaga no WhatsApp, vai responder amanhã" autoFocus={compacta} aria-label="Nova nota"
           onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar() }} />
-        <button className="btn-primary text-sm self-end" disabled={!texto.trim() || salvar.isPending} onClick={enviar}>Salvar</button>
+        <button className="btn-primary self-end" disabled={!texto.trim() || salvar.isPending} onClick={enviar}>Salvar</button>
       </div>
     </div>
   )
@@ -80,33 +81,38 @@ export default function NotasCandidato({ candidateId, compacta = false }: { cand
     return (
       <div className="mt-2 space-y-2">
         <div className="flex items-start gap-2 text-xs">
-          <StickyNote size={13} className="text-ink-400 mt-0.5 shrink-0" />
+          <StickyNote size={14} strokeWidth={1.75} className="text-ink-400 mt-0.5 shrink-0" />
           {ultima
-            ? <p className="text-ink-600 flex-1 min-w-0"><span className="text-ink-400">{quando(ultima)}</span> {ultima.observations}{notas.length > 1 && <span className="text-ink-400"> · +{notas.length - 1}</span>}</p>
-            : <p className="text-ink-400 flex-1">Sem nota</p>}
-          {!aberta && <button className="text-primary-700 font-medium shrink-0 hover:underline" onClick={() => setAberta(true)}>+ nota</button>}
+            ? <p className="text-ink-600 flex-1 min-w-0"><span className="text-ink-500 tnum">{quando(ultima)}</span> {ultima.observations}{notas.length > 1 && <span className="text-ink-500"> · +{notas.length - 1}</span>}</p>
+            : <p className="text-ink-500 flex-1">Sem nota</p>}
+          {!aberta && <button className="link-action text-xs shrink-0" onClick={() => setAberta(true)}>+ nota</button>}
         </div>
         {aberta && formulario}
       </div>
     )
   }
 
+  // Repaginação 12/2026: as notas entram como Secao (aberta, porque é onde se
+  // anota o contato do dia), com a contagem ao lado do título.
   return (
-    <div className="card p-4 md:p-5 space-y-3">
-      <h3 className="font-medium flex items-center gap-2"><StickyNote size={16} className="text-ink-400" />Notas</h3>
-      {formulario}
-      <div className="divide-y divide-ink-100">
-        {notas.map(n => (
-          <div key={n.id} className="py-2.5 flex items-start gap-3">
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-ink-800 whitespace-pre-wrap">{n.observations}</p>
-              <p className="text-[11px] text-ink-400 mt-0.5">{formatDate(n.contact_date || n.created_at.slice(0, 10))}{n.responsible ? ` · ${n.responsible}` : ''}</p>
-            </div>
-            <button className="p-1.5 text-ink-300 hover:text-red-600" title="Apagar nota" onClick={() => apagar.mutate(n.id)}><Trash2 size={14} /></button>
-          </div>
-        ))}
-        {!notas.length && <p className="text-sm text-ink-400 py-2">Nenhuma nota ainda.</p>}
+    <Secao titulo="Notas" resumo={notas.length ? `${notas.length} ${notas.length === 1 ? 'nota' : 'notas'}` : undefined} aberta>
+      <div className="space-y-3">
+        {formulario}
+        <ul className="divide-y divide-line-soft">
+          {notas.map(n => (
+            <li key={n.id} className="py-3 first:pt-1 last:pb-0 flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-ink-800 whitespace-pre-wrap break-words">{n.observations}</p>
+                <p className="text-xs text-ink-500 mt-1">
+                  <Stamp className="!text-xs">{formatDate(n.contact_date || n.created_at.slice(0, 10))}</Stamp>{n.responsible ? ` · ${n.responsible}` : ''}
+                </p>
+              </div>
+              <button className="btn-icon -my-1.5 -mr-2 max-md:h-10 max-md:w-10 hover:!text-red-600" title="Apagar nota" aria-label="Apagar nota" onClick={() => apagar.mutate(n.id)}><Trash2 size={16} strokeWidth={1.75} /></button>
+            </li>
+          ))}
+          {!notas.length && <li className="text-sm text-ink-500 pt-1">Nenhuma nota ainda.</li>}
+        </ul>
       </div>
-    </div>
+    </Secao>
   )
 }

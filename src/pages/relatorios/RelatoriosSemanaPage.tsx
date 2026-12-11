@@ -10,6 +10,7 @@ import type { TipoRelatorio } from '../../lib/relatorioSemana'
 import type { ItemResumo, Publico } from '../../lib/relatorioHtml'
 import { gerarRelatoriosDaSemana } from '../../lib/relatorioSemanaDados'
 import { SkeletonCards, EmptyState } from '../../components/ui/Skeleton'
+import { PageHeader, Segmentos } from '../../components/ui/kit'
 
 /**
  * Relatórios da semana (migração 118, 10/12/2026). Toda segunda o sistema
@@ -100,80 +101,76 @@ export default function RelatoriosSemanaPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="page-title">Relatórios da semana</h1>
-          <p className="text-sm text-ink-500 mt-1">Saem toda segunda. Abra para buscar, filtrar, ordenar e imprimir.</p>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button onClick={() => setSeg(s => somaDias(s, -7))} className="btn-secondary p-2" aria-label="Semana anterior"><ChevronLeft size={16} /></button>
-          <span className="font-semibold text-ink-900 text-sm min-w-[190px] text-center">{periodoDaSemana(seg)}</span>
-          <button onClick={() => setSeg(s => somaDias(s, 7))} disabled={seg >= atual} className="btn-secondary p-2 disabled:opacity-40" aria-label="Próxima semana"><ChevronRight size={16} /></button>
-        </div>
-      </div>
+      <PageHeader
+        title="Relatórios da semana"
+        subtitle="Saem toda segunda."
+        actions={
+          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-white p-0.5">
+            <button onClick={() => setSeg(s => somaDias(s, -7))} className="btn-icon" aria-label="Semana anterior"><ChevronLeft size={18} strokeWidth={1.75} /></button>
+            <span className="min-w-[190px] px-1 text-center text-sm font-semibold text-ink-900">{periodoDaSemana(seg)}</span>
+            <button onClick={() => setSeg(s => somaDias(s, 7))} disabled={seg >= atual} className="btn-icon" aria-label="Próxima semana"><ChevronRight size={18} strokeWidth={1.75} /></button>
+          </div>
+        }
+      />
 
       {chefia && (
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="inline-flex rounded-xl border border-ink-200 bg-white p-0.5 text-sm" role="group" aria-label="Versão">
-            {(['chefia', 'equipe'] as Publico[]).map(p => (
-              <button key={p} onClick={() => setPublico(p)} aria-pressed={publico === p}
-                className={`px-3 py-1.5 rounded-[10px] font-medium ${publico === p ? 'bg-primary-700 text-white' : 'text-ink-600 hover:text-ink-900'}`}>
-                {p === 'chefia' ? 'Com valores' : 'Como a equipe vê'}
-              </button>
-            ))}
-          </div>
+        <div className="toolbar">
+          <Segmentos<Publico> rotulo="Versão" valor={publico} onChange={setPublico} opcoes={[
+            { valor: 'chefia', rotulo: 'Com valores' },
+            { valor: 'equipe', rotulo: 'Como a equipe vê' },
+          ]} />
           {podeGerar && (
-            <button onClick={() => gerar()} disabled={gerando} className="btn-secondary text-sm">
-              <RefreshCw size={15} className={gerando ? 'animate-spin' : ''} />{lista.length ? 'Gerar de novo com os dados de agora' : 'Gerar agora'}
+            <button onClick={() => gerar()} disabled={gerando} className="btn-secondary">
+              <RefreshCw size={16} strokeWidth={1.75} className={gerando ? 'animate-spin' : ''} />{lista.length ? 'Gerar de novo com os dados de agora' : 'Gerar agora'}
             </button>
           )}
         </div>
       )}
 
       {error && semMigracao(error) ? (
-        <div className="card p-4 border-amber-200 bg-amber-50 text-sm text-amber-900">
-          Falta rodar a migração 118 no Supabase (arquivo <code>supabase/migration_118_relatorios_da_semana.sql</code>). Depois disso os relatórios começam a sair.
+        <div className="notice">
+          <span>Falta rodar a migração 118 no Supabase (arquivo <code>supabase/migration_118_relatorios_da_semana.sql</code>). Depois disso os relatórios começam a sair.</span>
         </div>
       ) : error ? (
-        <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
+        <div className="notice notice-late" role="alert">Não carregou: {(error as Error).message}</div>
       ) : isLoading ? (
         <SkeletonCards />
       ) : !lista.length && !podeGerar ? (
         <EmptyState icon={FileBarChart} title="Os relatórios desta semana ainda não saíram"
           hint="Eles são gerados quando alguém da chefia entra no sistema na segunda. Volte mais tarde ou veja uma semana anterior." />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {lista.map(r => {
             const itens = (r.resumo?.itens || []).slice(0, 4)
             return (
-              <article key={r.id} className="card p-4 flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="font-semibold text-ink-900 leading-snug">{r.titulo}</h2>
-                  <button onClick={() => baixarRegistro(r)} className="btn-ghost p-1.5 -mr-1.5 -mt-1" aria-label={`Baixar ${r.titulo}`} title="Baixar o arquivo"><Download size={16} /></button>
+              <article key={r.id} className="card flex flex-col">
+                <div className="flex items-start justify-between gap-2 px-4 pt-4 md:px-5">
+                  <h2 className="section-title">{r.titulo}</h2>
+                  <button onClick={() => baixarRegistro(r)} className="btn-icon -mr-2 -mt-1.5 shrink-0" aria-label={`Baixar ${r.titulo}`} title="Baixar o arquivo"><Download size={16} strokeWidth={1.75} /></button>
                 </div>
                 {itens.length > 0 && (
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 pt-3 md:px-5">
                     {itens.map(i => (
                       <div key={i.rotulo} className="min-w-0">
-                        <dt className="text-[11px] text-ink-500 truncate">{i.rotulo}</dt>
-                        <dd className={`text-base font-semibold tnum truncate ${i.tom ? COR[i.tom] : 'text-ink-900'}`}>{i.valor}</dd>
+                        <dt className="lbl truncate">{i.rotulo}</dt>
+                        <dd className={`truncate text-base font-semibold tnum ${i.tom ? COR[i.tom] : 'text-ink-900'}`}>{i.valor}</dd>
                       </div>
                     ))}
                   </dl>
                 )}
-                <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-                  <p className="text-[11px] text-ink-400">Gerado {quando(r.gerado_em)}</p>
-                  <button onClick={() => abrir(r)} className="btn-primary text-sm py-1.5"><ExternalLink size={14} />Abrir</button>
+                <div className="card-foot mt-4 md:mt-auto">
+                  <span>Gerado {quando(r.gerado_em)}</span>
+                  <button onClick={() => abrir(r)} className="btn-primary btn-sm"><ExternalLink size={14} strokeWidth={1.75} />Abrir</button>
                 </div>
               </article>
             )
           })}
           {podeGerar && faltando.map(t => (
-            <article key={t.tipo} className="card p-4 flex flex-col gap-3 border-dashed">
-              <h2 className="font-semibold text-ink-500 leading-snug">{t.titulo}</h2>
-              <p className="text-sm text-ink-400">Ainda não gerado para esta semana.</p>
+            <article key={t.tipo} className="card flex flex-col gap-3 border-dashed p-4 md:p-5">
+              <h2 className="section-title text-ink-500">{t.titulo}</h2>
+              <p className="text-sm text-ink-500">Ainda não gerado para esta semana.</p>
               <div className="mt-auto flex justify-end">
-                <button onClick={() => gerar([t.tipo])} disabled={gerando} className="btn-secondary text-sm py-1.5">Gerar</button>
+                <button onClick={() => gerar([t.tipo])} disabled={gerando} className="btn-secondary btn-sm">Gerar</button>
               </div>
             </article>
           ))}
@@ -182,10 +179,10 @@ export default function RelatoriosSemanaPage() {
 
       {aberto && (
         <div className="fixed inset-0 z-50 flex flex-col bg-white" role="dialog" aria-modal="true" aria-label={aberto.registro.titulo}>
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-200 bg-white">
-            <p className="flex-1 min-w-0 font-semibold text-ink-900 truncate text-sm">{aberto.registro.titulo}<span className="text-ink-400 font-normal"> · {periodoDaSemana(seg)}</span></p>
-            <button onClick={() => baixar(aberto.html, nomeArquivo(aberto.registro))} className="btn-secondary text-sm py-1.5"><Download size={14} /><span className="hidden sm:inline">Baixar</span></button>
-            <button onClick={() => setAberto(null)} className="btn-ghost p-2" aria-label="Fechar"><X size={18} /></button>
+          <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-900">{aberto.registro.titulo}<span className="font-normal text-ink-500"> · {periodoDaSemana(seg)}</span></p>
+            <button onClick={() => baixar(aberto.html, nomeArquivo(aberto.registro))} className="btn-secondary btn-sm" aria-label="Baixar"><Download size={16} strokeWidth={1.75} /><span className="hidden sm:inline">Baixar</span></button>
+            <button onClick={() => setAberto(null)} className="btn-icon" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
           </div>
           {/* Quadro isolado: o relatório roda o próprio script (busca/filtro) sem acesso ao sistema */}
           <iframe title={aberto.registro.titulo} srcDoc={aberto.html} sandbox="allow-scripts allow-modals" className="flex-1 w-full border-0" />

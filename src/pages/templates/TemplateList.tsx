@@ -1,9 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Copy, Trash2, Edit } from 'lucide-react'
+import { Plus, Copy, Trash2, Edit, FileText } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { formatDate } from '../../lib/utils'
 import { SkeletonRows } from '../../components/ui/Skeleton'
+import { PageHeader, Stamp } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
 
@@ -41,33 +42,68 @@ export default function TemplateList() {
   })
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Documentos</p>
-          <h1 className="page-title">Templates de Contrato</h1>
-        </div>
-        <button onClick={() => navigate('/templates/novo')} className="btn-primary text-sm"><Plus size={16} />Novo Template</button>
-      </div>
+    <div className="space-y-5">
+      {/* 12/2026: mesmo nome do menu ("Modelos de contrato") */}
+      <PageHeader
+        title="Modelos de contrato"
+        actions={
+          <button onClick={() => navigate('/templates/novo')} className="btn-primary">
+            <Plus size={16} strokeWidth={1.75} /> Novo modelo
+          </button>
+        }
+      />
 
       {isLoading ? (
         <SkeletonRows count={4} />
+      ) : templates?.length === 0 ? (
+        <div className="card empty-state">
+          <FileText size={22} strokeWidth={1.75} className="text-ink-400 mx-auto mb-3" />
+          <p className="empty-title">Nenhum template cadastrado</p>
+        </div>
       ) : (
-        <div className="card divide-y divide-gray-100">
-          {templates?.map(t => (
-            <div key={t.id} className="flex items-center justify-between px-5 py-4 hover:bg-gray-50">
-              <div>
-                <p className="font-medium">{t.name}</p>
-                <p className="text-xs text-gray-400">Atualizado em {formatDate(t.updated_at)}</p>
-              </div>
-              <div className="flex gap-1">
-                <button onClick={() => navigate(`/templates/${t.id}/editar`)} className="btn-ghost p-2"><Edit size={16} /></button>
-                <button onClick={() => duplicate.mutate(t.id)} className="btn-ghost p-2"><Copy size={16} /></button>
-                <button onClick={async () => { if (await confirmar({ titulo: 'Excluir template?', perigo: true })) deleteTemplate.mutate(t.id) }} className="btn-ghost p-2 text-red-400"><Trash2 size={16} /></button>
-              </div>
-            </div>
-          ))}
-          {templates?.length === 0 && <div className="px-5 py-8 text-center text-gray-400">Nenhum template cadastrado</div>}
+        <div className="card overflow-hidden">
+          <table className="rtable">
+            <thead>
+              <tr>
+                <th>Modelo</th>
+                <th>Atualizado em</th>
+                <th><span className="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {templates?.map(t => (
+                <tr key={t.id} className="cursor-pointer" onClick={() => navigate(`/templates/${t.id}/editar`)}>
+                  <td data-label="Modelo" className="font-semibold text-ink-900">{t.name}</td>
+                  <td data-label="Atualizado em"><Stamp>{formatDate(t.updated_at)}</Stamp></td>
+                  <td className="actions !justify-end" data-label="">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); navigate(`/templates/${t.id}/editar`) }}
+                        className="btn-icon max-md:w-11 max-md:h-11" title="Editar" aria-label={`Editar ${t.name}`}
+                      >
+                        <Edit size={16} strokeWidth={1.75} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); duplicate.mutate(t.id) }}
+                        className="btn-icon max-md:w-11 max-md:h-11" title="Duplicar" aria-label={`Duplicar ${t.name}`}
+                      >
+                        <Copy size={16} strokeWidth={1.75} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async e => { e.stopPropagation(); if (await confirmar({ titulo: 'Excluir template?', perigo: true })) deleteTemplate.mutate(t.id) }}
+                        className="btn-icon max-md:w-11 max-md:h-11 hover:!text-red-700" title="Excluir" aria-label={`Excluir ${t.name}`}
+                      >
+                        <Trash2 size={16} strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

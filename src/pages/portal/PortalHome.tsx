@@ -2,14 +2,16 @@ import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { LogOut, KeyRound, Eye, EyeOff, Clock, Calendar, Plus, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, X, CalendarDays, Trash2, CheckCircle2, Download, MessageCircle, Send, Home, CreditCard, TrendingUp, CheckCheck, AlertTriangle, Hourglass, Pencil, Repeat, Check, FileText, Paperclip, ClipboardCheck } from 'lucide-react'
+import { LogOut, KeyRound, Eye, EyeOff, Clock, Plus, ChevronDown, ChevronLeft, ChevronRight, X, CalendarDays, Trash2, Download, MessageCircle, Send, Home, CreditCard, AlertTriangle, Hourglass, Pencil, Check, FileText, Paperclip, ClipboardCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
-import { formatDate, formatCurrency, getInitials, corDoAvatar, hojeISO, tipoDoVinculo, pagaPorDiaria, ehTemporario, recebeMensal, salarioConsultoria } from '../../lib/utils'
+import { formatDate, formatCurrency, hojeISO, tipoDoVinculo, pagaPorDiaria, ehTemporario, recebeMensal, salarioConsultoria } from '../../lib/utils'
 import { podeAcessarPortal } from '../../lib/vinculo'
 import { format, getDaysInMonth, startOfMonth, endOfMonth } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
+import { PageHeader, Fatos, Fato, Pill, Stamp, Secao } from '../../components/ui/kit'
+import { EmptyState } from '../../components/ui/Skeleton'
 import JornadaAviso from './JornadaAviso'
 import { linhaDoTempo } from '../../lib/chat'
 import { comprimirImagem, extensaoDoArquivo, comNovaTentativa } from '../../lib/imagem'
@@ -809,20 +811,21 @@ export default function PortalHome() {
       <!DOCTYPE html><html><head><meta charset="utf-8">
       <title>Folha de Ponto – ${monthLabel}</title>
       <style>
-        body { font-family: Arial, sans-serif; padding: 30px; color: #1a1a1a; }
+        /* Mesmo visual "cartão de ponto" do sistema (DESIGN.md) */
+        body { font-family: 'Archivo', Arial, sans-serif; padding: 30px; color: #1C2422; }
         h1 { font-size: 20px; margin-bottom: 4px; }
-        .sub { color: #666; font-size: 14px; margin-bottom: 24px; }
-        table { width: 100%; border-collapse: collapse; }
-        th { background: #f3f4f6; text-align: left; padding: 8px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 2px solid #e5e7eb; }
-        td { padding: 8px 12px; border-bottom: 1px solid #f3f4f6; font-size: 13px; vertical-align: top; }
-        .muted { color: #6b7280; font-size: 11px; }
+        .sub { color: #5C6662; font-size: 14px; margin-bottom: 24px; }
+        table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        th { background: #F7F8F5; color: #16573A; text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 3px double #BFD0C5; }
+        td { padding: 8px 12px; border-bottom: 1px solid #ECEEE9; font-size: 13px; vertical-align: top; }
+        .muted { color: #5C6662; font-size: 11px; }
         tr:last-child td { border-bottom: none; }
-        .totals { margin-top: 20px; padding: 16px; background: #f9fafb; border-radius: 8px; display: flex; gap: 40px; }
+        .totals { margin-top: 20px; padding: 14px 16px; background: #F7F8F5; border-top: 3px double #BFD0C5; display: flex; gap: 40px; }
         .total-item { }
-        .total-label { font-size: 12px; color: #6b7280; text-transform: uppercase; }
+        .total-label { font-size: 11px; font-weight: 600; color: #5C6662; text-transform: uppercase; letter-spacing: 0.06em; }
         .total-value { font-size: 18px; font-weight: bold; margin-top: 2px; }
-        .footer { margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; color: #9ca3af; }
-        .assinatura { border-top: 1px solid #d1d5db; padding-top: 8px; width: 200px; text-align: center; }
+        .footer { margin-top: 40px; display: flex; justify-content: space-between; font-size: 12px; color: #6E7873; }
+        .assinatura { border-top: 1px solid #BFD0C5; padding-top: 8px; width: 200px; text-align: center; }
       </style>
       </head><body>
       <h1>Folha de Ponto — ${esc(employeeName)}</h1>
@@ -945,51 +948,41 @@ export default function PortalHome() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-clip" style={{ paddingBottom: 'calc(5.5rem + env(safe-area-inset-bottom))' }}>
-      {/* Topo verde da marca com a saudação em serifa (visual aprovado em 23/09) */}
-      <div className="bg-primary-900 text-white px-4 pb-5" style={{ paddingTop: 'max(0.875rem, env(safe-area-inset-top))', paddingBottom: tab === 'home' ? undefined : '0.875rem' }}>
-        <div className="max-w-lg mx-auto">
-          <div className="flex items-center justify-between">
-            {tab === 'home' ? (
-              <div className="flex items-center gap-2">
-                <img src="/logo.svg" alt="" className="w-6 h-6 rounded-md" />
-                <span className="text-xs text-white/60">Portal do Nutricionista</span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-semibold text-xs shrink-0 ${corDoAvatar(employeeName)}`}>{getInitials(employeeName)}</div>
-                <span className="text-sm font-medium truncate">{employeeName}</span>
-              </div>
-            )}
-            <div className="flex items-center -mr-2">
-              <button onClick={() => setShowSenha(true)} aria-label="Trocar minha senha"
-                className="flex items-center gap-1.5 text-xs text-white/70 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/10 active:scale-95 transition-all">
-                <KeyRound size={15} /> Senha
-              </button>
-              <button onClick={logout} aria-label="Sair"
-                className="flex items-center gap-1.5 text-xs text-white/70 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/10 active:scale-95 transition-all">
-                <LogOut size={15} /> Sair
-              </button>
+    <div className="min-h-screen bg-ground overflow-x-clip" style={{ paddingBottom: 'calc(5.75rem + env(safe-area-inset-bottom))' }}>
+      {/* Topo verde-escuro da marca, igual ao menu do escritório (repaginação 12/2026).
+          No Início leva a saudação; nas outras abas fica só a faixa fina com o nome. */}
+      <header className="bg-primary-800 text-white" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+        <div className="max-w-lg mx-auto px-4">
+          <div className="flex items-center gap-2.5 h-14">
+            <img src="/logo.svg" alt="TIN" className="w-8 h-8 rounded-lg shrink-0" />
+            <div className="min-w-0 flex-1 leading-none">
+              <span className="block text-[17px] font-bold tracking-tight text-white leading-none" style={{ fontStretch: '85%' }}>TIN</span>
+              <span className="block text-[11.5px] text-primary-300 truncate mt-1 leading-none">{tab === 'home' ? 'Portal do Nutricionista' : employeeName}</span>
             </div>
+            <button onClick={() => setShowSenha(true)} aria-label="Trocar minha senha"
+              className="h-11 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[13px] font-medium text-primary-100 hover:text-white hover:bg-white/10 transition-colors">
+              <KeyRound size={16} strokeWidth={1.75} /> Senha
+            </button>
+            <button onClick={logout} aria-label="Sair"
+              className="h-11 px-2.5 -mr-2.5 inline-flex items-center gap-1.5 rounded-lg text-[13px] font-medium text-primary-100 hover:text-white hover:bg-white/10 transition-colors">
+              <LogOut size={16} strokeWidth={1.75} /> Sair
+            </button>
           </div>
-          {tab === 'home' && <div className="flex items-center gap-3 mt-4">
-            <div className={`w-11 h-11 rounded-full flex items-center justify-center font-semibold text-sm shrink-0 ${corDoAvatar(employeeName)}`}>
-              {getInitials(employeeName)}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs text-white/60 first-letter:uppercase">
+          {tab === 'home' && (
+            <div className="pt-2 pb-6">
+              <p className="text-[13px] text-primary-200 first-letter:uppercase">
                 {new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
               </p>
-              <h1 className="text-2xl font-semibold tracking-tight leading-tight truncate !text-white">
+              <h1 className="mt-1 text-[26px] leading-8 font-semibold tracking-tight truncate !text-white">
                 {saudacao()}, {employeeName.split(' ')[0] || ''}
               </h1>
             </div>
-          </div>}
+          )}
         </div>
-      </div>
+      </header>
 
       {/* Barra de abas embaixo, onde o polegar alcança (respeita a área do iPhone) */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-ink-100"
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-line"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="max-w-lg mx-auto flex">
           {([
@@ -1002,19 +995,20 @@ export default function PortalHome() {
           ] as const).map(([key, Icon, label, badge]) => (
             <button
               key={key}
+              aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
                 if (tab === key) setRecomecar(n => n + 1)
                 setTab(key as Tab)
                 if (key === 'duvidas') markChatSeen()
                 window.scrollTo({ top: 0 })
               }}
-              className={`flex-1 pt-2.5 pb-2 flex flex-col items-center gap-1 text-[11px] font-medium relative transition-colors ${tab === key ? 'text-primary-700' : 'text-ink-400 active:text-ink-600'}`}
+              className={`flex-1 min-w-0 h-14 flex flex-col items-center justify-center gap-1 text-[11px] relative transition-colors ${tab === key ? 'text-primary-700 font-semibold' : 'text-ink-500 font-medium hover:text-ink-900'}`}
             >
-              {tab === key && <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-primary-700" />}
+              {tab === key && <span className="absolute top-0 inset-x-3 h-0.5 bg-primary-700" />}
               <Icon size={20} strokeWidth={tab === key ? 2 : 1.75} />
-              <span className="leading-none">{label}</span>
+              <span className="leading-none truncate max-w-full px-0.5">{label}</span>
               {(badge ?? 0) > 0 && (
-                <span className="absolute top-1.5 left-1/2 ml-2 min-w-[16px] h-4 bg-red-600 text-white text-[10px] font-semibold rounded-full flex items-center justify-center px-1 tnum">
+                <span className="absolute top-1.5 left-1/2 ml-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-amber-900 text-[10.5px] font-semibold flex items-center justify-center tnum">
                   {badge}
                 </span>
               )}
@@ -1023,7 +1017,7 @@ export default function PortalHome() {
         </div>
       </nav>
 
-      <div className="max-w-lg mx-auto p-4 space-y-4">
+      <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
 
         {/* ─── HOME TAB ─── */}
         {tab === 'home' && (() => {
@@ -1047,88 +1041,87 @@ export default function PortalHome() {
           const next = (agenda as { planned_date?: string; planned_time?: string; client?: { name: string }; notes?: string }[] | undefined)
             ?.filter(a => (a.planned_date || '') >= todayStr)
             .sort((a, b) => (a.planned_date || '').localeCompare(b.planned_date || ''))[0]
-          const avisos: { chave: string; icone: typeof Clock; titulo: string; sub: string; cor: string; acao: () => void }[] = []
+          // Repaginação 12/2026: os dias sem registro ficam só no número âmbar de "Seu mês"
+          // (com o mais antigo embaixo); antes apareciam também como linha aqui.
+          const avisos: { chave: string; icone: typeof Clock; titulo: string; sub: string; acao: () => void }[] = []
           if (unreadChats > 0) avisos.push({
-            chave: 'chat', icone: MessageCircle, cor: 'text-primary-700',
+            chave: 'chat', icone: MessageCircle,
             titulo: unreadChats === 1 ? 'Nova mensagem do RH' : `${unreadChats} mensagens do RH`, sub: 'Toque para ler',
             acao: () => { setTab('duvidas'); markChatSeen() },
           })
-          if (pendingAll.length > 0) avisos.push({
-            chave: 'pend', icone: AlertTriangle, cor: 'text-amber-600',
-            titulo: `${pendingAll.length} dia${pendingAll.length > 1 ? 's' : ''} sem registro`, sub: `O mais antigo: ${formatDate(pendingAll[0])}`,
-            acao: () => setTab('folha'),
-          })
           if (next) avisos.push({
-            chave: 'next', icone: CalendarDays, cor: 'text-ink-500',
+            chave: 'next', icone: CalendarDays,
             titulo: 'Próxima visita',
             sub: `${next.planned_date === todayStr ? 'Hoje' : new Date(next.planned_date + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })}${next.planned_time ? ` às ${next.planned_time.slice(0, 5)}` : ''} · ${next.client?.name || next.notes || ''}`,
             acao: () => setTab('agenda'),
           })
+          const temFeito = diasMes.some(d => d.estado === 'feito')
+          const temFalta = diasMes.some(d => d.estado === 'falta')
           return (
-            <div className="space-y-4">
+            <>
+              {/* A ação do dia: o destaque da tela */}
               <button onClick={() => abrirRegistro()}
-                className="btn-primary w-full py-3.5 text-base">
-                <Plus size={18} /> Registrar hoje
+                className="btn-primary w-full h-14 rounded-xl text-[17px] gap-2.5">
+                <Plus size={20} strokeWidth={2} /> Registrar hoje
               </button>
 
               {/* Seu mês: números + minigráfico dos dias */}
-              <div className="card p-4">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-sm font-medium text-ink-800">Seu mês <span className="text-ink-400 font-normal">· {monthLabel}</span></p>
-                  <button onClick={() => setTab('folha')} className="text-xs text-primary-700 font-medium">Ver folha</button>
+              <section className="card overflow-hidden">
+                <div className="card-head">
+                  <h2 className="section-title">Seu mês <span className="font-normal text-ink-500">· {monthLabel}</span></h2>
+                  <button onClick={() => setTab('folha')} className="link-action inline-flex items-center h-11 -my-3 -mr-1 px-1">Ver folha</button>
                 </div>
                 {/* 07/12/2026: "0 pendências" saiu; o número âmbar só aparece quando há pendência */}
-                <div className={`grid mt-3 divide-x divide-ink-100 ${pendingAll.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                  <div>
-                    <p className="text-3xl font-semibold text-ink-900 tnum leading-none">{daysWorkedTotal}</p>
-                    <p className="text-xs text-ink-500 mt-1.5">dia{daysWorkedTotal !== 1 ? 's' : ''} registrado{daysWorkedTotal !== 1 ? 's' : ''}</p>
-                  </div>
+                <Fatos className="border-0 rounded-none">
+                  <Fato rotulo={daysWorkedTotal === 1 ? 'Dia registrado' : 'Dias registrados'} valor={daysWorkedTotal} />
                   {pendingAll.length > 0 && (
-                    <div className="pl-4">
-                      <p className="text-3xl font-semibold tnum leading-none text-amber-600">{pendingAll.length}</p>
-                      <p className="text-xs text-ink-500 mt-1.5">pendente{pendingAll.length > 1 ? 's' : ''}</p>
+                    <Fato tom="attention" rotulo={pendingAll.length > 1 ? 'Pendentes' : 'Pendente'} valor={pendingAll.length}
+                      dica={`O mais antigo: ${formatDate(pendingAll[0])}`} onClick={() => setTab('folha')} />
+                  )}
+                </Fatos>
+                <div className="px-4 pb-4">
+                  <div className="flex items-end gap-[3px] h-6" aria-hidden="true">
+                    {diasMes.map(d => (
+                      <span key={d.ds} className={`flex-1 rounded-[2px] ${
+                        d.estado === 'feito' ? 'h-full bg-primary-600'
+                        : d.estado === 'falta' ? 'h-full bg-red-500'
+                        : d.estado === 'pendente' ? 'h-full bg-amber-400'
+                        : d.ds === todayStr ? 'h-2/3 bg-ink-400'
+                        : 'h-1/3 bg-ink-200'}`} />
+                    ))}
+                  </div>
+                  {/* Legenda só com o que aparece no mês */}
+                  {(temFeito || pendingAll.length > 0 || temFalta) && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-[12px] text-ink-500">
+                      {temFeito && <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-primary-600" />registrado</span>}
+                      {pendingAll.length > 0 && <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-amber-400" />pendente</span>}
+                      {temFalta && <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-red-500" />falta</span>}
                     </div>
                   )}
                 </div>
-                <div className="flex items-end gap-[3px] h-6 mt-4" aria-hidden="true">
-                  {diasMes.map(d => (
-                    <span key={d.ds} className={`flex-1 rounded-sm ${
-                      d.estado === 'feito' ? 'h-full bg-primary-600'
-                      : d.estado === 'falta' ? 'h-full bg-red-500'
-                      : d.estado === 'pendente' ? 'h-full bg-amber-400'
-                      : d.ds === todayStr ? 'h-2/3 bg-ink-300'
-                      : 'h-1/3 bg-ink-200'}`} />
-                  ))}
-                </div>
-                <div className="flex gap-3 mt-2 text-[11px] text-ink-400">
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-primary-600" />registrado</span>
-                  {pendingAll.length > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-amber-400" />pendente</span>}
-                  {diasMes.some(d => d.estado === 'falta') && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-red-500" />falta</span>}
-                </div>
-              </div>
+              </section>
 
               {avisos.length > 0 ? (
-                <div className="card divide-y divide-ink-100 overflow-hidden">
+                <div className="card divide-y divide-line-soft overflow-hidden">
                   {avisos.map(a => (
-                    <button key={a.chave} onClick={a.acao} className="w-full flex items-center gap-3 px-4 py-3.5 text-left active:bg-ink-50 transition-colors">
-                      <a.icone size={18} className={`shrink-0 ${a.cor}`} strokeWidth={1.75} />
+                    <button key={a.chave} onClick={a.acao} className="w-full min-h-[60px] flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50 active:bg-ink-50 transition-colors">
+                      <a.icone size={18} className="shrink-0 text-ink-400" strokeWidth={1.75} />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-ink-900">{a.titulo}</p>
-                        <p className="text-xs text-ink-500 truncate">{a.sub}</p>
+                        <p className="text-sm font-semibold text-ink-900">{a.titulo}</p>
+                        <p className="text-[13px] text-ink-500 truncate">{a.sub}</p>
                       </div>
-                      {a.chave === 'chat' && <span className="min-w-[20px] h-5 px-1 bg-red-600 text-white text-[11px] font-semibold rounded-full flex items-center justify-center tnum">{unreadChats}</span>}
-                      <ChevronRight size={16} className="text-ink-300 shrink-0" />
+                      {a.chave === 'chat' && <span className="min-w-[22px] h-[22px] px-1.5 bg-amber-400 text-amber-900 text-[11.5px] font-semibold rounded-full flex items-center justify-center tnum">{unreadChats}</span>}
+                      <ChevronRight size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
                     </button>
                   ))}
                 </div>
-              ) : (
-                <div className="card px-4 py-3.5 flex items-center gap-3">
-                  <CheckCheck size={18} className="text-primary-600 shrink-0" />
-                  <p className="text-sm text-ink-700">Tudo em dia. Nenhuma pendência.</p>
+              ) : pendingAll.length === 0 && (
+                <div className="card px-4 py-3.5">
+                  <Pill tom="done">Tudo em dia. Nenhuma pendência.</Pill>
                 </div>
               )}
               <InstalarPortal variante="cartao" />
-            </div>
+            </>
           )
         })()}
 
@@ -1136,16 +1129,15 @@ export default function PortalHome() {
         {tab === 'folha' && (
           <>
             <div className="space-y-3">
-              <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Folha de ponto</h2>
-              <div className="flex items-center gap-2">
-                <MesSeletor value={folhaMonth} onChange={setFolhaMonth} />
-                <button onClick={downloadFolha} className="btn-secondary text-sm px-3 shrink-0" aria-label="Baixar PDF">
-                  <Download size={16} /> PDF
+              <PageHeader title="Folha de ponto" actions={
+                <button onClick={downloadFolha} className="btn-secondary" aria-label="Baixar PDF">
+                  <Download size={16} strokeWidth={1.75} /> PDF
                 </button>
-              </div>
+              } />
+              <MesSeletor value={folhaMonth} onChange={setFolhaMonth} />
               <button onClick={() => abrirRegistro()}
-                className="btn-primary text-sm w-full py-3">
-                <Plus size={16} /> Registrar dia
+                className="btn-primary w-full h-12 text-[15px]">
+                <Plus size={18} strokeWidth={2} /> Registrar dia
               </button>
             </div>
 
@@ -1166,15 +1158,13 @@ export default function PortalHome() {
               const clientesComRegistro = new Set(feitas.map(v => v.client_id)).size
               return (
                 <>
+                  {/* Faixa de destaques; número zero não aparece (o total de clientes sempre) */}
                   {todos.length > 3 && (
-                    <div className="card grid grid-cols-3 divide-x divide-ink-100 overflow-hidden">
-                      {([['Registros', feitas.length], ['Clientes atendidos', clientesComRegistro], ['Clientes', todos.length]] as const).map(([t, v]) => (
-                        <div key={t} className="px-3 py-3 text-center">
-                          <p className="text-2xl font-semibold text-ink-900 tnum leading-none">{v}</p>
-                          <p className="text-[11px] text-ink-500 mt-1">{t}</p>
-                        </div>
-                      ))}
-                    </div>
+                    <Fatos className="[&>*]:basis-0 [&>*]:px-3.5">
+                      {feitas.length > 0 && <Fato rotulo="Registros" valor={feitas.length} />}
+                      {clientesComRegistro > 0 && <Fato rotulo="Atendidos" valor={clientesComRegistro} />}
+                      <Fato rotulo="Clientes" valor={todos.length} />
+                    </Fatos>
                   )}
             {comMovimento.map(link => {
               const client = link.client
@@ -1219,105 +1209,72 @@ export default function PortalHome() {
               const escala = (link as { work_schedule_type?: string }).work_schedule_type
 
               return (
-                <div key={link.id} className="card overflow-hidden">
+                <section key={link.id} className="card overflow-hidden">
                   <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-ink-900 leading-snug">{client?.name}</p>
-                      <p className="text-xs text-ink-500 mt-0.5">
+                      <h3 className="text-[15px] leading-[22px] font-semibold text-ink-900">{client?.name}</h3>
+                      <p className="text-[13px] text-ink-500 mt-0.5">
                         {[salario ? 'Consultoria · salário mensal' : effectiveType(link), pagaPorDiaria(link) ? 'por diária' : null,
                           !isConsultoria ? (escala === 'horas' ? `${String(horasNaSemana(link as unknown as VinculoPerfil)).replace('.', ',')}h por semana` : escala === 'cliente' ? 'escala do cliente' : escala) : null].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-3xl font-semibold leading-none text-ink-900 tnum">{isConsultoria ? validas.length : daysWorked}</p>
-                      <p className="text-[11px] text-ink-400 mt-1">{isConsultoria ? (validas.length === 1 ? 'visita' : 'visitas') : (daysWorked === 1 ? 'dia' : 'dias')}</p>
+                      <p className="text-[28px] font-semibold leading-none text-ink-900 tnum">{isConsultoria ? validas.length : daysWorked}</p>
+                      <p className="lbl mt-1">{isConsultoria ? (validas.length === 1 ? 'visita' : 'visitas') : (daysWorked === 1 ? 'dia' : 'dias')}</p>
                     </div>
                   </div>
 
-                  <div className="px-4 pb-4 space-y-3">
+                  {/* Linhas com pontilhado até o valor, como no cartão de ponto */}
+                  <div className="px-4 pb-1.5 text-sm">
                     {salario ? (
                       // Fixo de consultoria: acompanha o programado × realizado; não há valor por visita
-                      <div className="divide-y divide-ink-100 text-sm">
-                        <div className="py-2 first:pt-0">
-                          <div className="flex items-baseline justify-between">
-                            <span className="text-ink-500">Consultorias no mês</span>
-                            <span className="font-semibold text-ink-900 tnum">
-                              {validas.length}{programadas > 0 ? <span className="font-normal text-ink-400"> de {programadas} programadas</span> : null}
-                            </span>
-                          </div>
-                          {programadas > 0 && (
-                            <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden mt-2">
-                              <div className="h-full bg-primary-600 rounded-full transition-all" style={{ width: `${Math.min(100, (validas.length / programadas) * 100)}%` }} />
-                            </div>
-                          )}
+                      <>
+                        <div className="py-2.5 border-t border-line-soft">
+                          <Linha rotulo="Consultorias no mês" semBorda valor={
+                            <>{validas.length}{programadas > 0 ? <span className="font-normal text-ink-500"> de {programadas} programadas</span> : null}</>
+                          } />
+                          {programadas > 0 && <Barra pct={(validas.length / programadas) * 100} />}
                         </div>
-                        <div className="flex justify-between py-2">
-                          <span className="text-ink-500">Horas no mês</span>
-                          <span className="font-semibold text-ink-900 tnum">{fmtHoras(validas.reduce((s, v) => s + liquido(v), 0))}</span>
-                        </div>
-                        {folgas.length > 0 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Folgas</span>
-                            <span className="font-semibold text-ink-900 tnum">{folgas.length}</span>
-                          </div>
-                        )}
-                        {faltas.length > 0 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Faltas</span>
-                            <span className="font-semibold text-red-600 tnum">{faltas.length}</span>
-                          </div>
-                        )}
+                        <Linha rotulo="Horas no mês" valor={fmtHoras(validas.reduce((s, v) => s + liquido(v), 0))} />
+                        {folgas.length > 0 && <Linha rotulo="Folgas" valor={folgas.length} />}
+                        {faltas.length > 0 && <Linha rotulo="Faltas" valor={faltas.length} late />}
                         {unidades.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-2.5">
-                            {unidades.map(u => (
-                              <span key={u.id} className="text-xs text-ink-600 bg-ink-50 border border-ink-100 px-2.5 py-1 rounded-full">{u.name}</span>
-                            ))}
+                          <div className="flex flex-wrap gap-1.5 py-3 border-t border-line-soft">
+                            {unidades.map(u => <Unidade key={u.id} nome={u.name} />)}
                           </div>
                         )}
-                      </div>
+                      </>
                     ) : isConsultoria ? (
                       <>
-                        <div>
-                          <div className="flex items-baseline justify-between text-sm">
-                            <span className="text-ink-500">Horas no mês</span>
-                            <span className="font-semibold text-ink-900 tnum">
-                              {fmtHoras(totalMins)}{monthlyQuota ? <span className="font-normal text-ink-400"> de {fmtHoras(monthlyQuota * 60)}</span> : null}
-                            </span>
-                          </div>
-                          {monthlyQuota && (
-                            <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden mt-2">
-                              <div className="h-full bg-primary-600 rounded-full transition-all" style={{ width: `${Math.min(100, (monthHours / monthlyQuota) * 100)}%` }} />
-                            </div>
+                        <div className="py-2.5 border-t border-line-soft">
+                          <Linha rotulo="Horas no mês" semBorda valor={
+                            <>{fmtHoras(totalMins)}{monthlyQuota ? <span className="font-normal text-ink-500"> de {fmtHoras(monthlyQuota * 60)}</span> : null}</>
+                          } />
+                          {monthlyQuota && <Barra pct={(monthHours / monthlyQuota) * 100} />}
+                          {(weeklyQuota || (link as { visit_frequency?: string }).visit_frequency) && (
+                            <p className="text-[12.5px] text-ink-500 mt-1.5">
+                              {[weeklyQuota ? `Até ${fmtHoras(weeklyQuota * 60)} por visita` : null,
+                                (link as { visit_frequency?: string }).visit_frequency === 'Avulso' ? 'avulso'
+                                  : (link as { visit_frequency?: string }).visit_frequency ? `frequência ${(link as { visit_frequency?: string }).visit_frequency!.toLowerCase()}` : null,
+                              ].filter(Boolean).join(' · ')}
+                            </p>
                           )}
-                          <p className="text-xs text-ink-400 mt-1.5">
-                            {[weeklyQuota ? `Até ${fmtHoras(weeklyQuota * 60)} por visita` : null,
-                              (link as { visit_frequency?: string }).visit_frequency === 'Avulso' ? 'avulso'
-                                : (link as { visit_frequency?: string }).visit_frequency ? `frequência ${(link as { visit_frequency?: string }).visit_frequency!.toLowerCase()}` : null,
-                            ].filter(Boolean).join(' · ')}
-                          </p>
                         </div>
                         {excessMins > 0 && (
-                          <p className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
-                            <Hourglass size={14} className="shrink-0 mt-px" />
-                            {fmtHoras(excessMins)} acima do combinado. A visita é paga pelo valor inteiro e o RH avalia as horas a mais.
-                          </p>
+                          <div className="notice mb-3">
+                            <Hourglass size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+                            <span>{fmtHoras(excessMins)} acima do combinado. A visita é paga pelo valor inteiro e o RH avalia as horas a mais.</span>
+                          </div>
                         )}
                         {unidades.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {unidades.map(u => (
-                              <span key={u.id} className="text-xs text-ink-600 bg-ink-50 border border-ink-100 px-2.5 py-1 rounded-full">
-                                {u.name}{u.visit_rate ? <span className="text-ink-900 font-medium tnum"> · {formatCurrency(u.visit_rate)}</span> : null}
-                              </span>
-                            ))}
+                          <div className="flex flex-wrap gap-1.5 py-3 border-t border-line-soft">
+                            {unidades.map(u => <Unidade key={u.id} nome={u.name} valor={u.visit_rate ? formatCurrency(u.visit_rate) : undefined} />)}
                           </div>
                         )}
                       </>
                     ) : (
-                      <div className="divide-y divide-ink-100 text-sm">
-                        <div className="flex justify-between py-2 first:pt-0">
-                          <span className="text-ink-500">Horas no mês</span>
-                          <span className="font-semibold text-ink-900 tnum">{fmtHoras(totalMins)}</span>
-                        </div>
+                      <>
+                        <Linha rotulo="Horas no mês" valor={fmtHoras(totalMins)} />
                         {escala === 'horas' && (() => {
                           // Ela escolhe os dias: o que conta é fechar as horas de seg a dom
                           const hojeStr = format(new Date(), 'yyyy-MM-dd')
@@ -1326,13 +1283,13 @@ export default function PortalHome() {
                             .filter(x => x.status !== 'futura')
                           if (!semanas.length) return null
                           return (
-                            <div className="py-2">
+                            <div className="py-2.5 border-t border-line-soft">
                               <p className="text-ink-500 mb-1.5">Horas da semana</p>
                               <div className="space-y-1">
                                 {semanas.map(x => (
-                                  <div key={x.ini} className="flex justify-between text-xs">
+                                  <div key={x.ini} className="flex justify-between gap-3 text-[13px]">
                                     <span className="text-ink-500 tnum">{x.ini.slice(8, 10)}/{x.ini.slice(5, 7)} a {x.fim.slice(8, 10)}/{x.fim.slice(5, 7)}</span>
-                                    <span className={`tnum font-medium ${x.status === 'cumpriu' ? 'text-emerald-700' : x.status === 'faltou' ? 'text-red-600' : 'text-ink-900'}`}>
+                                    <span className={`tnum font-medium text-right ${x.status === 'cumpriu' ? 'text-primary-700' : x.status === 'faltou' ? 'text-red-600' : 'text-ink-900'}`}>
                                       {fmtHoras(x.feitoMin)} de {fmtHoras(x.metaMin)}
                                       {x.status === 'cumpriu' ? ' · fechou' : x.status === 'faltou' ? ` · faltaram ${fmtHoras(x.faltaMin)}` : ` · faltam ${fmtHoras(x.faltaMin)}`}
                                     </span>
@@ -1342,67 +1299,39 @@ export default function PortalHome() {
                             </div>
                           )
                         })()}
-                        {extraDays.length > 0 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Dias extras</span>
-                            <span className="font-semibold text-ink-900 tnum">{extraDays.length}</span>
-                          </div>
-                        )}
-                        {extraHours > 0.05 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Hora extra</span>
-                            <span className="font-semibold text-ink-900 tnum">{fmtHoras(extraHours * 60)}</span>
-                          </div>
-                        )}
-                        {mensal && folgas.length > 0 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Folgas</span>
-                            <span className="font-semibold text-ink-900 tnum">{folgas.length}</span>
-                          </div>
-                        )}
-                        {faltas.length > 0 && (
-                          <div className="flex justify-between py-2">
-                            <span className="text-ink-500">Faltas</span>
-                            <span className="font-semibold text-red-600 tnum">{faltas.length}</span>
-                          </div>
-                        )}
-                      </div>
+                        {extraDays.length > 0 && <Linha rotulo="Dias extras" valor={extraDays.length} />}
+                        {extraHours > 0.05 && <Linha rotulo="Hora extra" valor={fmtHoras(extraHours * 60)} />}
+                        {mensal && folgas.length > 0 && <Linha rotulo="Folgas" valor={folgas.length} />}
+                        {faltas.length > 0 && <Linha rotulo="Faltas" valor={faltas.length} late />}
+                      </>
                     )}
                     {pendingDays.length > 0 && (
-                      <div className="rounded-lg bg-amber-50 px-3 py-2.5">
-                        <p className="flex items-center gap-2 text-sm font-medium text-amber-800">
-                          <AlertTriangle size={14} className="shrink-0" /> {pendingDays.length} dia{pendingDays.length > 1 ? 's' : ''} da escala sem registro
-                        </p>
-                        <p className="text-xs text-amber-700 mt-1 leading-relaxed">
-                          {pendingDays.slice(0, 6).map(d => formatDate(d)).join(', ')}{pendingDays.length > 6 ? '…' : ''}. Registre o dia ou a falta com o motivo.
-                        </p>
+                      <div className="notice mb-3">
+                        <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-semibold">{pendingDays.length} dia{pendingDays.length > 1 ? 's' : ''} da escala sem registro</p>
+                          <p className="text-[12.5px] leading-[18px] mt-0.5">
+                            {pendingDays.slice(0, 6).map(d => formatDate(d)).join(', ')}{pendingDays.length > 6 ? '…' : ''}. Registre o dia ou a falta com o motivo.
+                          </p>
+                        </div>
                       </div>
                     )}
                   </div>
-                </div>
+                </section>
               )
             })}
                   {semMovimento.length > 0 && (
-                    <div className="card overflow-hidden">
-                      <button type="button" onClick={() => setVerSemMovimento(v => !v)}
-                        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left">
-                        <span className="text-sm text-ink-700">
-                          {comMovimento.length > 0 ? 'Outros clientes' : 'Seus clientes'} sem registro neste mês
-                          <span className="text-ink-400"> · {semMovimento.length}</span>
-                        </span>
-                        {verSemMovimento ? <ChevronUp size={16} className="text-ink-400" /> : <ChevronDown size={16} className="text-ink-400" />}
-                      </button>
-                      {verSemMovimento && (
-                        <div className="divide-y divide-ink-100 border-t border-ink-100">
-                          {semMovimento.map(l => (
-                            <div key={l.id} className="flex items-center gap-3 px-4 py-2.5">
-                              <span className="flex-1 min-w-0 text-sm text-ink-800 truncate">{l.client?.name}</span>
-                              <button className="btn-ghost text-xs py-1.5 shrink-0" onClick={() => abrirRegistro(l.client?.id || '')}>Registrar</button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    <Secao titulo={`${comMovimento.length > 0 ? 'Outros clientes' : 'Seus clientes'} sem registro neste mês`}
+                      resumo={semMovimento.length} semPadding className="[&>summary]:text-sm [&>summary]:font-medium">
+                      <div className="divide-y divide-line-soft">
+                        {semMovimento.map(l => (
+                          <div key={l.id} className="flex items-center gap-3 px-4 py-2">
+                            <span className="flex-1 min-w-0 text-sm text-ink-900 truncate">{l.client?.name}</span>
+                            <button className="btn-secondary btn-sm shrink-0" onClick={() => abrirRegistro(l.client?.id || '')}>Registrar</button>
+                          </div>
+                        ))}
+                      </div>
+                    </Secao>
                   )}
                 </>
               )
@@ -1410,9 +1339,9 @@ export default function PortalHome() {
 
             {/* Registros do mês */}
             {folhaVisits && folhaVisits.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium text-ink-800 px-1 pt-2">Registros</p>
-                <div className="card divide-y divide-ink-100 overflow-hidden">
+              <section className="card overflow-hidden">
+                <div className="card-head"><h2 className="section-title">Registros</h2></div>
+                <div className="divide-y divide-line-soft">
                 {folhaVisits.map(v => {
                   const isHoliday = (v as { is_holiday?: boolean }).is_holiday
                   const isUnavailable = (v as { is_unavailable?: boolean }).is_unavailable
@@ -1451,76 +1380,74 @@ export default function PortalHome() {
                   })()
                   const dia = new Date(v.visit_date + 'T12:00:00')
                   return (
-                    <div key={v.id} className="px-4 py-3.5 flex gap-3">
+                    <div key={v.id} className={`px-4 py-3.5 flex gap-3 ${isUnavailable ? 'bg-red-50/50' : ''}`}>
                       {/* Data em bloco */}
                       <div className="w-10 shrink-0 text-center pt-0.5">
-                        <p className="text-[11px] text-ink-400 leading-none">{dia.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</p>
-                        <p className="text-xl font-semibold text-ink-900 tnum leading-tight">{dia.getDate()}</p>
+                        <p className="lbl !text-[10.5px] !leading-none">{dia.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</p>
+                        <p className="text-xl font-semibold text-ink-900 tnum leading-tight mt-0.5">{dia.getDate()}</p>
                       </div>
                       <div className="flex-1 min-w-0 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-ink-900 truncate">{(v as { client?: { name: string } }).client?.name}</p>
-                            {v.unit_name && <p className="text-xs text-ink-500 truncate">{v.unit_name}</p>}
+                          <div className="min-w-0 pt-0.5">
+                            <p className="text-sm font-semibold text-ink-900 truncate">{(v as { client?: { name: string } }).client?.name}</p>
+                            {v.unit_name && <p className="text-[13px] text-ink-500 truncate">{v.unit_name}</p>}
                           </div>
-                          <div className="flex items-center -mr-1.5 -mt-1 shrink-0">
-                            <button className="text-ink-400 hover:text-ink-800 p-2 rounded-lg active:bg-ink-100" aria-label="Editar" onClick={abrirEdicao}>
-                              <Pencil size={15} />
+                          <div className="flex items-center -mr-2.5 -mt-2.5 shrink-0">
+                            <button className="btn-icon w-11 h-11" aria-label="Editar" onClick={abrirEdicao}>
+                              <Pencil size={16} strokeWidth={1.75} />
                             </button>
-                            <button className="text-ink-300 hover:text-red-600 p-2 rounded-lg active:bg-red-50" aria-label="Excluir"
+                            <button className="btn-icon w-11 h-11 hover:!text-red-600" aria-label="Excluir"
                               onClick={async () => { if (await confirmar({ titulo: `Excluir o registro de ${formatDate(v.visit_date)}?`, texto: 'O RH deixa de ver esse dia.', perigo: true })) deletePonto.mutate(v.id) }}>
-                              <Trash2 size={15} />
+                              <Trash2 size={16} strokeWidth={1.75} />
                             </button>
                           </div>
                         </div>
 
                         {v.check_in && !isHoliday && !isUnavailable && (
                           <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-sm text-ink-700 tnum">
-                            {v.check_in.slice(0,5)} – {v.check_out?.slice(0,5) || '…'}
-                            {dur > 0 && <span className="text-ink-400"> · {fmtHoras(dur)}</span>}
-                            {breakStart && breakEnd && <span className="text-ink-400"> · intervalo {breakStart.slice(0,5)}–{breakEnd.slice(0,5)}</span>}
-                          </p>
-                          {/* Valor da visita (já é o valor final gravado; o portal não recalcula) */}
-                          {Number(v.visit_rate) > 0 && <span className="text-sm font-semibold text-ink-900 tnum shrink-0">{formatCurrency(Number(v.visit_rate))}</span>}
+                            <p className="text-[13px] text-ink-500 min-w-0">
+                              <span className="stamp stamp-plain text-ink-900">{v.check_in.slice(0,5)}–{v.check_out?.slice(0,5) || '…'}</span>
+                              {dur > 0 && <> · {fmtHoras(dur)}</>}
+                              {breakStart && breakEnd && <> · intervalo {breakStart.slice(0,5)}–{breakEnd.slice(0,5)}</>}
+                            </p>
+                            {/* Valor da visita (já é o valor final gravado; o portal não recalcula) */}
+                            {Number(v.visit_rate) > 0 && <Stamp className="shrink-0">{formatCurrency(Number(v.visit_rate))}</Stamp>}
                           </div>
                         )}
 
-                        <div className="flex flex-wrap gap-1.5">
-                          {isHoliday && <span className="badge bg-amber-50 text-amber-700">Folga{unavailReason ? ` · ${unavailReason}` : ''}</span>}
-                          {isUnavailable && <span className="badge bg-red-50 text-red-700">Falta{unavailReason ? ` · ${unavailReason}` : ''}</span>}
-                          {(v as { is_extra?: boolean }).is_extra && <span className="badge bg-ink-100 text-ink-700">Dia extra</span>}
-                          {(v as { is_swap?: boolean }).is_swap && <span className="badge bg-ink-100 text-ink-700 inline-flex items-center gap-1"><Repeat size={11} /> Troca{(v as { swapped_from?: string }).swapped_from ? ` de ${formatDate((v as { swapped_from?: string }).swapped_from!)}` : ''}</span>}
-                          {extraApproval === 'pendente' && <span className="badge bg-amber-50 text-amber-700">Aguardando gestor</span>}
-                          {(v as { excesso_status?: string }).excesso_status === 'pendente' && <span className="badge bg-amber-50 text-amber-700">Horas a mais em análise</span>}
-                          {(v as { excesso_status?: string }).excesso_status === 'pago' && <span className="badge bg-primary-50 text-primary-700">Hora extra paga{Number((v as { excesso_valor?: number }).excesso_valor) > 0 ? ` · ${formatCurrency(Number((v as { excesso_valor?: number }).excesso_valor))}` : ''}</span>}
-                          {(v as { excesso_status?: string }).excesso_status === 'nao_pago' && <span className="badge bg-ink-100 text-ink-500">Horas a mais não pagas</span>}
-                          {extraApproval === 'aprovada' && <span className="badge bg-primary-50 text-primary-700">Extra aprovada</span>}
-                          {extraApproval === 'negada' && <span className="badge bg-ink-100 text-ink-500">Extra não remunerada</span>}
-                          {atestadoUrl && <span className="badge bg-primary-50 text-primary-700 inline-flex items-center gap-1"><Check size={11} /> Atestado</span>}
-                          {(v as { report_url?: string }).report_url && <span className="badge bg-primary-50 text-primary-700 inline-flex items-center gap-1"><Check size={11} /> Relatório</span>}
+                        {/* Situação: um pontinho + texto por coisa (o motivo fica fora da etiqueta) */}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          {isHoliday && <span className="inline-flex items-center gap-1.5 min-w-0"><Pill>Folga</Pill>{unavailReason && <span className="text-[13px] text-ink-500">{unavailReason}</span>}</span>}
+                          {isUnavailable && <span className="inline-flex items-center gap-1.5 min-w-0"><Pill tom="late">Falta</Pill>{unavailReason && <span className="text-[13px] text-ink-500">{unavailReason}</span>}</span>}
+                          {(v as { is_extra?: boolean }).is_extra && <Pill>Dia extra</Pill>}
+                          {(v as { is_swap?: boolean }).is_swap && <Pill>Troca{(v as { swapped_from?: string }).swapped_from ? ` de ${formatDate((v as { swapped_from?: string }).swapped_from!)}` : ''}</Pill>}
+                          {extraApproval === 'pendente' && <Pill tom="attention">Aguardando gestor</Pill>}
+                          {(v as { excesso_status?: string }).excesso_status === 'pendente' && <Pill tom="attention">Horas a mais em análise</Pill>}
+                          {(v as { excesso_status?: string }).excesso_status === 'pago' && <Pill tom="done">Hora extra paga{Number((v as { excesso_valor?: number }).excesso_valor) > 0 ? ` · ${formatCurrency(Number((v as { excesso_valor?: number }).excesso_valor))}` : ''}</Pill>}
+                          {(v as { excesso_status?: string }).excesso_status === 'nao_pago' && <Pill tom="muted">Horas a mais não pagas</Pill>}
+                          {extraApproval === 'aprovada' && <Pill tom="done">Extra aprovada</Pill>}
+                          {extraApproval === 'negada' && <Pill tom="muted">Extra não remunerada</Pill>}
+                          {atestadoUrl && <Pill tom="done">Atestado</Pill>}
+                          {(v as { report_url?: string }).report_url && <Pill tom="done">Relatório</Pill>}
                           {relatorioPendente && (
-                            <button onClick={abrirEdicao} className="badge bg-red-50 text-red-700 inline-flex items-center gap-1 active:bg-red-100">
-                              <FileText size={11} /> Relatório pendente · anexar
+                            <button onClick={abrirEdicao} className="inline-flex items-center gap-2 min-h-[40px] -my-2">
+                              <Pill tom="attention">Relatório pendente</Pill>
+                              <span className="link-action">anexar</span>
                             </button>
                           )}
                         </div>
 
-                        {(v as { observations?: string }).observations && <p className="text-xs text-ink-500">{(v as { observations?: string }).observations}</p>}
+                        {(v as { observations?: string }).observations && <p className="text-[13px] text-ink-500">{(v as { observations?: string }).observations}</p>}
                       </div>
                     </div>
                   )
                 })}
                 </div>
-              </div>
+              </section>
             )}
 
             {folhaVisits?.length === 0 && (
-              <div className="card p-8 text-center">
-                <Clock size={26} className="mx-auto mb-2 text-ink-300" strokeWidth={1.5} />
-                <p className="text-ink-600 text-sm font-medium">Nenhum registro neste mês</p>
-                <p className="text-ink-400 text-xs mt-0.5">Toque em Registrar dia para começar.</p>
-              </div>
+              <EmptyState icon={Clock} title="Nenhum registro neste mês" hint="Toque em Registrar dia para começar." />
             )}
 
           </>
@@ -1530,13 +1457,11 @@ export default function PortalHome() {
         {tab === 'gastos' && (
           <>
             <div className="space-y-3">
-              <div>
-                <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Gastos e reembolsos</h2>
-              </div>
+              <PageHeader title="Gastos e reembolsos" />
               <MesSeletor value={folhaMonth} onChange={setFolhaMonth} />
               {!showExpForm && (
-                <button className="btn-primary text-sm w-full py-3" onClick={() => setShowExpForm(true)}>
-                  <Plus size={16} /> Pedir reembolso
+                <button className="btn-primary w-full h-12 text-[15px]" onClick={() => setShowExpForm(true)}>
+                  <Plus size={18} strokeWidth={2} /> Pedir reembolso
                 </button>
               )}
             </div>
@@ -1551,11 +1476,12 @@ export default function PortalHome() {
             />
 
             {showExpForm && (
-              <div className="card p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-medium text-ink-900">Pedido de reembolso</h3>
-                  <button className="p-1.5 -mr-1.5 text-ink-400" aria-label="Fechar" onClick={() => setShowExpForm(false)}><X size={18} /></button>
+              <section className="card overflow-hidden">
+                <div className="card-head !py-2">
+                  <h3 className="section-title">Pedido de reembolso</h3>
+                  <button className="btn-icon w-11 h-11 -mr-2.5" aria-label="Fechar" onClick={() => setShowExpForm(false)}><X size={18} strokeWidth={1.75} /></button>
                 </div>
+                <div className="p-4 space-y-4">
                 <div>
                   <label className="label">Descrição</label>
                   <input className="input w-full !text-base" placeholder="Ex.: Uber até o cliente" value={expenseForm.description} onChange={e => setExpenseForm(p => ({ ...p, description: e.target.value }))} />
@@ -1574,47 +1500,47 @@ export default function PortalHome() {
                   <label className="label">Observação (opcional)</label>
                   <input className="input w-full !text-base" value={expenseForm.notes} onChange={e => setExpenseForm(p => ({ ...p, notes: e.target.value }))} />
                 </div>
-                <button className="btn-primary w-full py-3" onClick={() => submitExpense.mutate()}
+                <button className="btn-primary w-full h-12 text-[15px]" onClick={() => submitExpense.mutate()}
                   disabled={submitExpense.isPending || !expenseForm.description || !expenseForm.amount}>
                   {submitExpense.isPending ? 'Enviando…' : 'Pedir reembolso'}
                 </button>
-              </div>
+                </div>
+              </section>
             )}
 
             {myExpenses && myExpenses.length > 0 ? (
-              <div className="card divide-y divide-ink-100 overflow-hidden">
+              <section className="card overflow-hidden">
+                <div className="divide-y divide-line-soft">
                 {myExpenses.map(e => (
-                  <div key={e.id} className="px-4 py-3.5 flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-ink-900 truncate">{e.description}</p>
-                      <p className="text-xs text-ink-500 truncate">{[e.notes].filter(Boolean).join(' · ') || e.category}</p>
+                  <div key={e.id} className="px-4 py-3.5 flex items-start gap-3">
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-sm font-semibold text-ink-900 truncate">{e.description}</p>
+                      <p className="text-[13px] text-ink-500 truncate">{[e.notes].filter(Boolean).join(' · ') || e.category}</p>
                       {/* Ela não vê se foi aprovado ou não — só que pediu (pedido do Gabriel) */}
-                      <span className="text-[11px] font-medium text-ink-500">Reembolso solicitado</span>
+                      <Pill className="!text-[12.5px]">Reembolso solicitado</Pill>
                     </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className="text-sm font-semibold text-ink-900 tnum">{formatCurrency(Number(e.amount))}</span>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <Stamp>{formatCurrency(Number(e.amount))}</Stamp>
                       {(e as { receipt_url?: string }).receipt_url ? (
-                        <span className="text-[11px] text-primary-700 inline-flex items-center gap-1"><Check size={11} /> comprovante</span>
+                        <Pill tom="done" className="!text-[12.5px]">Comprovante</Pill>
                       ) : (
-                        <button className="text-[11px] font-medium text-red-700 inline-flex items-center gap-1 active:opacity-70"
+                        <button className="btn-secondary btn-sm"
                           disabled={uploadingExpId === e.id}
                           onClick={() => { setPendingExpenseUpload(e.id); expReceiptRef.current?.click() }}>
-                          <Paperclip size={11} /> {uploadingExpId === e.id ? 'Enviando…' : 'Anexar comprovante'}
+                          <Paperclip size={14} strokeWidth={1.75} /> {uploadingExpId === e.id ? 'Enviando…' : 'Anexar comprovante'}
                         </button>
                       )}
                     </div>
                   </div>
                 ))}
-                <div className="px-4 py-3 flex justify-between items-center bg-ink-50/60">
-                  <span className="text-sm text-ink-500">Total do mês</span>
-                  <span className="text-sm font-semibold text-ink-900 tnum">{formatCurrency(myExpenses.reduce((s, e) => s + Number(e.amount), 0))}</span>
                 </div>
-              </div>
+                <div className="px-4 py-3 flex justify-between items-center bg-ink-50 border-t-[3px] border-double border-line-strong">
+                  <span className="lbl">Total do mês</span>
+                  <Stamp className="!text-[14px] font-semibold">{formatCurrency(myExpenses.reduce((s, e) => s + Number(e.amount), 0))}</Stamp>
+                </div>
+              </section>
             ) : !showExpForm && (
-              <div className="card p-8 text-center">
-                <CreditCard size={26} className="mx-auto mb-2 text-ink-300" strokeWidth={1.5} />
-                <p className="text-ink-600 text-sm font-medium">Nenhum gasto neste mês</p>
-              </div>
+              <EmptyState icon={CreditCard} title="Nenhum gasto neste mês" />
             )}
           </>
         )}
@@ -1631,9 +1557,7 @@ export default function PortalHome() {
 
         {tab === 'duvidas' && (
           <>
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Chat com o RH</h2>
-            </div>
+            <PageHeader title="Chat com o RH" />
 
             {/* Histórico de mensagens — bolhas estilo chat */}
             {myDuvidas && myDuvidas.length > 0 ? (
@@ -1643,56 +1567,49 @@ export default function PortalHome() {
                      { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
                   return m.de === 'pessoa' ? (
                     <div key={m.chave} className="flex flex-col items-end gap-1">
-                      <div className="max-w-[80%] space-y-1">
-                        <div className="bg-primary-600 text-white rounded-2xl rounded-br-sm px-4 py-2.5 shadow-sm">
-                          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{m.texto}</p>
+                      <div className="max-w-[82%] space-y-1">
+                        <div className="bg-primary-700 text-white rounded-xl rounded-br-[4px] px-4 py-2.5">
+                          <p className="text-[15px] leading-[22px] whitespace-pre-wrap break-words">{m.texto}</p>
                         </div>
-                        <p className="text-[10px] text-ink-400 text-right px-1">{fmtTs(m.quando)}</p>
+                        <p className="text-[11px] text-ink-400 text-right px-1 tnum">{fmtTs(m.quando)}</p>
                       </div>
-                      {m.semResposta && (
-                        <span className="text-[10px] text-amber-500 flex items-center gap-1 px-1">
-                          <Clock size={10} /> aguardando resposta
-                        </span>
-                      )}
+                      {m.semResposta && <Pill tom="attention" className="!text-[12px] px-1">aguardando resposta</Pill>}
                     </div>
                   ) : (
                     <div key={m.chave} className="flex justify-start gap-2">
-                      <div className="w-7 h-7 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-xs flex-shrink-0 mt-1">RH</div>
-                      <div className="max-w-[80%] space-y-1">
-                        <div className="bg-white border border-ink-100 rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm">
-                          <p className="text-sm text-ink-800 leading-relaxed whitespace-pre-wrap break-words">{m.texto}</p>
+                      <div className="w-7 h-7 rounded-full bg-white border border-line flex items-center justify-center text-ink-500 font-semibold text-[10.5px] flex-shrink-0 mt-1">RH</div>
+                      <div className="max-w-[82%] space-y-1">
+                        <div className="bg-white border border-line rounded-xl rounded-bl-[4px] px-4 py-2.5">
+                          <p className="text-[15px] leading-[22px] text-ink-900 whitespace-pre-wrap break-words">{m.texto}</p>
                         </div>
-                        <p className="text-[10px] text-ink-400 px-1">{fmtTs(m.quando)}</p>
+                        <p className="text-[11px] text-ink-400 px-1 tnum">{fmtTs(m.quando)}</p>
                       </div>
                     </div>
                   )
                 })}
               </div>
             ) : (
-              <div className="card p-8 text-center">
-                <MessageCircle size={28} className="mx-auto mb-2 text-ink-200" />
-                <p className="text-ink-400 text-sm font-medium">Nenhuma mensagem ainda.</p>
-                <p className="text-ink-300 text-xs mt-0.5">Envie uma mensagem para o RH abaixo.</p>
-              </div>
+              <EmptyState icon={MessageCircle} title="Nenhuma mensagem ainda." hint="Envie uma mensagem para o RH abaixo." />
             )}
 
-            {/* Caixa de envio — fixada embaixo visualmente */}
-            <div className="sticky bg-white border border-ink-200 rounded-2xl shadow-lift p-2 flex items-end gap-2" style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}>
+            {/* Caixa de envio — flutua acima da barra de abas (por isso tem sombra) */}
+            <div className="sticky bg-white border border-line rounded-xl shadow-lift p-1.5 flex items-end gap-1.5" style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}>
               <textarea
-                className="input flex-1 resize-none !text-base border-0 focus:ring-0 shadow-none"
+                className="input flex-1 resize-none !text-base !border-0 !shadow-none focus:!shadow-none"
                 rows={1}
                 placeholder="Mensagem para o RH"
+                aria-label="Mensagem para o RH"
                 value={duvidaText}
                 onChange={e => setDuvidaText(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && duvidaText.trim()) { e.preventDefault(); enviarDuvida.mutate(duvidaText.trim()) } }}
               />
               <button
-                className="btn-primary h-11 w-11 p-0 shrink-0 rounded-xl"
+                className="btn-primary !h-11 !w-11 !min-h-0 !p-0 shrink-0"
                 aria-label="Enviar"
                 disabled={!duvidaText.trim() || enviarDuvida.isPending}
                 onClick={() => { if (duvidaText.trim()) enviarDuvida.mutate(duvidaText.trim()) }}
               >
-                <Send size={17} />
+                <Send size={18} strokeWidth={1.75} />
               </button>
             </div>
           </>
@@ -1750,11 +1667,13 @@ export default function PortalHome() {
             return out.filter(i => i.tipo !== 'escala'
               || !out.some(o => (o.tipo === 'visita' || o.tipo === 'feita') && o.clientId === i.clientId))
           }
+          // Repaginação 12/2026: as duas trocas eram quase a mesma cor (argila) — a troca de
+          // folga virou o pontinho vazado; auditoria saiu do violeta (violeta é só carimbo)
           const corDoItem = (i: ItemAgenda) =>
-            i.tipo === 'visita' ? (i.feita ? 'bg-green-600' : i.alterada ? 'bg-pink-500' : 'bg-amber-500')
+            i.tipo === 'visita' ? (i.feita ? 'bg-green-600' : i.alterada ? 'bg-orange-500' : 'bg-amber-400')
             : i.tipo === 'feita' ? 'bg-green-600'
-            : i.tipo === 'falta' ? 'bg-red-500'
-            : i.tipo === 'troca' ? 'bg-orange-400'
+            : i.tipo === 'falta' ? 'bg-red-600'
+            : i.tipo === 'troca' ? 'bg-white ring-[1.5px] ring-inset ring-orange-500'
             : 'bg-sky-500'
           // 07/12/2026 (varredura "sistema poluído"): a legenda mostra só as cores que aparecem no mês dela
           // (a consultora via "Dia de escala" e "Troca de folga", que nunca acontecem com ela)
@@ -1764,31 +1683,25 @@ export default function PortalHome() {
 
           return (
             <>
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <h2 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900">Minha agenda</h2>
-                </div>
-                {podeAgendar && (
-                  <button className="btn-primary text-sm shrink-0" onClick={() => {
+              <div className="space-y-3">
+                <PageHeader title="Minha agenda" actions={podeAgendar && (
+                  <button className="btn-primary" onClick={() => {
                     const l = vinculos.find(x => effectiveType(x) === 'Consultoria' && (x as { agenda_mode?: string }).agenda_mode !== 'gestor' && contratoEmVigor(x))
                     if (l?.client) { setAgendaForm({ clientId: l.client.id, clientName: l.client.name }); setAgendaEntry(p => ({ ...p, planned_date: '' })) }
-                  }}><Plus size={16} /> Agendar</button>
-                )}
-              </div>
-
-              <div className="space-y-2">
+                  }}><Plus size={16} strokeWidth={2} /> Agendar</button>
+                )} />
                 <MesSeletor value={agendaMonth} onChange={setAgendaMonth} />
                 {clientesDela.length > 1 && (
-                  <select className="input !text-base w-full" value={agendaCliente} onChange={e => setAgendaCliente(e.target.value)}>
+                  <select className="input !text-base w-full" aria-label="Filtrar por cliente" value={agendaCliente} onChange={e => setAgendaCliente(e.target.value)}>
                     <option value="">Todos os clientes</option>
                     {clientesDela.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
                   </select>
                 )}
               </div>
 
-              <div className="card p-3">
-                <div className="grid grid-cols-7 gap-1 mb-1">
-                  {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => <div key={i} className="text-center text-[11px] text-ink-400 font-medium">{d}</div>)}
+              <section className="card p-3">
+                <div className="grid grid-cols-7 gap-1 mb-1.5">
+                  {['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((d, i) => <div key={i} className="lbl text-center !text-primary-700">{d}</div>)}
                 </div>
                 <div className="grid grid-cols-7 gap-1">
                   {Array.from({ length: firstDow }).map((_, i) => <div key={`b${i}`} />)}
@@ -1799,12 +1712,12 @@ export default function PortalHome() {
                     const tem = itens.length + auds.length > 0
                     const ehHoje = ds === hojeStr
                     return (
-                      <button key={ds} onClick={() => setDiaAgenda(ds)}
-                        className={`aspect-square rounded-lg border flex flex-col items-center justify-center gap-1 active:scale-95 transition-all ${ehHoje ? 'border-primary-600 bg-primary-50' : tem ? 'border-ink-200 bg-white' : 'border-ink-100 bg-ink-50/40'}`}>
-                        <span className={`text-xs ${ehHoje ? 'font-bold text-primary-700' : tem ? 'font-semibold text-ink-800' : 'text-ink-400'}`}>{i + 1}</span>
+                      <button key={ds} onClick={() => setDiaAgenda(ds)} aria-current={ehHoje ? 'date' : undefined}
+                        className={`aspect-square min-h-[40px] rounded-lg border flex flex-col items-center justify-center gap-1 transition-colors ${ehHoje ? 'border-primary-700 bg-[#EAF2ED]' : tem ? 'border-line bg-white hover:border-line-strong' : 'border-transparent bg-ink-50 hover:border-line'}`}>
+                        <span className={`text-[13px] tnum leading-none ${ehHoje ? 'font-bold text-primary-700' : tem ? 'font-semibold text-ink-900' : 'text-ink-400'}`}>{i + 1}</span>
                         {tem && (
-                          <span className="flex gap-0.5">
-                            {auds.slice(0, 2).map((_, k) => <span key={`a${k}`} className="w-1.5 h-1.5 rounded-full bg-violet-600" />)}
+                          <span className="flex gap-[3px]">
+                            {auds.slice(0, 2).map((_, k) => <span key={`a${k}`} className="w-1.5 h-1.5 rounded-full bg-ink-800" />)}
                             {itens.slice(0, 3 - Math.min(auds.length, 2)).map((it, k) => <span key={k} className={`w-1.5 h-1.5 rounded-full ${corDoItem(it)}`} />)}
                           </span>
                         )}
@@ -1812,19 +1725,17 @@ export default function PortalHome() {
                     )
                   })}
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-[11px] text-ink-500">
-                  {([['bg-amber-500', 'Visita marcada'], ['bg-green-600', 'Feita'], ['bg-pink-500', 'Trocada'], ['bg-sky-500', 'Dia de escala'], ['bg-red-500', 'Falta'], ['bg-orange-400', 'Troca de folga']] as const)
+                {/* Legenda só com as cores que aparecem no mês dela */}
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 px-1 text-[12px] text-ink-500">
+                  {([['bg-amber-400', 'Visita marcada'], ['bg-green-600', 'Feita'], ['bg-orange-500', 'Trocada'], ['bg-sky-500', 'Dia de escala'], ['bg-red-600', 'Falta'], ['bg-white ring-[1.5px] ring-inset ring-orange-500', 'Troca de folga']] as const)
                     .filter(([cor]) => coresNoMes.has(cor))
-                    .map(([cor, rot]) => <span key={cor} className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${cor}`} />{rot}</span>)}
-                  {(auditoriasGR || []).length > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-600" />Auditoria</span>}
+                    .map(([cor, rot]) => <span key={cor} className="flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${cor}`} />{rot}</span>)}
+                  {(auditoriasGR || []).length > 0 && <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-ink-800" />Auditoria</span>}
                 </div>
-              </div>
+              </section>
 
               {vinculos.length === 0 && (
-                <div className="card p-8 text-center">
-                  <CalendarDays size={28} className="mx-auto mb-2 text-ink-200" />
-                  <p className="text-ink-400 text-sm font-medium">Você ainda não tem agenda. O RH vai montar os seus dias.</p>
-                </div>
+                <EmptyState icon={CalendarDays} title="Você ainda não tem agenda." hint="O RH vai montar os seus dias." />
               )}
 
               {/* Dia aberto */}
@@ -1842,24 +1753,24 @@ export default function PortalHome() {
                 }
                 return (
                   <div className="modal-overlay" onClick={() => setDiaAgenda(null)}>
-                    <div className="modal-box max-w-sm space-y-3" onClick={e => e.stopPropagation()}>
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-semibold text-ink-900 first-letter:uppercase">
+                    <div className="modal-box max-w-sm space-y-4" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-[15px] leading-[22px] font-semibold text-ink-900 first-letter:uppercase">
                           {new Date(ds + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
                         </h3>
-                        <button onClick={() => setDiaAgenda(null)} className="p-1.5 rounded-lg text-ink-400" aria-label="Fechar"><X size={18} /></button>
+                        <button onClick={() => setDiaAgenda(null)} className="btn-icon w-11 h-11 -mr-2.5 shrink-0" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
                       </div>
-                      {itens.length === 0 && !(auditoriasGR || []).some(a => a.data === ds) && <p className="text-sm text-ink-400">Nada neste dia.</p>}
+                      {itens.length === 0 && !(auditoriasGR || []).some(a => a.data === ds) && <p className="text-sm text-ink-500">Nada neste dia.</p>}
                       {(auditoriasGR || []).filter(a => a.data === ds).map(a => (
-                        <div key={a.id} className="rounded-xl border border-violet-200 bg-violet-50/60 p-3 flex items-start gap-2">
-                          <span className="mt-1.5 w-2 h-2 rounded-full shrink-0 bg-violet-600" />
+                        <div key={a.id} className="rounded-lg border border-line bg-white p-3 flex items-start gap-2.5">
+                          <span className="mt-1.5 w-2 h-2 rounded-full shrink-0 bg-ink-800" />
                           <div className="flex-1 min-w-0 space-y-0.5">
-                            <p className="text-[11px] font-semibold text-violet-700">Auditoria{a.realizada_em ? ' · realizada' : ''}</p>
+                            <p className="lbl">Auditoria{a.realizada_em ? ' · realizada' : ''}</p>
                             <p className="text-sm font-semibold text-ink-900">{a.fornecedor}{a.planta ? ` · ${a.planta}` : ''}</p>
-                            <p className="text-xs text-ink-600">{[a.horario ? `às ${a.horario}` : 'Horário a confirmar', a.local || [a.cidade, a.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')}</p>
-                            {a.endereco && <p className="text-xs text-ink-500">{a.endereco}</p>}
-                            {(a.contato || a.telefone) && <p className="text-xs text-ink-500">Contato: {[a.contato, a.telefone].filter(Boolean).join(' · ')}</p>}
-                            {a.produtos && <p className="text-xs text-ink-500">Produtos: {a.produtos}</p>}
+                            <p className="text-[13px] text-ink-700">{[a.horario ? `às ${a.horario}` : 'Horário a confirmar', a.local || [a.cidade, a.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')}</p>
+                            {a.endereco && <p className="text-[13px] text-ink-500">{a.endereco}</p>}
+                            {(a.contato || a.telefone) && <p className="text-[13px] text-ink-500">Contato: {[a.contato, a.telefone].filter(Boolean).join(' · ')}</p>}
+                            {a.produtos && <p className="text-[13px] text-ink-500">Produtos: {a.produtos}</p>}
                           </div>
                         </div>
                       ))}
@@ -1869,37 +1780,37 @@ export default function PortalHome() {
                           if (it.tipo === 'visita' && it.agenda) {
                             const a = it.agenda
                             return (
-                              <div key={k} className={`rounded-xl border p-3 space-y-2 ${it.alterada ? 'border-pink-200 bg-pink-50/50' : 'border-ink-200'}`}>
-                                <div className="flex items-start gap-2">
+                              <div key={k} className={`rounded-lg border p-3 space-y-3 ${it.alterada ? 'border-orange-200 bg-orange-50/60' : 'border-line bg-white'}`}>
+                                <div className="flex items-start gap-2.5">
                                   <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${corDoItem(it)}`} />
-                                  <div className="flex-1 min-w-0">
+                                  <div className="flex-1 min-w-0 space-y-0.5">
                                     <p className="text-sm font-semibold text-ink-900">{nome}</p>
-                                    <p className="text-xs text-ink-500">
+                                    <p className="text-[13px] text-ink-500">
                                       {[a.unit?.name, a.planned_time ? `às ${a.planned_time.slice(0, 5)}` : null, a.hours_expected ? `${a.hours_expected}h` : null].filter(Boolean).join(' · ') || 'Sem horário definido'}
                                     </p>
-                                    {a.notes && a.notes !== a.unit?.name && <p className="text-xs text-ink-500">{a.notes}</p>}
+                                    {a.notes && a.notes !== a.unit?.name && <p className="text-[13px] text-ink-500">{a.notes}</p>}
                                     {it.alterada && (
-                                      <p className="text-xs text-pink-700 mt-0.5">
+                                      <p className="text-[13px] text-orange-700">
                                         Trocada{a.original_client_id ? ` — antes: ${nomeDoCliente(a.original_client_id)}` : ''}
                                         {a.original_date && a.original_date !== a.planned_date ? ` — era ${formatDate(a.original_date)}` : ''}
                                       </p>
                                     )}
-                                    {it.feita && <p className="text-xs text-green-700 font-medium mt-0.5">Registrada</p>}
+                                    {it.feita && <Pill tom="done" className="pt-0.5">Registrada</Pill>}
                                   </div>
                                 </div>
                                 {!it.feita && (
                                   <div className="flex gap-2">
-                                    <button className="btn-primary text-xs py-2 flex-1" disabled={futuro}
+                                    <button className="btn-primary flex-1" disabled={futuro}
                                       title={futuro ? 'Disponível no dia da visita' : undefined}
                                       onClick={() => registrarNoDia(a.client_id || '', a)}>Registrar</button>
-                                    <button className="btn-secondary text-xs py-2 flex-1" onClick={() => {
+                                    <button className="btn-secondary flex-1" onClick={() => {
                                       setDiaAgenda(null)
                                       setTroca({ agenda: a, modo: 'cliente', cliente: '', unidade: '', data: a.planned_date, motivo: '' })
                                     }}>Trocar</button>
                                     {!a.created_by_admin && (
-                                      <button className="btn-ghost text-xs py-2 px-2 text-red-600" aria-label="Excluir"
+                                      <button className="btn-icon w-11 h-11 shrink-0 !text-red-600 hover:!bg-red-50" aria-label="Excluir"
                                         onClick={async () => { if (await confirmar({ titulo: 'Tirar esta visita da agenda?', perigo: true, confirmar: 'Tirar' })) deleteAgenda.mutate(a.id) }}>
-                                        <Trash2 size={14} />
+                                        <Trash2 size={16} strokeWidth={1.75} />
                                       </button>
                                     )}
                                   </div>
@@ -1909,17 +1820,17 @@ export default function PortalHome() {
                           }
                           if (it.tipo === 'escala') {
                             return (
-                              <div key={k} className="rounded-xl border border-ink-200 p-3 space-y-2">
-                                <div className="flex items-start gap-2">
-                                  <span className="mt-1.5 w-2 h-2 rounded-full shrink-0 bg-sky-500" />
+                              <div key={k} className="rounded-lg border border-line bg-white p-3 space-y-3">
+                                <div className="flex items-start gap-2.5">
+                                  <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${corDoItem(it)}`} />
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm font-semibold text-ink-900">{nome}</p>
-                                    <p className="text-xs text-ink-500">Dia de trabalho pela escala</p>
+                                    <p className="text-[13px] text-ink-500">Dia de trabalho pela escala</p>
                                   </div>
                                 </div>
                                 <div className="flex gap-2">
-                                  <button className="btn-primary text-xs py-2 flex-1" disabled={futuro} onClick={() => registrarNoDia(it.clientId)}>Registrar</button>
-                                  <button className="btn-secondary text-xs py-2 flex-1" onClick={() => {
+                                  <button className="btn-primary flex-1" disabled={futuro} onClick={() => registrarNoDia(it.clientId)}>Registrar</button>
+                                  <button className="btn-secondary flex-1" onClick={() => {
                                     setDiaAgenda(null)
                                     setDayModal({ date: ds, linkId: it.linkId! }); setNoticeAction(''); setNoticeForm({ reason: '', otherDate: '' })
                                   }}>Trocar dia</button>
@@ -1928,11 +1839,11 @@ export default function PortalHome() {
                             )
                           }
                           return (
-                            <div key={k} className="rounded-xl border border-ink-100 bg-ink-50/50 px-3 py-2.5 flex items-start gap-2">
+                            <div key={k} className={`rounded-lg border px-3 py-2.5 flex items-start gap-2.5 ${it.tipo === 'falta' ? 'border-red-200 bg-red-50' : 'border-line-soft bg-ink-50'}`}>
                               <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${corDoItem(it)}`} />
                               <div className="min-w-0">
-                                <p className="text-sm font-medium text-ink-900">{nome}</p>
-                                <p className="text-xs text-ink-500">
+                                <p className="text-sm font-semibold text-ink-900">{nome}</p>
+                                <p className="text-[13px] text-ink-500">
                                   {it.tipo === 'feita' ? `Registrado ${it.horario || ''}`
                                     : it.tipo === 'falta' ? `Falta${it.aviso?.reason ? ` — ${it.aviso.reason}` : ''}`
                                     : it.aviso?.notice_date === ds ? `Folga por troca — trabalha em ${it.aviso?.swap_work_date ? formatDate(it.aviso.swap_work_date) : '?'}`
@@ -1944,10 +1855,10 @@ export default function PortalHome() {
                         })}
                       </div>
                       {podeAgendar && ds >= hojeStr && (
-                        <button className="btn-ghost text-sm w-full" onClick={() => {
+                        <button className="btn-ghost w-full h-11 text-primary-700" onClick={() => {
                           const l = vinculos.find(x => effectiveType(x) === 'Consultoria' && (x as { agenda_mode?: string }).agenda_mode !== 'gestor' && contratoEmVigor(x))
                           if (l?.client) { setAgendaForm({ clientId: l.client.id, clientName: l.client.name }); setAgendaEntry(p => ({ ...p, planned_date: ds })); setDiaAgenda(null) }
-                        }}><Plus size={15} /> Agendar visita neste dia</button>
+                        }}><Plus size={16} strokeWidth={1.75} /> Agendar visita neste dia</button>
                       )}
                     </div>
                   </div>
@@ -1956,7 +1867,7 @@ export default function PortalHome() {
             </>
           )
         })()}
-      </div>
+      </main>
 
       {/* ── Trocar visita (cliente/unidade ou dia) — só para vínculos dela ── */}
       {troca && (() => {
@@ -1973,16 +1884,19 @@ export default function PortalHome() {
         return (
           <div className="modal-overlay" onClick={() => setTroca(null)}>
             <div className="modal-box max-w-sm space-y-4" onClick={e => e.stopPropagation()}>
-              <div>
-                <h3 className="text-lg font-semibold text-ink-900">Trocar visita</h3>
-                <p className="text-xs text-ink-500">{nomeAtual}{a.unit?.name ? ` · ${a.unit.name}` : ''} · {formatDate(a.planned_date)}</p>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="section-title">Trocar visita</h3>
+                  <p className="text-[13px] text-ink-500 mt-0.5">{nomeAtual}{a.unit?.name ? ` · ${a.unit.name}` : ''} · {formatDate(a.planned_date)}</p>
+                </div>
+                <button type="button" onClick={() => setTroca(null)} className="btn-icon w-11 h-11 -mr-2.5 -mt-2 shrink-0" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Tipo de troca">
                 {([['cliente', 'Outro cliente', 'no mesmo dia'], ['dia', 'Outro dia', 'mesmo cliente']] as const).map(([m, t, d]) => (
-                  <button key={m} type="button" onClick={() => setTroca(p => p ? { ...p, modo: m, data: m === 'cliente' ? a.planned_date : p.data } : p)}
-                    className={`text-left p-2.5 rounded-lg border-2 transition-colors ${troca.modo === m ? 'border-primary-600 bg-primary-50' : 'border-ink-200'}`}>
-                    <p className="text-sm font-medium text-ink-900">{t}</p>
-                    <p className="text-[11px] text-ink-500">{d}</p>
+                  <button key={m} type="button" aria-pressed={troca.modo === m} onClick={() => setTroca(p => p ? { ...p, modo: m, data: m === 'cliente' ? a.planned_date : p.data } : p)}
+                    className={`text-left px-3 py-2.5 rounded-lg border transition-colors ${troca.modo === m ? 'border-primary-700 bg-primary-50 ring-1 ring-inset ring-primary-700' : 'border-line bg-white hover:border-line-strong'}`}>
+                    <p className="text-sm font-semibold text-ink-900">{t}</p>
+                    <p className="text-[12.5px] text-ink-500">{d}</p>
                   </button>
                 ))}
               </div>
@@ -1995,7 +1909,7 @@ export default function PortalHome() {
                       <option value="">Escolha…</option>
                       {clientesTroca.map(([id, nome]) => <option key={id} value={id}>{nome}{id === a.client_id ? ' (mesmo cliente, outra unidade)' : ''}</option>)}
                     </select>
-                    <p className="text-[11px] text-ink-400 mt-1">Só aparecem os clientes em que você atua.</p>
+                    <p className="hint">Só aparecem os clientes em que você atua.</p>
                   </div>
                   {troca.cliente && unidades.length > 0 && (
                     <div>
@@ -2019,9 +1933,7 @@ export default function PortalHome() {
                 <textarea className="input" rows={2} placeholder="Opcional" value={troca.motivo} onChange={e => setTroca(p => p ? { ...p, motivo: e.target.value } : p)} />
               </div>
 
-              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                Essa troca será notificada aos responsáveis no sistema.
-              </div>
+              <div className="notice">Essa troca será notificada aos responsáveis no sistema.</div>
 
               <div className="flex flex-col-reverse sm:flex-row gap-2">
                 <button className="btn-secondary flex-1" onClick={() => setTroca(null)}>Cancelar</button>
@@ -2039,9 +1951,9 @@ export default function PortalHome() {
         <div className="modal-overlay">
           <div className="modal-box max-w-sm space-y-4">
             <div>
-              <h3 className="font-semibold text-gray-900">Planejar visita</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Escolha só o dia que pretende ir. O horário você lança no dia, ao registrar.</p>
-              <div className="flex gap-2 mt-2 flex-wrap">
+              <h3 className="section-title">Planejar visita</h3>
+              <p className="text-[13px] text-ink-500 mt-0.5">Escolha só o dia que pretende ir. O horário você lança no dia, ao registrar.</p>
+              <div className="flex gap-2 mt-3 flex-wrap">
                 {/* Só cliente de consultoria e ainda em vigor: `links` cru trazia
                     cliente de onde ela já saiu e cliente de escala fixa, onde
                     planejar visita não existe. */}
@@ -2051,13 +1963,9 @@ export default function PortalHome() {
                   const c = (l as { client?: { id: string; name: string } }).client
                   if (!c) return null
                   return (
-                    <button
-                      key={l.id}
-                      onClick={() => setAgendaForm({ clientId: c.id, clientName: c.name })}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${agendaForm.clientId === c.id ? 'bg-primary-600 text-white border-primary-600' : 'border-gray-200 text-gray-600 hover:border-primary-300'}`}
-                    >
+                    <Chip key={l.id} ativo={agendaForm.clientId === c.id} onClick={() => setAgendaForm({ clientId: c.id, clientName: c.name })}>
                       {c.name}
-                    </button>
+                    </Chip>
                   )
                 })}
               </div>
@@ -2081,19 +1989,19 @@ export default function PortalHome() {
             </div>
 
             <div>
-              <label className="label">Observação <span className="text-gray-400 font-normal">— opcional</span></label>
+              <label className="label">Observação <span className="text-ink-500 font-normal">— opcional</span></label>
               <input className="input" placeholder="Ex: aula de cozinha, avaliação..." value={agendaEntry.notes} onChange={e => setAgendaEntry(p => ({ ...p, notes: e.target.value }))} />
             </div>
 
-            <div className="flex gap-3 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <button className="btn-secondary" onClick={() => setAgendaForm(null)}>Cancelar</button>
               <button
-                className="btn-primary flex-1"
+                className="btn-primary sm:flex-1"
                 onClick={() => addAgenda.mutate()}
                 disabled={addAgenda.isPending || !agendaEntry.planned_date}
               >
                 {addAgenda.isPending ? 'Salvando...' : 'Salvar na agenda'}
               </button>
-              <button className="btn-secondary" onClick={() => setAgendaForm(null)}>Cancelar</button>
             </div>
           </div>
         </div>
@@ -2109,33 +2017,33 @@ export default function PortalHome() {
           <div className="modal-overlay">
             <div className="modal-box max-w-sm space-y-4">
               <div>
-                <h3 className="font-bold text-lg">{formatDate(dayModal.date)}</h3>
-                <p className="text-sm text-gray-500">{link?.client?.name} · {off ? 'Dia de folga pela escala' : 'Dia de trabalho pela escala'}</p>
+                <h3 className="section-title">{formatDate(dayModal.date)}</h3>
+                <p className="text-[13px] text-ink-500 mt-0.5">{link?.client?.name} · {off ? 'Dia de folga pela escala' : 'Dia de trabalho pela escala'}</p>
               </div>
 
               {existing ? (
-                <div className={`rounded-xl px-4 py-3 text-sm ${existing.type === 'falta' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                <div className={`notice flex-col !gap-1 ${existing.type === 'falta' ? 'notice-late' : ''}`}>
                   {existing.type === 'falta'
                     ? <p>Você já avisou que vai <strong>faltar</strong> neste dia.</p>
                     : <p>Troca combinada: folga em <strong>{formatDate(existing.notice_date)}</strong> e trabalha em <strong>{existing.swap_work_date ? formatDate(existing.swap_work_date) : '?'}</strong>.</p>}
-                  <button className="text-xs underline mt-2" onClick={() => deleteNotice.mutate(existing.id)}>Cancelar este aviso</button>
+                  <button className="text-[13px] font-semibold underline underline-offset-2 min-h-[40px] -mb-2" onClick={() => deleteNotice.mutate(existing.id)}>Cancelar este aviso</button>
                 </div>
               ) : noticeAction === '' ? (
                 <div className="space-y-2">
                   {!off && (
                     <>
-                      <button className="w-full text-left px-4 py-3 rounded-xl border-2 border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium hover:border-amber-400 transition-colors"
+                      <button className="w-full text-left px-4 py-3 rounded-lg border border-line bg-white hover:border-line-strong hover:bg-ink-50 transition-colors"
                         onClick={() => setNoticeAction('troca-folgar')}>
-                        Quero trocar este dia
-                        <span className="block text-xs font-normal text-amber-600">Folgo aqui e trabalho em outro dia no lugar</span>
+                        <span className="block text-sm font-semibold text-ink-900">Quero trocar este dia</span>
+                        <span className="block text-[13px] text-ink-500">Folgo aqui e trabalho em outro dia no lugar</span>
                       </button>
                     </>
                   )}
                   {off && (
-                    <button className="w-full text-left px-4 py-3 rounded-xl border-2 border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium hover:border-amber-400 transition-colors"
+                    <button className="w-full text-left px-4 py-3 rounded-lg border border-line bg-white hover:border-line-strong hover:bg-ink-50 transition-colors"
                       onClick={() => setNoticeAction('troca-trabalhar')}>
-                      Vou trabalhar nesta folga
-                      <span className="block text-xs font-normal text-amber-600">No lugar de um dia de trabalho da escala</span>
+                      <span className="block text-sm font-semibold text-ink-900">Vou trabalhar nesta folga</span>
+                      <span className="block text-[13px] text-ink-500">No lugar de um dia de trabalho da escala</span>
                     </button>
                   )}
                 </div>
@@ -2153,24 +2061,24 @@ export default function PortalHome() {
                     </select>
                   </div>
                   <div className="flex gap-2">
-                    <button className="btn-primary flex-1 bg-red-600 hover:bg-red-700" disabled={!noticeForm.reason || addNotice.isPending}
+                    <button className="btn-danger flex-1" disabled={!noticeForm.reason || addNotice.isPending}
                       onClick={() => addNotice.mutate({ client_id: link!.client!.id, type: 'falta', notice_date: dayModal.date, reason: noticeForm.reason })}>
                       {addNotice.isPending ? 'Enviando...' : 'Avisar falta'}
                     </button>
-                    <button className="btn-ghost px-4" onClick={() => setNoticeAction('')}>Voltar</button>
+                    <button className="btn-ghost h-11 px-4" onClick={() => setNoticeAction('')}>Voltar</button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-ink-700">
                     {noticeAction === 'troca-folgar'
                       ? <>Você folga em <strong>{formatDate(dayModal.date)}</strong>. Qual dia vai <strong>trabalhar</strong> no lugar?</>
                       : <>Você trabalha em <strong>{formatDate(dayModal.date)}</strong>. Qual dia de trabalho vai <strong>folgar</strong> no lugar?</>}
                   </p>
-                  <input className="input" type="date" value={noticeForm.otherDate} onChange={e => setNoticeForm(p => ({ ...p, otherDate: e.target.value }))} />
-                  <p className="text-xs text-amber-600">Troca não gera pagamento extra — é só um remanejamento da escala.</p>
+                  <input className="input" type="date" aria-label="Outro dia" value={noticeForm.otherDate} onChange={e => setNoticeForm(p => ({ ...p, otherDate: e.target.value }))} />
+                  <p className="text-[13px] text-amber-700">Troca não gera pagamento extra — é só um remanejamento da escala.</p>
                   <div className="flex gap-2">
-                    <button className="btn-primary flex-1 bg-amber-600 hover:bg-amber-700" disabled={!noticeForm.otherDate || addNotice.isPending}
+                    <button className="btn-primary flex-1" disabled={!noticeForm.otherDate || addNotice.isPending}
                       onClick={() => {
                         const folgaDate = noticeAction === 'troca-folgar' ? dayModal.date : noticeForm.otherDate
                         const workDate = noticeAction === 'troca-folgar' ? noticeForm.otherDate : dayModal.date
@@ -2178,12 +2086,12 @@ export default function PortalHome() {
                       }}>
                       {addNotice.isPending ? 'Salvando...' : 'Registrar troca'}
                     </button>
-                    <button className="btn-ghost px-4" onClick={() => setNoticeAction('')}>Voltar</button>
+                    <button className="btn-ghost h-11 px-4" onClick={() => setNoticeAction('')}>Voltar</button>
                   </div>
                 </div>
               )}
 
-              <button className="btn-ghost w-full text-sm text-gray-400" onClick={() => { setDayModal(null); setNoticeAction('') }}>Fechar</button>
+              <button className="btn-ghost w-full h-11" onClick={() => { setDayModal(null); setNoticeAction('') }}>Fechar</button>
             </div>
           </div>
         )
@@ -2249,28 +2157,28 @@ export default function PortalHome() {
         // Altura fixa no celular e sem fechar ao tocar fora: arrastar o dedo não
         // pode sumir com o que ela já preencheu. Fecha só no X.
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink-900/40 animate-fade-in overscroll-none">
-          <div className="w-full sm:max-w-md bg-[#fbfaf7] rounded-t-2xl sm:rounded-2xl shadow-lift flex flex-col h-[92dvh] sm:h-auto sm:max-h-[90vh] overflow-hidden">
+          <div className="w-full sm:max-w-md bg-ground rounded-t-xl sm:rounded-xl shadow-lift flex flex-col h-[92dvh] sm:h-auto sm:max-h-[90vh] overflow-hidden">
 
             {/* Cabeçalho fixo: o dia em destaque */}
-            <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-ink-100">
+            <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 bg-white border-b border-line">
               <div className="min-w-0">
-                <p className="text-xs text-ink-400">{editingPontoId ? 'Editar registro' : 'Registrar'}</p>
-                <h3 className="text-2xl font-semibold tracking-tight leading-tight text-ink-900 first-letter:uppercase truncate">
+                <h3 className="text-[22px] font-semibold tracking-tight leading-7 text-ink-900 first-letter:uppercase truncate">
                   {new Date(pontoForm.visit_date + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
                 </h3>
+                {editingPontoId && <p className="text-[13px] text-ink-500 mt-0.5">Editar registro</p>}
               </div>
-              <button type="button" onClick={fechar} aria-label="Fechar" className="p-2 -mr-2 -mt-1 rounded-full text-ink-400 active:bg-ink-100">
-                <X size={20} />
+              <button type="button" onClick={fechar} aria-label="Fechar" className="btn-icon w-11 h-11 -mr-2.5 -mt-1.5 shrink-0">
+                <X size={20} strokeWidth={1.75} />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
+            <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 space-y-5">
               {/* Quando */}
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 <Chip ativo={ehHoje} onClick={() => setPontoForm(p => ({ ...p, visit_date: hoje }))}>Hoje</Chip>
                 <Chip ativo={pontoForm.visit_date === ontem} onClick={() => setPontoForm(p => ({ ...p, visit_date: ontem }))}>Ontem</Chip>
-                <label className={`relative inline-flex items-center gap-1.5 px-3.5 h-10 rounded-full border text-sm cursor-pointer transition-colors ${!ehHoje && pontoForm.visit_date !== ontem ? 'border-primary-600 bg-primary-600 text-white' : 'border-ink-200 bg-white text-ink-600'}`}>
-                  <CalendarDays size={15} />
+                <label className={`relative inline-flex items-center gap-1.5 px-4 h-11 rounded-full border text-sm font-medium cursor-pointer transition-colors ${!ehHoje && pontoForm.visit_date !== ontem ? 'border-primary-700 bg-primary-700 text-white' : 'border-line bg-white text-ink-700 hover:border-line-strong'}`}>
+                  <CalendarDays size={16} strokeWidth={1.75} />
                   {!ehHoje && pontoForm.visit_date !== ontem ? formatDate(pontoForm.visit_date) : 'Outro dia'}
                   <input type="date" value={pontoForm.visit_date} max={hoje}
                     onChange={e => e.target.value && setPontoForm(p => ({ ...p, visit_date: e.target.value }))}
@@ -2295,9 +2203,9 @@ export default function PortalHome() {
                 })
                 return (
                   <div>
-                    <p className="text-xs font-medium text-ink-500 mb-2">Onde</p>
+                    <p className="label">Onde</p>
                     {lista.length === 0 ? (
-                      <p className="text-sm text-ink-500 bg-white border border-ink-100 rounded-xl px-3.5 py-3">Nenhum cliente com vínculo valendo nesse dia.</p>
+                      <p className="text-sm text-ink-500 bg-white border border-line rounded-lg px-3.5 py-3">Nenhum cliente com vínculo valendo nesse dia.</p>
                     ) : (
                       // Campo que abre a lista dos clientes (com busca): ocupa uma
                       // linha só, tenha ela 1 ou 18 clientes
@@ -2305,7 +2213,7 @@ export default function PortalHome() {
                         itens={lista.map(c => ({ id: c.id, nome: c.name }))} onEscolher={escolher} />
                     )}
                     {modalLink && (
-                      <p className="text-xs text-ink-400 mt-2">
+                      <p className="text-[12.5px] text-ink-500 mt-2">
                         {isConsultoria
                           ? (salarioConsultoria(modalLink) ? 'Consultoria · salário mensal' : 'Consultoria · por visita')
                           : [
@@ -2324,11 +2232,11 @@ export default function PortalHome() {
               {/* Trabalhei / Folga / Faltei: só aparece ao corrigir um registro antigo de folga ou falta.
                   Registro novo é ponto normal; folga fica num link discreto embaixo (pedido de 14/10) */}
               {modalLink && mensal && editingPontoId && (
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-ink-100/70">
+                <div className="segmented grid grid-cols-3 w-full" role="group" aria-label="O que foi o dia">
                   {([['normal', 'Trabalhei', 'text-ink-900'], ['feriado', 'Folga', 'text-amber-700'], ['indisponivel', 'Faltei', 'text-red-700']] as const).map(([v, t, cor]) => (
-                    <button key={v} type="button"
+                    <button key={v} type="button" aria-pressed={pontoForm.day_type === v}
                       onClick={() => setPontoForm(p => ({ ...p, day_type: v, is_extra: v === 'normal' ? p.is_extra : false, is_swap: v === 'normal' ? p.is_swap : false, unavailability_reason: v === p.day_type ? p.unavailability_reason : '' }))}
-                      className={`h-10 rounded-lg text-sm font-medium transition-all ${pontoForm.day_type === v ? `bg-white shadow-sm ${cor}` : 'text-ink-500 active:bg-white/60'}`}>
+                      className={`!h-10 justify-center !text-sm ${pontoForm.day_type === v ? `${cor} !font-semibold` : ''}`}>
                       {t}
                     </button>
                   ))}
@@ -2337,29 +2245,29 @@ export default function PortalHome() {
 
               {/* Folga / falta num dia que já é folga pela escala */}
               {modalLink && !trabalho && folgaDaEscala && (
-                <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-4 py-3">Este dia já é sua folga pela escala — não precisa registrar folga nem falta.</p>
+                <p className="notice">Este dia já é sua folga pela escala — não precisa registrar folga nem falta.</p>
               )}
 
               {/* Folga ou falta: motivo em um toque */}
               {modalLink && !trabalho && !folgaDaEscala && (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {!editingPontoId && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3">
-                      <p className="text-sm font-medium text-amber-800">Registrando folga</p>
-                      <button type="button" className="text-sm text-primary-700 font-medium"
+                    <div className="notice items-center justify-between !py-1.5 !pr-1.5">
+                      <p className="font-semibold">Registrando folga</p>
+                      <button type="button" className="link-action h-10 px-2.5"
                         onClick={() => setPontoForm(p => ({ ...p, day_type: 'normal', unavailability_reason: '' }))}>Não, eu trabalhei</button>
                     </div>
                   )}
                   <div>
-                    <p className="text-xs font-medium text-ink-500 mb-2">{pontoForm.day_type === 'feriado' ? 'Por que foi folga?' : 'Motivo da falta'}</p>
-                    <div className="flex flex-wrap gap-1.5">
+                    <p className="label">{pontoForm.day_type === 'feriado' ? 'Por que foi folga?' : 'Motivo da falta'}</p>
+                    <div className="flex flex-wrap gap-2">
                       {motivos.map(m => (
                         <Chip key={m} ativo={pontoForm.unavailability_reason === m} onClick={() => { setPontoForm(p => ({ ...p, unavailability_reason: m })); if (m === 'Outro') setMostrarObs(true) }}>{m}</Chip>
                       ))}
                     </div>
                   </div>
                   {pontoForm.day_type === 'feriado' ? (
-                    <p className="text-xs text-ink-500 leading-relaxed">Folga é quando o cliente ou o gestor te dispensou nesse dia. Se foi você que não pôde ir, fale com o RH.</p>
+                    <p className="text-[13px] text-ink-500 leading-5">Folga é quando o cliente ou o gestor te dispensou nesse dia. Se foi você que não pôde ir, fale com o RH.</p>
                   ) : (
                     <Anexo rotulo="Atestado ou comprovante" dica={existente?.atestado_url ? 'Já anexado — toque para trocar' : 'Opcional'}
                       arquivo={atestadoFile} onEscolher={() => atestadoRef.current?.click()} onRemover={() => setAtestadoFile(null)} />
@@ -2369,36 +2277,36 @@ export default function PortalHome() {
 
               {/* Trabalhou num dia de folga da escala: dia extra ou troca */}
               {modalLink && dayIsOff && (
-                <div className="rounded-xl bg-white border border-ink-200 p-3.5 space-y-3">
-                  <p className="text-sm text-ink-800">Este dia é sua <strong>folga</strong> pela escala. O que foi?</p>
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-ink-100/70">
+                <div className="card p-4 space-y-3">
+                  <p className="text-sm text-ink-900">Este dia é sua <strong>folga</strong> pela escala. O que foi?</p>
+                  <div className="segmented grid grid-cols-2 w-full" role="group" aria-label="O que foi">
                     {([['extra', 'Dia extra'], ['troca', 'Troquei o dia']] as const).map(([v, t]) => {
                       const on = v === 'extra' ? pontoForm.is_extra : pontoForm.is_swap
                       return (
-                        <button key={v} type="button"
+                        <button key={v} type="button" aria-pressed={on}
                           onClick={() => setPontoForm(p => v === 'extra' ? ({ ...p, is_extra: !p.is_extra, is_swap: false, swapped_from: '' }) : ({ ...p, is_swap: !p.is_swap, is_extra: false }))}
-                          className={`h-10 rounded-lg text-sm font-medium transition-all ${on ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>
+                          className="!h-10 justify-center !text-sm">
                           {t}
                         </button>
                       )
                     })}
                   </div>
-                  {pontoForm.is_extra && <p className="text-xs text-ink-500">O RH é avisado e confere.</p>}
+                  {pontoForm.is_extra && <p className="text-[13px] text-ink-500">O RH é avisado e confere.</p>}
                   {pontoForm.is_swap && (
                     <div>
-                      <label className="text-xs font-medium text-ink-500">Qual dia da escala você trocou?</label>
-                      <input className="input mt-1" type="date" value={pontoForm.swapped_from} onChange={e => setPontoForm(p => ({ ...p, swapped_from: e.target.value }))} />
-                      <p className="text-xs text-ink-400 mt-1">O dia trocado não fica pendente. Troca não gera pagamento a mais.</p>
+                      <label className="label">Qual dia da escala você trocou?</label>
+                      <input className="input" type="date" value={pontoForm.swapped_from} onChange={e => setPontoForm(p => ({ ...p, swapped_from: e.target.value }))} />
+                      <p className="hint">O dia trocado não fica pendente. Troca não gera pagamento a mais.</p>
                     </div>
                   )}
-                  {!pontoForm.is_extra && !pontoForm.is_swap && <p className="text-xs text-ink-400">Sem escolher, fica como trabalho normal.</p>}
+                  {!pontoForm.is_extra && !pontoForm.is_swap && <p className="text-[13px] text-ink-500">Sem escolher, fica como trabalho normal.</p>}
                 </div>
               )}
 
               {/* Unidade (consultoria) */}
               {precisaUnidade && (
                 <div>
-                  <p className="text-xs font-medium text-ink-500 mb-2">Unidade</p>
+                  <p className="label">Unidade</p>
                   <CampoBusca titulo="Unidade" vazio="Escolha a unidade" valor={pontoForm.unit_id}
                     itens={unidades.map(u => ({ id: u.id, nome: u.name, detalhe: u.visit_rate ? formatCurrency(u.visit_rate) : undefined }))}
                     onEscolher={id => { const u = unidades.find(x => x.id === id); setPontoForm(p => ({ ...p, unit_id: id, unit_name: u?.name || '' })) }} />
@@ -2412,7 +2320,7 @@ export default function PortalHome() {
                     <CampoHora digitar={digitarHora} rotulo={isConsultoria ? 'Início' : 'Entrada'} valor={pontoForm.check_in} onChange={v => setPontoForm(p => ({ ...p, check_in: v }))} />
                     <CampoHora digitar={digitarHora} rotulo={isConsultoria ? 'Fim' : 'Saída'} valor={pontoForm.check_out} onChange={v => setPontoForm(p => ({ ...p, check_out: v }))} />
                   </div>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
+                  <div className="flex flex-wrap gap-2 mt-2.5">
                     {contrato.check_in && contrato.check_out && (pontoForm.check_in !== contrato.check_in || pontoForm.check_out !== contrato.check_out) && (
                       <Chip pequeno onClick={() => setPontoForm(p => ({ ...p, check_in: contrato.check_in!, check_out: contrato.check_out! }))}>
                         Horário do contrato {contrato.check_in}–{contrato.check_out}
@@ -2420,12 +2328,12 @@ export default function PortalHome() {
                     )}
                     {temRelogioNativo && (
                       <Chip pequeno onClick={() => setDigitarHora(d => !d)}>
-                        <Pencil size={13} /> {digitarHora ? 'Usar o relógio' : 'Digitar o horário'}
+                        <Pencil size={14} strokeWidth={1.75} /> {digitarHora ? 'Usar o relógio' : 'Digitar o horário'}
                       </Chip>
                     )}
                     {ehHoje && (!pontoForm.check_in || !pontoForm.check_out) && (
                       <Chip pequeno onClick={() => setPontoForm(p => !p.check_in ? ({ ...p, check_in: agora() }) : ({ ...p, check_out: agora() }))}>
-                        <Clock size={13} /> {!pontoForm.check_in ? (isConsultoria ? 'Início agora' : 'Entrada agora') : (isConsultoria ? 'Fim agora' : 'Saída agora')}
+                        <Clock size={14} strokeWidth={1.75} /> {!pontoForm.check_in ? (isConsultoria ? 'Início agora' : 'Entrada agora') : (isConsultoria ? 'Fim agora' : 'Saída agora')}
                       </Chip>
                     )}
                   </div>
@@ -2435,7 +2343,7 @@ export default function PortalHome() {
                     <div className="mt-3 space-y-1">
                       <p className="text-sm text-ink-700 tnum">
                         <strong className="font-semibold text-ink-900">{fmtHoras(liquido)}</strong> de {isConsultoria ? 'visita' : 'trabalho'}
-                        {intervalo > 0 && <span className="text-ink-400"> (já sem {fmtHoras(intervalo)} de intervalo)</span>}
+                        {intervalo > 0 && <span className="text-ink-500"> (já sem {fmtHoras(intervalo)} de intervalo)</span>}
                         {(() => {
                           if (!isConsultoria) return null
                           const unit = unidades.find(u => u.id === pontoForm.unit_id)
@@ -2452,7 +2360,7 @@ export default function PortalHome() {
                           .reduce((s, v) => s + calcDurationMin((v.check_in || '').slice(0, 5), (v.check_out || '').slice(0, 5)) / 60, 0)
                         const total = antes + calcDurationMin(pontoForm.check_in, pontoForm.check_out) / 60
                         return (
-                          <p className={`text-xs ${total > quota + 1 ? 'text-amber-700' : 'text-ink-400'}`}>
+                          <p className={`text-[13px] ${total > quota + 1 ? 'text-amber-700' : 'text-ink-500'}`}>
                             {fmtHoras(total * 60)} de {fmtHoras(quota * 60)} combinadas no mês{total > quota + 1 ? ' — o que passar vai para aprovação do RH' : ''}
                           </p>
                         )
@@ -2465,9 +2373,9 @@ export default function PortalHome() {
 
               {/* Escala sem dias conhecidos: ela marca o dia extra */}
               {modalLink && trabalho && !dayIsOff && noFixedSchedule && (
-                <label className="flex items-center justify-between gap-3 rounded-xl bg-white border border-ink-200 px-3.5 py-3 cursor-pointer">
-                  <span className="text-sm text-ink-800">Dia extra — fora da minha escala</span>
-                  <input type="checkbox" className="rounded" checked={pontoForm.is_extra} onChange={e => setPontoForm(p => ({ ...p, is_extra: e.target.checked }))} />
+                <label className="flex items-center justify-between gap-3 rounded-lg bg-white border border-line px-4 min-h-[52px] cursor-pointer hover:border-line-strong">
+                  <span className="text-sm text-ink-900">Dia extra — fora da minha escala</span>
+                  <input type="checkbox" className="w-5 h-5 rounded accent-primary-700 shrink-0" checked={pontoForm.is_extra} onChange={e => setPontoForm(p => ({ ...p, is_extra: e.target.checked }))} />
                 </label>
               )}
 
@@ -2482,15 +2390,15 @@ export default function PortalHome() {
                     onSistema={(relatoriosProntos || []).some(r => r.client_id === pontoForm.client_id) ? () => setEscolhendoRelatorio(v => !v) : undefined} />
                   {/* Relatórios feitos no sistema para este cliente (o do mesmo dia primeiro) */}
                   {escolhendoRelatorio && !reportFile && !reportSistema && (
-                    <div className="rounded-xl border border-ink-200 bg-white divide-y divide-ink-100 overflow-hidden">
+                    <div className="rounded-lg border border-line bg-white divide-y divide-line-soft overflow-hidden">
                       {(relatoriosProntos || []).filter(r => r.client_id === pontoForm.client_id)
                         .sort((a, b) => Number(b.data === pontoForm.visit_date) - Number(a.data === pontoForm.visit_date) || b.data.localeCompare(a.data))
                         .slice(0, 8).map(r => (
-                          <button key={r.id} type="button" className="w-full text-left px-3.5 py-2.5 active:bg-ink-50 flex items-center gap-2"
+                          <button key={r.id} type="button" className="w-full text-left px-3.5 min-h-[48px] hover:bg-ink-50 active:bg-ink-50 flex items-center gap-2.5"
                             onClick={() => { setReportSistema({ pdf: r.pdf_url!, titulo: r.titulo || `Visita do dia ${formatDate(r.data)}` }); setEscolhendoRelatorio(false) }}>
-                            <FileText size={15} className="text-ink-400 shrink-0" />
-                            <span className="flex-1 min-w-0 text-sm text-ink-800 truncate">{r.titulo || `Visita do dia ${formatDate(r.data)}`}</span>
-                            {r.data === pontoForm.visit_date && <span className="text-[11px] text-primary-700 shrink-0">mesmo dia</span>}
+                            <FileText size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
+                            <span className="flex-1 min-w-0 text-sm text-ink-900 truncate">{r.titulo || `Visita do dia ${formatDate(r.data)}`}</span>
+                            {r.data === pontoForm.visit_date && <Pill tom="today" className="!text-[12px] shrink-0">mesmo dia</Pill>}
                           </button>
                         ))}
                     </div>
@@ -2501,18 +2409,20 @@ export default function PortalHome() {
               {/* Observação: só abre quando ela quer */}
               {modalLink && (mostrarObs || pontoForm.observations ? (
                 <div>
-                  <p className="text-xs font-medium text-ink-500 mb-2">Observação</p>
-                  <textarea className="input resize-none" rows={2} autoFocus={mostrarObs && !pontoForm.observations}
+                  <label className="label" htmlFor="ponto-obs">Observação</label>
+                  <textarea id="ponto-obs" className="input resize-none" rows={2} autoFocus={mostrarObs && !pontoForm.observations}
                     placeholder="Ex.: saí mais cedo, cliente pediu reunião…"
                     value={pontoForm.observations} onChange={e => setPontoForm(p => ({ ...p, observations: e.target.value }))} />
                 </div>
               ) : (
-                <button type="button" onClick={() => setMostrarObs(true)} className="text-sm text-primary-700 font-medium">+ Adicionar observação</button>
+                <button type="button" onClick={() => setMostrarObs(true)} className="link-action inline-flex items-center gap-1 h-10 -my-1.5 no-underline">
+                  <Plus size={15} strokeWidth={2} /> Adicionar observação
+                </button>
               ))}
 
               {/* Folga (Fixo mensal): o cliente ou o gestor dispensou. Sem falar em feriado: cada contrato decide */}
               {modalLink && trabalho && !editingPontoId && !isConsultoria && recebeMensal(modalLink) && !folgaDaEscala && (
-                <button type="button" className="block text-sm text-ink-500 underline underline-offset-2"
+                <button type="button" className="block h-10 -my-1.5 text-sm text-ink-500 underline underline-offset-2 hover:text-ink-900"
                   onClick={() => setPontoForm(p => ({ ...p, day_type: 'feriado', is_extra: false, is_swap: false, swapped_from: '', unavailability_reason: '' }))}>
                   Não trabalhei, foi folga
                 </button>
@@ -2524,9 +2434,9 @@ export default function PortalHome() {
             </div>
 
             {/* Rodapé fixo: o que vai ser salvo e o botão */}
-            <div className="border-t border-ink-100 bg-white rounded-b-none sm:rounded-b-2xl px-5 pt-3" style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}>
-              <p className={`text-xs text-center mb-2 truncate tnum ${falta ? 'text-ink-400' : 'text-ink-600'}`}>{falta || resumo}</p>
-              <button type="button" className="btn-primary w-full py-3.5 text-base"
+            <div className="border-t border-line bg-white px-5 pt-3" style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom))' }}>
+              <p className={`text-[13px] text-center mb-2.5 truncate tnum ${falta ? 'text-ink-500' : 'text-ink-900 font-medium'}`}>{falta || resumo}</p>
+              <button type="button" className="btn-primary w-full h-12 text-base"
                 onClick={() => registrarPonto.mutate()}
                 disabled={registrarPonto.isPending || !!falta}>
                 {rotuloSalvar}
@@ -2545,12 +2455,40 @@ export default function PortalHome() {
 // Etiqueta de escolha (dia, cliente, unidade, motivo)
 function Chip({ ativo, pequeno, onClick, children }: { ativo?: boolean; pequeno?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick}
-      className={`inline-flex items-center gap-1 rounded-full border transition-colors ${pequeno ? 'h-8 px-3 text-xs' : 'h-10 px-3.5 text-sm'} ${ativo
-        ? 'border-primary-600 bg-primary-600 text-white'
-        : 'border-ink-200 bg-white text-ink-700 active:bg-ink-50'}`}>
+    <button type="button" onClick={onClick} aria-pressed={ativo}
+      className={`inline-flex items-center gap-1.5 rounded-full border font-medium transition-colors ${pequeno ? 'h-10 px-3.5 text-[13px]' : 'h-11 px-4 text-sm'} ${ativo
+        ? 'border-primary-700 bg-primary-700 text-white'
+        : 'border-line bg-white text-ink-700 hover:border-line-strong active:bg-ink-50'}`}>
       {children}
     </button>
+  )
+}
+
+// Linha com pontilhado até o valor (o cartão de ponto: rótulo ......... valor)
+function Linha({ rotulo, valor, late, semBorda }: { rotulo: string; valor: React.ReactNode; late?: boolean; semBorda?: boolean }) {
+  return (
+    <div className={`leader ${semBorda ? 'border-0 py-0' : ''}`}>
+      <span className="text-ink-500">{rotulo}</span><i />
+      <b className={late ? 'text-red-600' : 'text-ink-900'}>{valor}</b>
+    </div>
+  )
+}
+
+// Barrinha de progresso (realizado × combinado)
+function Barra({ pct }: { pct: number }) {
+  return (
+    <div className="h-1.5 bg-ink-100 rounded-full overflow-hidden mt-2" aria-hidden="true">
+      <div className="h-full bg-primary-600 rounded-full" style={{ width: `${Math.min(100, pct)}%` }} />
+    </div>
+  )
+}
+
+// Unidade do vínculo (com o valor da visita quando tem)
+function Unidade({ nome, valor }: { nome: string; valor?: string }) {
+  return (
+    <span className="inline-flex items-center text-[12.5px] text-ink-700 bg-ink-50 border border-line px-2.5 py-1 rounded-md">
+      {nome}{valor && <span className="text-ink-900 font-semibold tnum">&nbsp;· {valor}</span>}
+    </span>
   )
 }
 
@@ -2569,30 +2507,34 @@ function CampoBusca({ titulo, vazio, valor, itens, onEscolher }: {
   return (
     <>
       <button type="button" onClick={() => setAberto(true)}
-        className="w-full flex items-center justify-between gap-2 rounded-xl border border-ink-200 bg-white px-4 h-12 text-left active:bg-ink-50">
-        <span className={`truncate text-[15px] ${atual ? 'text-ink-900 font-medium' : 'text-ink-400'}`}>
-          {atual ? atual.nome : vazio}{atual?.detalhe && <span className="text-ink-400 font-normal tnum"> · {atual.detalhe}</span>}
+        className="w-full flex items-center justify-between gap-2 rounded-lg border border-line bg-white px-4 h-12 text-left hover:border-line-strong active:bg-ink-50">
+        <span className={`truncate text-[15px] ${atual ? 'text-ink-900 font-medium' : 'text-ink-500'}`}>
+          {atual ? atual.nome : vazio}{atual?.detalhe && <span className="text-ink-500 font-normal tnum"> · {atual.detalhe}</span>}
         </span>
-        <ChevronDown size={18} className="text-ink-400 shrink-0" />
+        <ChevronDown size={18} strokeWidth={1.75} className="text-ink-400 shrink-0" />
       </button>
       {aberto && createPortal(
-        <div className="fixed inset-0 z-[60] bg-[#fbfaf7] flex flex-col animate-fade-in">
-          <div className="flex items-center gap-2 px-3 pt-3 pb-2 border-b border-ink-100" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
-            <button type="button" onClick={fechar} aria-label="Voltar" className="p-2 rounded-full text-ink-500 active:bg-ink-100"><ChevronLeft size={22} /></button>
-            <p className="font-medium text-ink-900">{titulo}</p>
+        <div className="fixed inset-0 z-[60] bg-ground flex flex-col animate-fade-in">
+          <div className="flex items-center gap-1 px-2 pb-2 bg-white border-b border-line" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+            <button type="button" onClick={fechar} aria-label="Voltar" className="btn-icon w-11 h-11"><ChevronLeft size={22} strokeWidth={1.75} /></button>
+            <p className="section-title">{titulo}</p>
           </div>
           <div className="px-4 py-3">
-            <input autoFocus className="input h-12 text-[16px]" placeholder="Buscar pelo nome…" value={busca} onChange={e => setBusca(e.target.value)} />
+            <input autoFocus className="input h-12 !text-[16px]" placeholder="Buscar pelo nome…" aria-label={`Buscar ${titulo.toLowerCase()}`} value={busca} onChange={e => setBusca(e.target.value)} />
           </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain px-2 pb-6">
-            {filtrados.length === 0 && <p className="text-sm text-ink-400 px-3 py-4">Nada encontrado com “{busca}”.</p>}
-            {filtrados.map(i => (
-              <button key={i.id} type="button" onClick={() => { onEscolher(i.id); fechar() }}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-3.5 rounded-xl text-left active:bg-ink-100 ${i.id === valor ? 'text-primary-800 font-medium' : 'text-ink-800'}`}>
-                <span className="text-[15px]">{i.nome}{i.detalhe && <span className="text-ink-400 font-normal tnum"> · {i.detalhe}</span>}</span>
-                {i.id === valor && <Check size={18} className="text-primary-700 shrink-0" />}
-              </button>
-            ))}
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
+            {filtrados.length === 0 && <p className="text-sm text-ink-500 px-1 py-4">Nada encontrado com “{busca}”.</p>}
+            {filtrados.length > 0 && (
+              <div className="card divide-y divide-line-soft overflow-hidden">
+                {filtrados.map(i => (
+                  <button key={i.id} type="button" onClick={() => { onEscolher(i.id); fechar() }}
+                    className={`w-full flex items-center justify-between gap-3 px-4 min-h-[52px] py-2 text-left hover:bg-ink-50 active:bg-ink-50 ${i.id === valor ? 'bg-[#EAF2ED] text-primary-800 font-semibold' : 'text-ink-900'}`}>
+                    <span className="text-[15px]">{i.nome}{i.detalhe && <span className="text-ink-500 font-normal tnum"> · {i.detalhe}</span>}</span>
+                    {i.id === valor && <Check size={18} strokeWidth={2} className="text-primary-700 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>,
         document.body,
@@ -2635,19 +2577,19 @@ function TrocarSenha({ token, onClose }: { token: string; onClose: () => void })
       <div className="modal-box max-w-sm space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-lg text-ink-900">Trocar minha senha</h3>
-            <p className="text-sm text-ink-500 mt-0.5">Depois de trocar, só você sabe a sua senha.</p>
+            <h3 className="section-title">Trocar minha senha</h3>
+            <p className="text-[13px] text-ink-500 mt-0.5">Depois de trocar, só você sabe a sua senha.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="p-2 -mr-2 -mt-1 rounded-full text-ink-400 active:bg-ink-100"><X size={20} /></button>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="btn-icon w-11 h-11 -mr-2.5 -mt-2 shrink-0"><X size={20} strokeWidth={1.75} /></button>
         </div>
         {campo('Senha atual', atual, setAtual, 'current-password')}
         {campo('Nova senha', nova, setNova, 'new-password')}
         {campo('Repita a nova senha', repetir, setRepetir, 'new-password')}
-        <button type="button" onClick={() => setVer(v => !v)} className="flex items-center gap-1.5 text-sm text-ink-500">
-          {ver ? <EyeOff size={15} /> : <Eye size={15} />} {ver ? 'Esconder senhas' : 'Mostrar senhas'}
+        <button type="button" onClick={() => setVer(v => !v)} className="flex items-center gap-1.5 h-10 -my-1.5 text-sm text-ink-500 hover:text-ink-900">
+          {ver ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />} {ver ? 'Esconder senhas' : 'Mostrar senhas'}
         </button>
-        {problema && <p className="text-sm text-amber-700">{problema}</p>}
-        <button type="button" className="btn-primary w-full py-3.5 text-base" onClick={salvar}
+        {problema && <p className="notice">{problema}</p>}
+        <button type="button" className="btn-primary w-full h-12 text-base" onClick={salvar}
           disabled={salvando || !atual || !nova || !repetir || !!problema}>
           {salvando ? 'Salvando…' : 'Trocar senha'}
         </button>
@@ -2663,19 +2605,19 @@ function Anexo({ rotulo, dica, alerta, arquivo, escolhido, onEscolher, onRemover
 }) {
   const pronto = !!arquivo || !!escolhido
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-white border border-ink-200 px-3.5 py-3">
-      <span className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center ${pronto ? 'bg-primary-50 text-primary-700' : 'bg-ink-100 text-ink-500'}`}>
-        {pronto ? <Check size={16} /> : <Paperclip size={16} />}
-      </span>
+    <div className={`flex items-center gap-3 rounded-lg bg-white border px-3.5 py-3 ${alerta && !pronto ? 'border-amber-200' : 'border-line'}`}>
+      {pronto
+        ? <Check size={18} strokeWidth={2} className="shrink-0 text-primary-700" />
+        : <Paperclip size={18} strokeWidth={1.75} className="shrink-0 text-ink-400" />}
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-ink-800">{rotulo}</p>
-        <p className={`text-xs truncate ${pronto ? 'text-primary-700' : alerta ? 'text-amber-700' : 'text-ink-400'}`}>{arquivo ? arquivo.name : escolhido ? `Do sistema: ${escolhido}` : dica}</p>
+        <p className="text-sm font-medium text-ink-900">{rotulo}</p>
+        <p className={`text-[12.5px] truncate ${pronto ? 'text-primary-700' : alerta ? 'text-amber-700' : 'text-ink-500'}`}>{arquivo ? arquivo.name : escolhido ? `Do sistema: ${escolhido}` : dica}</p>
       </div>
       {pronto
-        ? <button type="button" onClick={onRemover} className="text-xs text-ink-500 px-2 py-1">Remover</button>
-        : <div className="flex flex-col items-end shrink-0">
-            <button type="button" onClick={onEscolher} className="text-sm font-medium text-primary-700 px-2 py-0.5">Anexar</button>
-            {onSistema && <button type="button" onClick={onSistema} className="text-[11px] text-ink-500 underline px-2">do sistema</button>}
+        ? <button type="button" onClick={onRemover} className="btn-ghost btn-sm h-10 shrink-0">Remover</button>
+        : <div className="flex flex-col items-end gap-0.5 shrink-0">
+            <button type="button" onClick={onEscolher} className="btn-secondary btn-sm">Anexar</button>
+            {onSistema && <button type="button" onClick={onSistema} className="text-[12px] text-ink-500 underline underline-offset-2 h-7 px-1 hover:text-ink-900">do sistema</button>}
           </div>}
     </div>
   )
@@ -2699,12 +2641,12 @@ function MesSeletor({ value, onChange }: { value: string; onChange: (v: string) 
   const d = new Date(value + '-15')
   const mover = (n: number) => onChange(format(new Date(d.getFullYear(), d.getMonth() + n, 15), 'yyyy-MM'))
   return (
-    <div className="flex items-center flex-1 min-w-0 bg-white border border-ink-200 rounded-xl">
-      <button type="button" className="p-2.5 text-ink-500 active:bg-ink-50 rounded-l-xl" aria-label="Mês anterior" onClick={() => mover(-1)}><ChevronLeft size={18} /></button>
-      <span className="flex-1 text-center text-sm font-medium text-ink-800 first-letter:uppercase truncate">
+    <div className="flex items-center w-full min-w-0 h-11 bg-white border border-line rounded-lg">
+      <button type="button" className="w-11 h-full flex items-center justify-center text-ink-500 hover:bg-ink-50 hover:text-ink-900 active:bg-ink-50 rounded-l-lg" aria-label="Mês anterior" onClick={() => mover(-1)}><ChevronLeft size={18} strokeWidth={1.75} /></button>
+      <span className="flex-1 text-center text-[15px] font-semibold text-ink-900 first-letter:uppercase truncate">
         {d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
       </span>
-      <button type="button" className="p-2.5 text-ink-500 active:bg-ink-50 rounded-r-xl" aria-label="Próximo mês" onClick={() => mover(1)}><ChevronRight size={18} /></button>
+      <button type="button" className="w-11 h-full flex items-center justify-center text-ink-500 hover:bg-ink-50 hover:text-ink-900 active:bg-ink-50 rounded-r-lg" aria-label="Próximo mês" onClick={() => mover(1)}><ChevronRight size={18} strokeWidth={1.75} /></button>
     </div>
   )
 }

@@ -26,46 +26,43 @@ export default function Login() {
   }
 
   return (
-    // Duas metades: a marca (verde, liso) e o formulário no fundo papel.
-    // Antes: degradê com brilhos desfocados — a cara de template.
-    <div className="min-h-screen grid md:grid-cols-2 bg-[#f4f5f4]">
-      <div className="bg-primary-900 text-white px-6 pt-10 pb-8 md:p-12 flex flex-col justify-between"
-        style={{ paddingTop: 'max(2.5rem, env(safe-area-inset-top))' }}>
-        <div className="flex items-center gap-2.5">
-          <img src="/logo.svg" alt="TIN" className="w-9 h-9 rounded-lg" />
-          <span className="text-xl font-semibold tracking-tight leading-none">TIN</span>
+    // Repaginação 12/2026: tela inteira no verde da marca, com o cartão de
+    // entrada no meio. Antes eram duas metades e, no celular, a metade de baixo
+    // sobrava vazia. Agora computador e celular têm a mesma cara: marca em cima,
+    // formulário num cartão branco, acesso ao portal logo abaixo.
+    <div className="min-h-[100dvh] bg-primary-800 flex flex-col items-center justify-center px-4 py-8 sm:py-12"
+      style={{
+        paddingTop: 'max(2rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(2rem, env(safe-area-inset-bottom))',
+      }}>
+      <main className="w-full max-w-[380px]">
+        <div className="flex flex-col items-center text-center mb-7">
+          <img src="/logo.svg" alt="" className="w-14 h-14" />
+          <h1 className="mt-4 text-[26px] leading-8 font-semibold tracking-tight text-white">TIN</h1>
+          <p className="mt-1 text-sm text-primary-300">Gestão de pessoas para nutrição</p>
         </div>
-        <div className="mt-8 md:mt-0">
-          <h1 className="text-3xl md:text-5xl font-semibold leading-[1.1] tracking-tight text-white">
-            Gestão de pessoas<br />para nutrição.
-          </h1>
-          <p className="hidden md:block text-primary-200/80 mt-4 max-w-sm text-sm leading-relaxed">
-            Colaboradores, candidatos, visitas e pagamentos da consultoria num lugar só.
-          </p>
-        </div>
-        <p className="hidden md:block text-xs text-primary-300/70">Time IN</p>
-      </div>
 
-      <div className="flex items-start md:items-center justify-center p-6 md:p-12">
-      <div className="w-full max-w-sm animate-fade-in">
-        <h2 className="text-xl font-semibold text-ink-900 mb-1">Entrar</h2>
-        <p className="text-sm text-ink-500 mb-6">Use o e-mail e a senha do sistema.</p>
+        <div className="bg-white rounded-xl p-6 sm:p-7">
+          <h2 className="section-title text-[17px] leading-6">Entrar</h2>
+          <p className="mt-0.5 text-[13px] text-ink-500">Use o e-mail e a senha do sistema.</p>
 
-        {!isConfigured && (
-          <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
-            <strong>Atenção:</strong> As variáveis de ambiente <code>VITE_SUPABASE_URL</code> e{' '}
-            <code>VITE_SUPABASE_ANON_KEY</code> não estão configuradas. Copie{' '}
-            <code>.env.example</code> para <code>.env</code> e preencha com suas credenciais do Supabase.
-          </div>
-        )}
+          {!isConfigured && (
+            <div className="notice mt-5">
+              <span>
+                <strong>Atenção:</strong> As variáveis de ambiente <code>VITE_SUPABASE_URL</code> e{' '}
+                <code>VITE_SUPABASE_ANON_KEY</code> não estão configuradas. Copie{' '}
+                <code>.env.example</code> para <code>.env</code> e preencha com suas credenciais do Supabase.
+              </span>
+            </div>
+          )}
 
-        <div>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div>
-              <label className="label">E-mail</label>
+              <label className="label" htmlFor="login-email">E-mail</label>
               <input
+                id="login-email"
                 type="email"
-                className="input !text-base py-3"
+                className="input !text-base h-11"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 required
@@ -75,11 +72,12 @@ export default function Login() {
               />
             </div>
             <div>
-              <label className="label">Senha</label>
+              <label className="label" htmlFor="login-senha">Senha</label>
               <div className="relative">
                 <input
+                  id="login-senha"
                   type={showPassword ? 'text' : 'password'}
-                  className="input !text-base py-3 pr-12"
+                  className="input !text-base h-11 pr-12"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   required
@@ -89,30 +87,32 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(p => !p)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-ink-400 hover:text-ink-700 transition-colors"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-700 transition-colors"
                   aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                   tabIndex={-1}
                 >
-                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} /> : <Eye size={18} strokeWidth={1.75} />}
                 </button>
               </div>
             </div>
             <button
               type="submit"
-              className="btn-primary w-full mt-2 py-3.5 text-base"
+              className="btn-primary w-full !h-11 !text-[15px]"
               disabled={loading}
             >
               {loading ? 'Entrando...' : 'Entrar'}
             </button>
           </form>
-          {/* Recarrega a página de propósito: assim o atalho do celular passa a ser o do portal */}
-          <button type="button" onClick={() => window.location.assign('/portal')}
-            className="w-full mt-6 py-3 rounded-xl border border-ink-200 bg-white text-sm font-medium text-primary-700 active:bg-ink-50">
-            Sou nutricionista — entrar no portal
-          </button>
         </div>
-      </div>
-      </div>
+
+        {/* Recarrega a página de propósito: assim o atalho do celular passa a ser o do portal */}
+        <button type="button" onClick={() => window.location.assign('/portal')}
+          className="mt-4 w-full h-11 rounded-lg border border-white/15 text-sm font-medium text-primary-100 hover:bg-white/5 hover:border-white/25 transition-colors focus-visible:outline-white">
+          Sou nutricionista — entrar no portal
+        </button>
+
+        <p className="mt-8 text-center text-xs text-primary-300">Time IN</p>
+      </main>
     </div>
   )
 }

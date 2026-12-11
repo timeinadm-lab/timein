@@ -45,37 +45,40 @@ export default function DeletePinModal({
   }
 
   return (
+    // Repaginação 12/2026: mesma forma da janela de confirmação (título, campo,
+    // botões à direita); sem quadrado colorido atrás do ícone.
     <div className="modal-overlay z-[60]">
-      <div className="modal-box max-w-sm space-y-4">
+      <div className="modal-box max-w-sm space-y-5" role="dialog" aria-modal="true" aria-labelledby="pin-titulo">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-red-100 flex items-center justify-center shrink-0">
-            <ShieldAlert size={22} className="text-red-600" />
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <h3 id="pin-titulo" className="flex items-start gap-2 text-base font-semibold leading-snug text-ink-900">
+              <ShieldAlert size={18} strokeWidth={1.75} className="text-red-600 shrink-0 mt-0.5" aria-hidden />
+              <span>{title}</span>
+            </h3>
+            {description && <p className="text-sm text-ink-500">{description}</p>}
           </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-display font-bold text-lg text-ink-900">{title}</h3>
-            {description && <p className="text-sm text-ink-500 mt-0.5">{description}</p>}
-          </div>
-          <button onClick={onClose} className="text-ink-300 hover:text-ink-600 shrink-0"><X size={18} /></button>
+          <button onClick={onClose} className="btn-icon -mr-2 -mt-2 shrink-0" aria-label="Fechar"><X size={18} strokeWidth={1.75} /></button>
         </div>
         <div>
-          <label className="label">PIN de exclusão</label>
+          <label className="label" htmlFor="pin-exclusao">PIN de exclusão</label>
           <input
+            id="pin-exclusao"
             type="password"
             inputMode="numeric"
             autoFocus
-            className="input text-center text-lg"
+            className="input text-center text-lg tracking-widest"
             placeholder="••••"
             value={pin}
             onChange={e => setPin(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') submit() }}
           />
-          <p className="text-xs text-ink-400 mt-1.5">Esta ação não pode ser desfeita. O PIN é definido pelo chefe em Usuários.</p>
+          <p className="hint">Esta ação não pode ser desfeita. O PIN é definido pelo chefe em Usuários.</p>
         </div>
-        <div className="flex gap-3">
-          <button className="btn-primary flex-1 bg-red-600 hover:bg-red-700" disabled={!pin.trim() || checking} onClick={submit}>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <button className="btn-secondary" onClick={onClose}>Cancelar</button>
+          <button className="btn-danger" disabled={!pin.trim() || checking} onClick={submit}>
             {checking ? 'Verificando…' : confirmLabel}
           </button>
-          <button className="btn-secondary flex-1" onClick={onClose}>Cancelar</button>
         </div>
       </div>
     </div>

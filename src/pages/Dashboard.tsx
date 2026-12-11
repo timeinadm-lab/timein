@@ -13,6 +13,7 @@ import { vinculoAtivo, pendenciaDeContrato } from '../lib/vinculo'
 import type { VinculoCadastro } from '../lib/utils'
 import { buscarForaDaJornada, horaMin, TOLERANCIA_MIN } from '../lib/jornada'
 import MedidorEspaco, { useUsoDoSistema, porcento, tamanho, LIMITE_ARQUIVOS, LIMITE_BANCO } from '../components/ui/MedidorEspaco'
+import { PageHeader, Fatos, Fato, Secao, Cartao } from '../components/ui/kit'
 import { addDays, startOfMonth, endOfMonth, isBefore, parseISO, isAfter, differenceInDays, subMonths, format } from 'date-fns'
 
 const BACKUP_TABLES = [
@@ -50,9 +51,9 @@ export default function Dashboard() {
   const [priorityLevel, setPriorityLevel] = useState<'red' | 'amber'>('amber')
   const [showNovoMenu, setShowNovoMenu] = useState(false)
   const [mostrarTodos, setMostrarTodos] = useState(false)
-  // 07/12/2026 (varredura): grupo de avisos aberto (ex.: contratos sem anexo) e Panorama recolhido
+  // 07/12/2026 (varredura): grupo de avisos aberto (ex.: contratos sem anexo).
+  // O Panorama recolhido agora é uma <Secao> (abre e fecha sozinha).
   const [grupoAberto, setGrupoAberto] = useState<string | null>(null)
-  const [verPanorama, setVerPanorama] = useState(false)
 
   // Consulta que falha deixava o card em zero — visualmente igual a "não tem nada".
   // Agora todas lançam erro e este observador do cache mostra o que não carregou,
@@ -1296,18 +1297,6 @@ export default function Dashboard() {
   const allAlerts = [...filteredRed, ...filteredAmber]
   const resolvedCount = [...redAlerts, ...amberAlerts].filter(a => a.key && resolvedAlerts.has(a.key)).length
 
-  const MODAL_COLORS: Record<string, string> = {
-    'Online': 'bg-blue-100 text-blue-700',
-    'Presencial': 'bg-green-100 text-green-700',
-    'Telefone': 'bg-gray-100 text-gray-700',
-  }
-  const STATUS_COLORS: Record<string, string> = {
-    'Agendada': 'bg-amber-100 text-amber-700',
-    'Realizada': 'bg-green-100 text-green-700',
-    'Cancelada': 'bg-gray-100 text-gray-700',
-    'Falta': 'bg-red-100 text-red-700',
-  }
-
   const hour = now.getHours()
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
   const firstName = (profile?.full_name || '').split(' ')[0]
@@ -1325,7 +1314,7 @@ export default function Dashboard() {
     compromissoNoDia(i.scheduled_at, i.end_date, format(now, 'yyyy-MM-dd')))
   const proximosEventos = hojeEventos.length ? hojeEventos : (interviews || []).slice(0, 3)
 
-  // Panorama em barras de uma linha (antes: 5 gráficos de rosca lado a lado)
+  // Panorama em linhas com pontilhado até o valor (antes: 5 gráficos de rosca; depois barras)
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0)
   const visitasRealizadas = visitasPie.find(p => p.name === 'Realizadas')?.value ?? 0
   const visitasPlanejadas = visitasPie.find(p => p.name === 'Planejadas')?.value ?? 0
@@ -1342,135 +1331,144 @@ export default function Dashboard() {
     { label: 'Contrato', path: '/contratos/novo', icon: FileText },
   ]
 
-  const Kpi = ({ rotulo, valor, sub, subCor, onClick, extra }: {
-    rotulo: string; valor: number | string; sub?: React.ReactNode; subCor?: string; onClick?: () => void; extra?: React.ReactNode
-  }) => (
-    <button onClick={onClick} className="text-left p-4 md:px-5 hover:bg-ink-50/60 transition-colors min-w-0">
-      <p className="text-xs text-ink-500">{rotulo}</p>
-      <div className="flex items-end justify-between gap-2 mt-1">
-        <p className="text-2xl md:text-[28px] font-semibold text-ink-900 tnum leading-none">{valor}</p>
-        {extra}
+  // ── Apresentação (repaginação "Cartão de ponto", 12/2026) ─────────────────
+  const dataDeHoje = now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const totalAtencao = atencao.reduce((n, a) => n + (a.filhos?.length || 1), 0)
+  const exportando = backingUp || backingUpDocs
+  // Menus do topo: no computador abrem embaixo do botão; no celular sobem de baixo
+  // (como as janelas), porque o botão pode cair em qualquer ponto da linha
+  const MENU = 'fixed inset-x-3 bottom-3 z-40 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-1 bg-white rounded-xl shadow-lift border border-line overflow-hidden'
+  const FUNDO_MENU = 'fixed inset-0 z-30 max-sm:bg-[rgba(16,32,29,.45)]'
+  // Botões só-ícone das linhas: 32px no computador, 40px no celular
+  const ICONE = 'btn-icon w-8 h-8 max-md:w-10 max-md:h-10'
+  // Concluir/dispensar aparecem ao passar o mouse no computador; no celular ficam à vista
+  const NO_HOVER = 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity'
+
+  const acoes = (
+    <>
+      {role === 'chefe' && (
+        <div className="relative">
+          <button onClick={() => setShowBackupMenu(p => !p)} disabled={exportando} className="btn-secondary"
+            aria-label={exportando ? undefined : 'Backup'} aria-expanded={showBackupMenu} title="Backup">
+            <Download size={16} strokeWidth={1.75} className="text-ink-500" />
+            <span className={exportando ? '' : 'hidden sm:inline'}>{backingUp ? 'Exportando dados...' : backingUpDocs ? docProgress || 'Exportando docs...' : 'Backup'}</span>
+          </button>
+          {showBackupMenu && (
+            <>
+              <div className={FUNDO_MENU} onClick={() => setShowBackupMenu(false)} />
+              <div className={`${MENU} sm:w-72`}>
+                <button onClick={handleBackupData} className="w-full flex items-start gap-3 px-4 py-3 min-h-[52px] hover:bg-ink-50 transition-colors text-left">
+                  <Database size={16} strokeWidth={1.75} className="text-ink-400 mt-0.5 shrink-0" />
+                  <span>
+                    <span className="block text-sm font-medium text-ink-900">Backup do sistema</span>
+                    <span className="block text-xs text-ink-500 mt-0.5">Todos os dados em JSON</span>
+                  </span>
+                </button>
+                <div className="border-t border-line-soft" />
+                <button onClick={handleBackupDocs} className="w-full flex items-start gap-3 px-4 py-3 min-h-[52px] hover:bg-ink-50 transition-colors text-left">
+                  <FolderDown size={16} strokeWidth={1.75} className="text-ink-400 mt-0.5 shrink-0" />
+                  <span>
+                    <span className="block text-sm font-medium text-ink-900">Backup dos documentos</span>
+                    <span className="block text-xs text-ink-500 mt-0.5">PDFs, contratos, comprovantes e fotos em ZIP</span>
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {/* "+ Novo": os atalhos num lugar só */}
+      <div className="relative">
+        <button onClick={() => setShowNovoMenu(v => !v)} className="btn-primary" aria-expanded={showNovoMenu}>
+          <Plus size={16} strokeWidth={2} />Novo
+        </button>
+        {showNovoMenu && (
+          <>
+            <div className={FUNDO_MENU} onClick={() => setShowNovoMenu(false)} />
+            <div className={`${MENU} sm:w-52 p-1`}>
+              {ATALHOS.map(a => (
+                <button key={a.path} onClick={() => { setShowNovoMenu(false); navigate(a.path) }}
+                  className="w-full flex items-center gap-3 px-3 h-11 sm:h-10 rounded-lg text-sm text-ink-800 hover:bg-ink-50 text-left">
+                  <a.icon size={16} strokeWidth={1.75} className="text-ink-400" />{a.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
-      {sub && <p className={`text-xs mt-1.5 truncate ${subCor || 'text-ink-400'}`}>{sub}</p>}
-    </button>
+    </>
   )
 
   return (
-    <div className="space-y-6 md:space-y-8">
-      {/* Cabeçalho: data, saudação em serifa e ações */}
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div className="min-w-0">
-          <p className="text-xs text-ink-400 first-letter:uppercase">{now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-          <h1 className="page-title mt-1">{greeting}{firstName ? `, ${firstName}` : ''}</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {role === 'chefe' && (
-            <div className="relative">
-              <button
-                onClick={() => setShowBackupMenu(p => !p)}
-                disabled={backingUp || backingUpDocs}
-                className="btn-ghost text-sm"
-                title="Backup"
-              >
-                <Download size={15} />
-                <span className={backingUp || backingUpDocs ? '' : 'hidden sm:inline'}>{backingUp ? 'Exportando dados...' : backingUpDocs ? docProgress || 'Exportando docs...' : 'Backup'}</span>
-              </button>
-              {showBackupMenu && (
-                <>
-                  <div className="fixed inset-0 z-30" onClick={() => setShowBackupMenu(false)} />
-                  <div className="absolute right-0 top-full mt-1 z-40 w-72 bg-white rounded-xl shadow-lift border border-ink-200 overflow-hidden">
-                    <button onClick={handleBackupData} className="w-full flex items-start gap-3 px-4 py-3 hover:bg-ink-50 transition-colors text-left">
-                      <Database size={16} className="text-ink-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-sm font-medium text-ink-900">Backup do sistema</p>
-                        <p className="text-xs text-ink-400 mt-0.5">Todos os dados em JSON</p>
-                      </div>
-                    </button>
-                    <div className="border-t border-ink-100" />
-                    <button onClick={handleBackupDocs} className="w-full flex items-start gap-3 px-4 py-3 hover:bg-ink-50 transition-colors text-left">
-                      <FolderDown size={16} className="text-ink-400 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <p className="text-sm font-medium text-ink-900">Backup dos documentos</p>
-                        <p className="text-xs text-ink-400 mt-0.5">PDFs, contratos, comprovantes e fotos em ZIP</p>
-                      </div>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-          {/* "+ Novo": os atalhos num lugar só */}
-          <div className="relative">
-            <button onClick={() => setShowNovoMenu(v => !v)} className="btn-primary text-sm">
-              <Plus size={16} />Novo
-            </button>
-            {showNovoMenu && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setShowNovoMenu(false)} />
-                <div className="absolute right-0 top-full mt-1 z-40 w-52 bg-white rounded-xl shadow-lift border border-ink-200 p-1">
-                  {ATALHOS.map(a => (
-                    <button key={a.path} onClick={() => { setShowNovoMenu(false); navigate(a.path) }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm text-ink-800 hover:bg-ink-50 text-left">
-                      <a.icon size={16} className="text-ink-400" />{a.label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={`${greeting}${firstName ? `, ${firstName}` : ''}`}
+        subtitle={dataDeHoje.charAt(0).toUpperCase() + dataDeHoje.slice(1)}
+        actions={acoes}
+      />
 
       {/* Algo não carregou — sem isto o card ficaria em zero sem avisar ninguém */}
       {failedQueries.length > 0 && (
-        <div className="card p-4 border-red-200 bg-red-50 flex items-start gap-3">
-          <FileWarning size={18} className="text-red-600 flex-shrink-0 mt-0.5" />
+        <div className="notice notice-late">
+          <FileWarning size={18} strokeWidth={1.75} className="shrink-0 mt-px" />
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-red-800">
+            <p className="font-semibold">
               {failedQueries.length > 1 ? `${failedQueries.length} informações não carregaram` : '1 informação não carregou'}
             </p>
-            <p className="text-xs text-red-600 mt-0.5">Alguns números abaixo podem estar incompletos. Recarregue a página; se continuar, mande um print deste aviso.</p>
+            <p className="text-[13px] mt-0.5">Alguns números abaixo podem estar incompletos. Recarregue a página; se continuar, mande um print deste aviso.</p>
             <ul className="mt-1.5 space-y-0.5">
-              {failedQueries.map(f => <li key={f} className="text-[11px] text-red-700 font-mono break-words">{f}</li>)}
+              {failedQueries.map(f => <li key={f} className="text-[11px] font-mono break-words">{f}</li>)}
             </ul>
           </div>
-          <button onClick={() => qc.refetchQueries()} className="btn-secondary text-xs flex-shrink-0">Tentar de novo</button>
+          <button onClick={() => qc.refetchQueries()} className="btn-secondary btn-sm shrink-0">Tentar de novo</button>
         </div>
       )}
 
-      {/* Números principais numa faixa só, com linhas finas */}
-      {/* 07/12/2026 (varredura): ficam só os dois números que pedem ação; ativos e banco de talentos estão nas próprias telas */}
-      <div className="card grid grid-cols-2 [&>*:nth-child(2)]:border-l [&>*]:border-ink-100 overflow-hidden">
-        <Kpi rotulo="Em processo" valor={inProcess}
-          sub={(approvedCount ?? 0) > 0 ? `${approvedCount} aprovado${approvedCount! > 1 ? 's' : ''} para alocar` : 'candidatos'}
-          subCor={(approvedCount ?? 0) > 0 ? 'text-primary-700' : undefined}
+      {/* Os dois números que pedem ação, numa faixa só (ativos e banco de talentos estão nas próprias telas) */}
+      <Fatos>
+        <Fato rotulo="Em processo" valor={inProcess}
+          dica={(approvedCount ?? 0) > 0
+            ? <span className="text-primary-700">{approvedCount} aprovado{approvedCount! > 1 ? 's' : ''} para alocar</span>
+            : 'candidatos'}
           onClick={() => navigate('/candidatos')} />
-        <Kpi rotulo="Pendências" valor={pendenciasCount}
-          sub={pendenciasCount === 0 ? 'nada pendente' : [
+        <Fato rotulo="Pendências" valor={pendenciasCount} tom={pendenciasCount > 0 ? 'attention' : 'done'}
+          dica={pendenciasCount === 0 ? 'nada pendente' : [
             pendDocs && `${pendDocs} doc`, pendContratos && `${pendContratos} contrato`, pendExtras && `${pendExtras} extra`,
             pendComprovantes && `${pendComprovantes} comprov.`, pendChat && `${pendChat} chat`,
           ].filter(Boolean).join(' · ')}
-          subCor={pendenciasCount > 0 ? 'text-amber-700' : 'text-green-700'}
           onClick={() => navigate(pendExtras ? '/visitas' : pendChat ? '/chat' : '/colaboradores')} />
-      </div>
+      </Fatos>
 
-      {/* Precisa de atenção + Hoje */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:gap-8 items-start">
-        <section className="lg:col-span-3 min-w-0">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="section-title">
-              Precisa de atenção
-              {atencao.length > 0 && <span className="text-ink-400 font-normal tnum">{atencao.reduce((n, a) => n + (a.filhos?.length || 1), 0)}</span>}
-            </h2>
-            <button onClick={() => setShowPriorityForm(v => !v)} className="btn-ghost text-xs px-2 py-1">
-              <Flag size={13} /> Criar
+      {/* Precisa de atenção (área principal) + Hoje ao lado no computador */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
+        <Cartao className="lg:col-span-3 min-w-0 overflow-hidden" semPadding
+          titulo={<>Precisa de atenção{totalAtencao > 0 && <span className="text-[13px] font-medium text-ink-500 tnum">{totalAtencao}</span>}</>}
+          acao={
+            <button onClick={() => setShowPriorityForm(v => !v)} className="btn-ghost btn-sm max-md:h-10 -mr-2" aria-expanded={showPriorityForm}>
+              <Flag size={14} strokeWidth={1.75} />Criar prioridade
             </button>
-          </div>
-
+          }
+          rodape={atencao.length > 0 && (atencao.length > 7 || resolvedCount > 0) ? (
+            <>
+              {atencao.length > 7
+                ? <button onClick={() => setMostrarTodos(!mostrarTodos)} className="link-action py-2 -my-2">
+                    {mostrarTodos ? 'Mostrar menos' : `Ver mais ${atencao.length - 7}`}
+                  </button>
+                : <span />}
+              {resolvedCount > 0 && (
+                <span>
+                  {resolvedCount} resolvida{resolvedCount > 1 ? 's' : ''} ·{' '}
+                  <button onClick={() => { setResolvedAlerts(new Set()); try { localStorage.removeItem('timein_resolved_alerts') } catch { /* sem armazenamento */ } }}
+                    className="underline underline-offset-2 hover:text-ink-900 py-2 -my-2">limpar</button>
+                </span>
+              )}
+            </>
+          ) : undefined}
+        >
           {showPriorityForm && (
-            <div className="card p-3 space-y-2.5 mb-3">
+            <div className="px-4 md:px-5 py-4 space-y-3 bg-ink-50 border-b border-line">
               <input
-                className="input text-sm"
+                className="input"
                 placeholder="Ex.: ligar para o cliente X sobre a renovação"
                 value={priorityText}
                 autoFocus
@@ -1478,208 +1476,194 @@ export default function Dashboard() {
                 onKeyDown={e => { if (e.key === 'Enter' && priorityText.trim()) addPriority.mutate() }}
               />
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex gap-1.5">
-                  <button onClick={() => setPriorityLevel('amber')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${priorityLevel === 'amber' ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-ink-200 text-ink-500'}`}>
-                    <span className="dot bg-amber-500" />Atenção
+                <div className="segmented max-md:[&>button]:h-10" role="group" aria-label="Nível">
+                  <button type="button" aria-pressed={priorityLevel === 'amber'} onClick={() => setPriorityLevel('amber')}>
+                    <span className="dot dot-attention" />Atenção
                   </button>
-                  <button onClick={() => setPriorityLevel('red')}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${priorityLevel === 'red' ? 'border-red-400 bg-red-50 text-red-800' : 'border-ink-200 text-ink-500'}`}>
-                    <span className="dot bg-red-600" />Crítico
+                  <button type="button" aria-pressed={priorityLevel === 'red'} onClick={() => setPriorityLevel('red')}>
+                    <span className="dot dot-late" />Crítico
                   </button>
                 </div>
-                <div className="flex gap-1.5 ml-auto">
-                  <button onClick={() => { setShowPriorityForm(false); setPriorityText('') }} className="btn-ghost text-xs">Cancelar</button>
-                  <button onClick={() => addPriority.mutate()} disabled={!priorityText.trim() || addPriority.isPending} className="btn-primary text-xs py-1.5">
+                <div className="flex gap-2 ml-auto">
+                  <button onClick={() => { setShowPriorityForm(false); setPriorityText('') }} className="btn-ghost btn-sm max-md:h-11">Cancelar</button>
+                  <button onClick={() => addPriority.mutate()} disabled={!priorityText.trim() || addPriority.isPending} className="btn-primary btn-sm">
                     {addPriority.isPending ? 'Criando...' : 'Criar'}
                   </button>
                 </div>
               </div>
-              <p className="text-xs text-ink-400">Aparece para toda a equipe até alguém concluir.</p>
+              <p className="hint">Aparece para toda a equipe até alguém concluir.</p>
             </div>
           )}
 
           {atencao.length === 0 ? (
-            <div className="card px-4 py-6 flex items-center gap-3">
-              <CheckCircle size={20} className="text-primary-700 shrink-0" strokeWidth={1.75} />
+            <div className="px-4 md:px-5 py-6 flex items-center gap-3">
+              <CheckCircle size={20} strokeWidth={1.75} className="text-primary-700 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-ink-900">Tudo em dia</p>
-                <p className="text-xs text-ink-500">Nenhuma pendência urgente agora{resolvedCount > 0 ? ` · ${resolvedCount} resolvida${resolvedCount > 1 ? 's' : ''} hoje` : ''}.</p>
+                <p className="text-sm font-semibold text-ink-900">Tudo em dia</p>
+                <p className="text-[13px] text-ink-500">Nenhuma pendência urgente agora{resolvedCount > 0 ? ` · ${resolvedCount} resolvida${resolvedCount > 1 ? 's' : ''} hoje` : ''}.</p>
               </div>
             </div>
           ) : (
-            <div className="card divide-y divide-ink-100 overflow-hidden">
+            <ul className="divide-y divide-line-soft">
               {atencaoVisivel.map((a, i) => a.filhos ? (
                 // Grupo (ex.: contratos sem anexo): uma linha; tocar abre os nomes
-                <div key={a.key || i}>
-                  <button onClick={() => setGrupoAberto(grupoAberto === a.key ? null : a.key!)}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50/60">
-                    <span className={`dot ${a.nivel === 'red' ? 'bg-red-600' : 'bg-amber-500'}`} />
-                    <span className="text-sm text-ink-800 flex-1 min-w-0">{a.text}</span>
-                    <ChevronDown size={15} className={`text-ink-400 shrink-0 transition-transform ${grupoAberto === a.key ? 'rotate-180' : ''}`} />
+                <li key={a.key || i}>
+                  <button onClick={() => setGrupoAberto(grupoAberto === a.key ? null : a.key!)} aria-expanded={grupoAberto === a.key}
+                    className="w-full flex items-center gap-3 px-4 md:px-5 py-2 min-h-[48px] text-left hover:bg-ink-50 transition-colors">
+                    <span className={`dot ${a.nivel === 'red' ? 'dot-late' : 'dot-attention'}`} />
+                    <span className="flex-1 min-w-0 text-sm font-medium text-ink-900">{a.text}</span>
+                    <span className="w-8 h-8 max-md:w-10 max-md:h-10 -mr-2 inline-flex items-center justify-center text-ink-400 shrink-0">
+                      <ChevronDown size={16} strokeWidth={1.75} className={`transition-transform ${grupoAberto === a.key ? 'rotate-180' : ''}`} />
+                    </span>
                   </button>
                   {grupoAberto === a.key && (
-                    <div className="pb-2">
+                    <ul className="pb-1.5">
                       {a.filhos.map((f, j) => (
-                        <button key={j} onClick={() => f.path && navigate(f.path)}
-                          className="w-full flex items-center gap-3 pl-9 pr-4 py-1.5 text-left text-sm text-ink-600 hover:text-ink-900 hover:bg-ink-50/60">
-                          <span className="flex-1 min-w-0">{f.text}</span>
-                          <ChevronRight size={14} className="text-ink-300 shrink-0" />
-                        </button>
+                        <li key={j}>
+                          <button onClick={() => f.path && navigate(f.path)}
+                            className="w-full flex items-center gap-3 pl-9 md:pl-10 pr-4 md:pr-5 py-2 min-h-[40px] text-left text-sm text-ink-600 hover:text-ink-900 hover:bg-ink-50 transition-colors">
+                            <span className="flex-1 min-w-0">{f.text}</span>
+                            <ChevronRight size={16} strokeWidth={1.75} className="text-ink-400 shrink-0" />
+                          </button>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   )}
-                </div>
+                </li>
               ) : (
-                <div key={a.key || i} className="flex items-center gap-3 px-4 py-3 group">
-                  <span className={`dot ${a.nivel === 'red' ? 'bg-red-600' : 'bg-amber-500'}`} />
-                  <p className={`text-sm text-ink-800 flex-1 min-w-0 ${a.path ? 'cursor-pointer hover:text-ink-950' : ''}`}
-                    onClick={() => a.path && navigate(a.path)}>{a.text}</p>
-                  <div className="flex items-center gap-0.5 shrink-0">
+                <li key={a.key || i} className="group flex items-center gap-3 px-4 md:px-5 py-1.5 min-h-[48px]">
+                  <span className={`dot ${a.nivel === 'red' ? 'dot-late' : 'dot-attention'}`} />
+                  {a.path
+                    ? <button onClick={() => navigate(a.path!)} className="flex-1 min-w-0 py-1.5 text-left text-sm text-ink-800 hover:text-ink-900">{a.text}</button>
+                    : <p className="flex-1 min-w-0 py-1.5 text-sm text-ink-800">{a.text}</p>}
+                  <div className="flex items-center shrink-0 -mr-2">
                     {a.customId ? (
-                      <button onClick={() => resolvePriority.mutate(a.customId!)} className="p-1.5 rounded-md text-ink-400 hover:text-green-700 hover:bg-green-50 md:opacity-0 md:group-hover:opacity-100 transition-opacity" title="Concluir">
-                        <Check size={15} />
+                      <button onClick={() => resolvePriority.mutate(a.customId!)} className={`${ICONE} ${NO_HOVER} hover:!text-primary-700`} title="Concluir" aria-label="Concluir">
+                        <Check size={16} strokeWidth={1.75} />
                       </button>
                     ) : a.key && (
                       <>
-                        <button onClick={() => resolveAlert(a.key!)} className="p-1.5 rounded-md text-ink-400 hover:text-green-700 hover:bg-green-50 md:opacity-0 md:group-hover:opacity-100 transition-opacity" title="Marcar como resolvido">
-                          <Check size={15} />
+                        <button onClick={() => resolveAlert(a.key!)} className={`${ICONE} ${NO_HOVER} hover:!text-primary-700`} title="Marcar como resolvido" aria-label="Marcar como resolvido">
+                          <Check size={16} strokeWidth={1.75} />
                         </button>
-                        <button onClick={() => dismissAlert(a.key!)} className="p-1.5 rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" title="Dispensar">
-                          <X size={15} />
+                        <button onClick={() => dismissAlert(a.key!)} className={`${ICONE} ${NO_HOVER}`} title="Dispensar" aria-label="Dispensar">
+                          <X size={16} strokeWidth={1.75} />
                         </button>
                       </>
                     )}
+                    {/* No celular o próprio texto abre; a seta fica só no computador */}
                     {a.path && (
-                      <button onClick={() => navigate(a.path!)} className="p-1.5 rounded-md text-ink-300 hover:text-ink-700" aria-label="Abrir">
-                        <ChevronRight size={15} />
+                      <button onClick={() => navigate(a.path!)} className={`${ICONE} max-md:hidden`} aria-label="Abrir">
+                        <ChevronRight size={16} strokeWidth={1.75} />
                       </button>
                     )}
                   </div>
-                </div>
+                </li>
               ))}
-              {atencao.length > 7 && (
-                <button onClick={() => setMostrarTodos(!mostrarTodos)} className="w-full px-4 py-2.5 text-xs font-medium text-ink-500 hover:bg-ink-50 text-left">
-                  {mostrarTodos ? 'Mostrar menos' : `Ver mais ${atencao.length - 7}`}
-                </button>
-              )}
-            </div>
+            </ul>
           )}
-          {resolvedCount > 0 && atencao.length > 0 && (
-            <p className="text-xs text-ink-400 mt-2">
-              {resolvedCount} resolvida{resolvedCount > 1 ? 's' : ''} ·{' '}
-              <button onClick={() => { setResolvedAlerts(new Set()); try { localStorage.removeItem('timein_resolved_alerts') } catch { /* sem armazenamento */ } }}
-                className="underline hover:text-ink-600">limpar</button>
-            </p>
-          )}
-        </section>
+        </Cartao>
 
-        <section className="lg:col-span-2 min-w-0">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="section-title">{hojeEventos.length ? 'Hoje' : 'Próximos compromissos'}</h2>
-            <button onClick={() => navigate('/calendario')} className="text-xs text-ink-500 hover:text-ink-800">Calendário <ChevronRight size={12} className="inline" /></button>
-          </div>
-          <div className="card divide-y divide-ink-100 overflow-hidden">
+        <div className="lg:col-span-2 min-w-0 space-y-5">
+          <Cartao className="overflow-hidden" semPadding
+            titulo={hojeEventos.length ? 'Hoje' : 'Próximos compromissos'}
+            acao={
+              <button onClick={() => navigate('/calendario')} className="btn-ghost btn-sm max-md:h-10 -mr-2">
+                Calendário<ChevronRight size={14} strokeWidth={1.75} />
+              </button>
+            }
+          >
             {proximosEventos.length === 0 ? (
-              <div className="px-4 py-6 text-center">
+              <div className="px-4 md:px-5 py-6 text-center">
                 <p className="text-sm text-ink-500">Nada marcado</p>
-                <button onClick={() => navigate('/agenda/nova')} className="text-xs text-primary-700 font-medium hover:underline mt-1">Agendar compromisso</button>
+                <button onClick={() => navigate('/agenda/nova')} className="link-action mt-1 py-2 -my-1">Agendar compromisso</button>
               </div>
-            ) : proximosEventos.map((i: { id: string; title?: string; candidate?: { full_name: string }; employee?: { full_name: string }; scheduled_at: string; modality?: string; link_or_address?: string }) => {
-              const d = parseLocal(i.scheduled_at) ?? new Date(i.scheduled_at)
-              const eHoje = d.toDateString() === now.toDateString()
-              return (
-                <div key={i.id} className="flex gap-3 px-4 py-3 cursor-pointer hover:bg-ink-50/60" onClick={() => navigate('/agenda')}>
-                  <div className="w-12 shrink-0 text-right">
-                    <p className="text-sm font-medium text-ink-900 tnum">{formatLocalTime(i.scheduled_at)}</p>
-                    {!eHoje && <p className="text-[11px] text-ink-400">{d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '')}</p>}
-                  </div>
-                  <div className="flex-1 min-w-0 border-l border-ink-100 pl-3">
-                    <p className="text-sm text-ink-900 truncate">{i.title || i.candidate?.full_name || 'Compromisso'}</p>
-                    <p className="text-xs text-ink-400 truncate">
-                      {[i.modality, i.employee?.full_name, i.candidate?.full_name].filter(Boolean).join(' · ')}
-                    </p>
-                    {i.link_or_address && (
-                      isMeetingLink(i.link_or_address) ? (
-                        <a href={i.link_or_address} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 mt-1 text-xs font-medium text-primary-700 hover:underline">
-                          <Video size={12} /> Entrar na reunião
-                        </a>
-                      ) : (
-                        <a href={mapsUrl(i.link_or_address)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 mt-1 text-xs text-ink-500 hover:underline max-w-full">
-                          <MapPin size={11} className="flex-shrink-0" /><span className="truncate">{i.link_or_address}</span>
-                        </a>
-                      )
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      </div>
+            ) : (
+              <ul className="divide-y divide-line-soft">
+                {proximosEventos.map((i: { id: string; title?: string; candidate?: { full_name: string }; employee?: { full_name: string }; scheduled_at: string; modality?: string; link_or_address?: string }) => {
+                  const d = parseLocal(i.scheduled_at) ?? new Date(i.scheduled_at)
+                  const eHoje = d.toDateString() === now.toDateString()
+                  return (
+                    <li key={i.id} className="flex gap-3 px-4 md:px-5 py-3 cursor-pointer hover:bg-ink-50 transition-colors" onClick={() => navigate('/agenda')}>
+                      <div className="w-12 shrink-0 text-right">
+                        <p className="stamp stamp-plain text-ink-900 leading-5">{formatLocalTime(i.scheduled_at)}</p>
+                        {!eHoje && <p className="text-[11px] text-ink-500">{d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '')}</p>}
+                      </div>
+                      <div className="flex-1 min-w-0 border-l border-line-soft pl-3">
+                        <p className="text-sm font-medium text-ink-900 truncate">{i.title || i.candidate?.full_name || 'Compromisso'}</p>
+                        <p className="text-xs text-ink-500 truncate">
+                          {[i.modality, i.employee?.full_name, i.candidate?.full_name].filter(Boolean).join(' · ')}
+                        </p>
+                        {i.link_or_address && (
+                          isMeetingLink(i.link_or_address) ? (
+                            <a href={i.link_or_address} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+                              className="link-action inline-flex items-center gap-1 mt-1 text-xs py-1 -my-1">
+                              <Video size={14} strokeWidth={1.75} />Entrar na reunião
+                            </a>
+                          ) : (
+                            <a href={mapsUrl(i.link_or_address)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 mt-1 py-1 -my-1 text-xs text-ink-500 hover:text-ink-900 hover:underline max-w-full">
+                              <MapPin size={14} strokeWidth={1.75} className="shrink-0 text-ink-400" /><span className="truncate">{i.link_or_address}</span>
+                            </a>
+                          )
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Cartao>
 
-      {/* Atividades + Panorama */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:gap-8 items-start">
-        {(myActivities?.length ?? 0) > 0 && (() => {
-          const total = myActivities!.length
-          const feitas = myActivities!.filter(a => (a as { done?: boolean }).done === true).length
-          return (
-            <section className="lg:col-span-3 min-w-0">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="section-title">Minhas atividades de hoje</h2>
-                <span className="text-xs text-ink-400 tnum">{feitas} de {total}</span>
-              </div>
-              <div className="card p-4">
-                <div className="h-1.5 rounded-full bg-ink-100 overflow-hidden mb-3">
-                  <div className="h-1.5 rounded-full bg-primary-600 transition-all duration-500" style={{ width: `${pct(feitas, total)}%` }} />
-                </div>
-                <div className="space-y-0.5">
+          {/* Checklist do dia: recolhe; aberto porque é o que se marca hoje */}
+          {(myActivities?.length ?? 0) > 0 && (() => {
+            const total = myActivities!.length
+            const feitas = myActivities!.filter(a => (a as { done?: boolean }).done === true).length
+            return (
+              <Secao titulo="Minhas atividades de hoje" resumo={<span className="tnum">{feitas} de {total}</span>} aberta semPadding className="overflow-hidden">
+                <ul className="divide-y divide-line-soft">
                   {myActivities!.slice(0, 7).map(a => {
                     const done = (a as { done?: boolean }).done === true
                     return (
-                      <button key={a.id}
-                        onClick={() => toggleActivity.mutate({ id: a.id, done: done ? null : true })}
-                        className="w-full flex items-center gap-2.5 text-sm text-left py-1.5 rounded-md hover:bg-ink-50 px-1 -mx-1">
-                        <span className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-colors ${done ? 'bg-primary-600 border-primary-600' : 'border-ink-300'}`}>
-                          {done && <Check size={11} className="text-white" strokeWidth={3} />}
-                        </span>
-                        <span className={`truncate ${done ? 'text-ink-400 line-through' : 'text-ink-800'}`}>{(a as { activity_name: string }).activity_name}</span>
-                      </button>
+                      <li key={a.id}>
+                        <button onClick={() => toggleActivity.mutate({ id: a.id, done: done ? null : true })} aria-pressed={done}
+                          className="w-full flex items-center gap-3 px-4 md:px-5 py-2.5 min-h-[44px] text-left text-sm hover:bg-ink-50 transition-colors">
+                          <span className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-colors ${done ? 'bg-primary-700 border-primary-700' : 'border-ink-300 bg-white'}`}>
+                            {done && <Check size={11} className="text-white" strokeWidth={3} />}
+                          </span>
+                          <span className={`truncate ${done ? 'text-ink-500 line-through' : 'text-ink-800'}`}>{(a as { activity_name: string }).activity_name}</span>
+                        </button>
+                      </li>
                     )
                   })}
-                  {total > 7 && (
-                    <button onClick={() => navigate('/atividades')} className="text-xs text-ink-500 hover:text-ink-800 pt-1">+{total - 7} atividade(s) · abrir</button>
-                  )}
-                </div>
-              </div>
-            </section>
-          )
-        })()}
+                </ul>
+                {total > 7 && (
+                  <div className="card-foot">
+                    <button onClick={() => navigate('/atividades')} className="link-action py-2 -my-2">+{total - 7} atividade(s) · abrir</button>
+                  </div>
+                )}
+              </Secao>
+            )
+          })()}
 
-        <section className={`${(myActivities?.length ?? 0) > 0 ? 'lg:col-span-2' : 'lg:col-span-5'} min-w-0`}>
-          <button onClick={() => setVerPanorama(v => !v)} className="section-title mb-2 flex items-center gap-1.5 hover:text-ink-700">
-            Panorama <ChevronDown size={15} className={`text-ink-400 transition-transform ${verPanorama ? 'rotate-180' : ''}`} />
-          </button>
-          {verPanorama && <div className="card p-4 space-y-3.5">
-            {panorama.map(p => (
-              <button key={p.rotulo} onClick={() => navigate(p.caminho)} className="w-full grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 items-center text-left group">
-                <span className="text-sm text-ink-600 group-hover:text-ink-900">{p.rotulo}</span>
-                <span className="text-sm font-medium text-ink-900 tnum text-right">{p.valor}</span>
-                <span className="col-span-2 h-1.5 rounded-full bg-ink-100 overflow-hidden">
-                  <span className="block h-1.5 rounded-full bg-ink-500" style={{ width: `${p.p}%` }} />
-                </span>
-              </button>
-            ))}
-            {role === 'chefe' && colaboradoresTotal > 0 && (
-              <p className="text-xs text-ink-400 pt-1 border-t border-ink-100">
-                Vínculos: {colaboradoresPie.map(c => `${c.value} ${c.name.toLowerCase()}`).join(' · ')}
-                {freelasTotal > 0 && <> · {freelaAtuando} em cobertura temporária, {favoritosDisp} favorito{favoritosDisp !== 1 ? 's' : ''} livre{favoritosDisp !== 1 ? 's' : ''}</>}
-              </p>
-            )}
-          </div>}
-        </section>
+          {/* Panorama: secundário, fica recolhido */}
+          <Secao titulo="Panorama">
+            <div>
+              {panorama.map(p => (
+                <button key={p.rotulo} onClick={() => navigate(p.caminho)}
+                  className="leader w-full text-left text-sm first:border-t-0 first:pt-0 hover:text-primary-700 transition-colors">
+                  <span>{p.rotulo}</span><i /><b>{p.valor}</b>
+                </button>
+              ))}
+              {role === 'chefe' && colaboradoresTotal > 0 && (
+                <p className="text-xs text-ink-500 pt-3 border-t border-line-soft">
+                  Vínculos: {colaboradoresPie.map(c => `${c.value} ${c.name.toLowerCase()}`).join(' · ')}
+                  {freelasTotal > 0 && <> · {freelaAtuando} em cobertura temporária, {favoritosDisp} favorito{favoritosDisp !== 1 ? 's' : ''} livre{favoritosDisp !== 1 ? 's' : ''}</>}
+                </p>
+              )}
+            </div>
+          </Secao>
+        </div>
       </div>
 
       {/* Espaço do plano gratuito do Supabase (1 GB de arquivos, 500 MB de banco) */}

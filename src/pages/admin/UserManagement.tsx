@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { getInitials } from '../../lib/utils'
 import { SkeletonRows } from '../../components/ui/Skeleton'
+import { PageHeader, Secao, Pill } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 import { confirmar } from '../../components/ui/ConfirmDialog'
 import SenhaPadraoPortal from './SenhaPadraoPortal'
@@ -84,123 +85,144 @@ export default function UserManagement() {
     else toast.success('Link enviado!')
   }
 
+  const nomePapel = (r: string) => (r === 'contabilidade' ? 'Contabilidade' : r === 'chefe' ? 'Chefe' : 'Recrutador')
+
+  // Repaginação 12/2026: a lista de pessoas é a área principal (tabela que
+  // vira cartões no celular). PIN e senha do portal são configurações de vez em
+  // quando: ficam recolhidas embaixo e só abrem sozinhas se faltar definir.
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <p className="eyebrow mb-1">Administração</p>
-          <h1 className="page-title">Gestão de Usuários</h1>
-        </div>
-        <button onClick={() => setShowNewForm(true)} className="btn-primary text-sm"><Plus size={16} />Novo Usuário</button>
-      </div>
-
-      {/* PIN de exclusão — só o chefe define */}
-      {role === 'chefe' && (
-        <div className="card p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center">
-              <Key size={18} className="text-red-600" />
-            </div>
-            <div>
-              <h3 className="section-title text-base">PIN de Exclusão</h3>
-              <p className="text-xs text-ink-400">
-                {hasDeletePin
-                  ? 'Um PIN já está configurado. Defina abaixo para trocá-lo.'
-                  : 'Nenhum PIN definido ainda. Apagar colaborador ou cliente exige este PIN.'}
-              </p>
-            </div>
-            {hasDeletePin && <span className="badge bg-primary-100 text-primary-700 ml-auto">Ativo</span>}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">Novo PIN (mín. 4 dígitos)</label>
-              <input type="password" inputMode="numeric" className="input" placeholder="••••" value={pinValue} onChange={e => setPinValue(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Confirmar PIN</label>
-              <input type="password" inputMode="numeric" className="input" placeholder="••••" value={pinConfirm} onChange={e => setPinConfirm(e.target.value)} />
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <button className="btn-primary text-sm" disabled={setDeletePin.isPending || !pinValue || !pinConfirm} onClick={() => setDeletePin.mutate()}>
-              {setDeletePin.isPending ? 'Salvando…' : hasDeletePin ? 'Trocar PIN' : 'Definir PIN'}
-            </button>
-            <p className="text-xs text-ink-400">Só você (chefe) consegue definir. Os recrutadores precisam dele para apagar registros.</p>
-          </div>
-        </div>
-      )}
-
-      {/* Senha padrão do portal da nutricionista — só o chefe */}
-      {role === 'chefe' && <SenhaPadraoPortal />}
+    <div className="space-y-5">
+      <PageHeader
+        title="Usuários"
+        actions={<button onClick={() => setShowNewForm(true)} className="btn-primary"><Plus size={16} strokeWidth={1.75} />Novo usuário</button>}
+      />
 
       {showNewForm && (
-        <div className="card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-medium">Novo usuário</h3>
-            <button className="btn-ghost p-1" onClick={() => setShowNewForm(false)}><X size={16} /></button>
+        <section className="card">
+          <div className="card-head">
+            <h2 className="section-title">Novo usuário</h2>
+            <button className="btn-icon -my-1 -mr-2" onClick={() => setShowNewForm(false)} aria-label="Fechar"><X size={16} strokeWidth={1.75} /></button>
           </div>
-          <p className="text-sm text-ink-600">Por segurança, o cadastro aberto do site fica desligado. Para criar uma conta da equipe:</p>
-          <ol className="text-sm text-ink-700 list-decimal pl-5 space-y-1">
-            <li>No Supabase, abra <b>Authentication → Users</b> e clique em <b>Add user → Create new user</b>.</li>
-            <li>Coloque o e-mail e a senha e marque <b>Auto Confirm User</b>.</li>
-            <li>Volte aqui: a pessoa aparece como <b>Bloqueada</b>. Escolha o papel e toque em <b>Liberar</b>.</li>
-          </ol>
-        </div>
+          <div className="p-4 md:p-5 space-y-3">
+            <p className="text-sm text-ink-600">Por segurança, o cadastro aberto do site fica desligado. Para criar uma conta da equipe:</p>
+            <ol className="text-sm text-ink-700 list-decimal pl-5 space-y-1.5">
+              <li>No Supabase, abra <b>Authentication → Users</b> e clique em <b>Add user → Create new user</b>.</li>
+              <li>Coloque o e-mail e a senha e marque <b>Auto Confirm User</b>.</li>
+              <li>Volte aqui: a pessoa aparece como <b>Bloqueada</b>. Escolha o papel e toque em <b>Liberar</b>.</li>
+            </ol>
+          </div>
+        </section>
       )}
 
       {isLoading ? (
         <SkeletonRows count={4} />
       ) : (
-        <div className="card divide-y divide-gray-100">
-          {users?.map(u => {
-            const isCurrent = u.id === currentUser?.id
-            return (
-              <div key={u.id} className={`flex items-center gap-4 px-5 py-4 ${isCurrent ? 'opacity-50' : ''}`}>
-                <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-medium flex-shrink-0">
-                  {getInitials(u.full_name)}
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium">{u.full_name} {isCurrent && <span className="text-xs text-gray-400">(você)</span>}</p>
-                  <p className="text-sm text-gray-500">{u.email}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {editingId === u.id ? (
-                    <>
-                      <select className="input text-sm w-36" value={editRole} onChange={e => setEditRole(e.target.value as 'chefe' | 'recrutador' | 'contabilidade')}>
-                        <option value="recrutador">Recrutador</option>
-                        <option value="chefe">Chefe</option>
-                        <option value="contabilidade">Contabilidade</option>
-                      </select>
-                      <button onClick={() => updateRole.mutate({ id: u.id, role: editRole })} className="btn-ghost p-1 text-green-600"><Check size={16} /></button>
-                      <button onClick={() => setEditingId(null)} className="btn-ghost p-1 text-red-500"><X size={16} /></button>
-                    </>
-                  ) : (
-                    <>
-                      <span className={`badge ${u.role === 'contabilidade' ? 'bg-emerald-100 text-emerald-700' : u.role === 'chefe' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>{u.role === 'contabilidade' ? 'Contabilidade' : u.role === 'chefe' ? 'Chefe' : 'Recrutador'}</span>
-                      {u.acesso_liberado === false && <span className="badge bg-red-100 text-red-700">Bloqueado</span>}
-                      {!isCurrent && u.acesso_liberado !== undefined && (
-                        <button onClick={async () => {
-                          const liberar = u.acesso_liberado === false
-                          if (!liberar && !(await confirmar({ titulo: `Bloquear o acesso de ${u.full_name}?`, texto: 'A pessoa não verá mais nada no sistema até ser liberada de novo.', confirmar: 'Bloquear' }))) return
-                          mudarAcesso.mutate({ id: u.id, liberar })
-                        }} className={`btn-ghost px-2 py-1 text-xs ${u.acesso_liberado === false ? 'text-emerald-700' : 'text-red-600'}`}>
-                          {u.acesso_liberado === false ? 'Liberar' : 'Bloquear'}
-                        </button>
+        <div className="card overflow-hidden">
+          <table className="rtable">
+            <thead>
+              <tr>
+                <th>Pessoa</th>
+                <th>Papel</th>
+                <th className="actions"><span className="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {users?.map(u => {
+                const isCurrent = u.id === currentUser?.id
+                const bloqueado = u.acesso_liberado === false
+                return (
+                  <tr key={u.id} className={isCurrent ? 'row-muted' : undefined}>
+                    <td>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-full bg-ink-100 flex items-center justify-center text-[13px] font-semibold text-ink-600 shrink-0">
+                          {getInitials(u.full_name)}
+                        </span>
+                        <span className="min-w-0 text-left">
+                          <span className="block font-semibold text-ink-900 truncate">
+                            {u.full_name} {isCurrent && <span className="text-xs font-normal text-ink-400">(você)</span>}
+                          </span>
+                          <span className="block text-[13px] font-normal text-ink-500 truncate">{u.email}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td data-label="Papel">
+                      {editingId === u.id ? (
+                        <div className="flex items-center gap-1">
+                          <select className="input text-sm w-40" aria-label="Papel" value={editRole} onChange={e => setEditRole(e.target.value as 'chefe' | 'recrutador' | 'contabilidade')}>
+                            <option value="recrutador">Recrutador</option>
+                            <option value="chefe">Chefe</option>
+                            <option value="contabilidade">Contabilidade</option>
+                          </select>
+                          <button onClick={() => updateRole.mutate({ id: u.id, role: editRole })} className="btn-icon text-primary-700" aria-label="Salvar papel"><Check size={16} strokeWidth={1.75} /></button>
+                          <button onClick={() => setEditingId(null)} className="btn-icon" aria-label="Cancelar"><X size={16} strokeWidth={1.75} /></button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex flex-wrap items-center justify-end md:justify-start gap-x-3 gap-y-1">
+                          <span className="text-ink-700">{nomePapel(u.role)}</span>
+                          {bloqueado && <Pill tom="attention">Bloqueado</Pill>}
+                        </span>
                       )}
-                      {!isCurrent && (
-                        <>
-                          <button onClick={() => { setEditingId(u.id); setEditRole(u.role) }} className="btn-ghost p-2"><Edit size={14} /></button>
-                          <button onClick={() => resetPassword(u.email)} className="btn-ghost p-2"><Key size={14} /></button>
-                        </>
+                    </td>
+                    <td className="actions">
+                      {editingId !== u.id && !isCurrent && (
+                        <div className="flex items-center justify-end gap-1 ml-auto">
+                          {u.acesso_liberado !== undefined && (
+                            <button onClick={async () => {
+                              const liberar = u.acesso_liberado === false
+                              if (!liberar && !(await confirmar({ titulo: `Bloquear o acesso de ${u.full_name}?`, texto: 'A pessoa não verá mais nada no sistema até ser liberada de novo.', confirmar: 'Bloquear' }))) return
+                              mudarAcesso.mutate({ id: u.id, liberar })
+                            }} className={bloqueado ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'}>
+                              {bloqueado ? 'Liberar' : 'Bloquear'}
+                            </button>
+                          )}
+                          <button onClick={() => { setEditingId(u.id); setEditRole(u.role) }} className="btn-icon" aria-label="Mudar papel" title="Mudar papel"><Edit size={16} strokeWidth={1.75} /></button>
+                          <button onClick={() => resetPassword(u.email)} className="btn-icon" aria-label="Enviar link de redefinição de senha" title="Enviar link de redefinição de senha"><Key size={16} strokeWidth={1.75} /></button>
+                        </div>
                       )}
-                    </>
-                  )}
-                </div>
-              </div>
-            )
-          })}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
+
+      {/* PIN de exclusão — só o chefe define */}
+      {role === 'chefe' && (
+        <Secao
+          titulo={<span className="inline-flex items-center gap-2"><Key size={16} strokeWidth={1.75} className="text-ink-400" />PIN de exclusão</span>}
+          resumo={hasDeletePin === undefined ? null : hasDeletePin ? <Pill tom="done">Ativo</Pill> : <Pill tom="attention">Não definido</Pill>}
+          aberta={hasDeletePin === false}
+        >
+          <div className="space-y-4">
+            <p className="text-[13px] text-ink-500">
+              {hasDeletePin
+                ? 'Um PIN já está configurado. Defina abaixo para trocá-lo.'
+                : 'Nenhum PIN definido ainda. Apagar colaborador ou cliente exige este PIN.'}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label" htmlFor="pin-novo">Novo PIN (mín. 4 dígitos)</label>
+                <input id="pin-novo" type="password" inputMode="numeric" className="input" placeholder="••••" value={pinValue} onChange={e => setPinValue(e.target.value)} />
+              </div>
+              <div>
+                <label className="label" htmlFor="pin-confirma">Confirmar PIN</label>
+                <input id="pin-confirma" type="password" inputMode="numeric" className="input" placeholder="••••" value={pinConfirm} onChange={e => setPinConfirm(e.target.value)} />
+              </div>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+              <p className="text-xs text-ink-500">Só você (chefe) consegue definir. Os recrutadores precisam dele para apagar registros.</p>
+              <button className="btn-primary shrink-0" disabled={setDeletePin.isPending || !pinValue || !pinConfirm} onClick={() => setDeletePin.mutate()}>
+                {setDeletePin.isPending ? 'Salvando…' : hasDeletePin ? 'Trocar PIN' : 'Definir PIN'}
+              </button>
+            </div>
+          </div>
+        </Secao>
+      )}
+
+      {/* Senha padrão do portal da nutricionista — só o chefe */}
+      {role === 'chefe' && <SenhaPadraoPortal />}
     </div>
   )
 }

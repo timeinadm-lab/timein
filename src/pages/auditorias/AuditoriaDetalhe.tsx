@@ -10,6 +10,8 @@ import { confirmar } from '../../components/ui/ConfirmDialog'
 import { comprimirImagem, miniaturaJpeg, extensaoDoArquivo } from '../../lib/imagem'
 import { resumoAuditoria, corDaFaixa } from '../../lib/auditoria'
 import type { Faixa, Resposta } from '../../lib/auditoria'
+import { PageHeader, Fatos, Fato, Secao, Pill, Segmentos } from '../../components/ui/kit'
+import { SkeletonDetail } from '../../components/ui/Skeleton'
 
 type Auditoria = {
   id: string; titulo: string; faixas: Faixa[]; client_id: string | null; unidade: string | null; concessionaria: string | null
@@ -141,45 +143,50 @@ export default function AuditoriaDetalhe() {
     } finally { setGerando(false) }
   }
 
-  if (error) return <div className="card p-4 border-red-200 bg-red-50 text-sm text-red-700">Não carregou: {(error as Error).message}</div>
-  if (isLoading || !aud) return <p className="text-sm text-ink-500">Carregando…</p>
+  if (error) return <div className="notice notice-late" role="alert">Não carregou: {(error as Error).message}</div>
+  if (isLoading || !aud) return <SkeletonDetail />
 
   const visiveis = itens.filter(i => filtro === 'todas' || (filtro === 'pendentes' ? !i.resposta || faltaFoto(i) : i.resposta === 'NC'))
   const cor = corDaFaixa(resumo.classificacao?.rotulo, aud.faixas)
   const respondidas = resumo.total - resumo.pendentes
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-5 pb-24">
       {/* Cabeçalho */}
-      <div className="card p-4 space-y-3">
-        <div className="flex items-start gap-2">
-          <button onClick={() => navigate('/auditorias')} className="btn-ghost p-2 -ml-2" aria-label="Voltar"><ChevronLeft size={18} /></button>
-          <div className="flex-1 min-w-0">
-            <p className="text-lg font-semibold text-ink-900 leading-tight">{[aud.client?.name, aud.unidade].filter(Boolean).join(' · ') || aud.titulo}</p>
-            <p className="text-xs text-ink-500">{[aud.titulo, aud.concessionaria, aud.auditor_nome, formatDate(aud.data)].filter(Boolean).join(' · ')}</p>
-            {aud.origem === 'portal' && <p className="text-[11px] text-primary-800 mt-0.5">Feita pelo portal da nutricionista</p>}
-          </div>
-          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${finalizada ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>{finalizada ? 'Finalizada' : 'Em andamento'}</span>
+      <PageHeader
+        voltar={<button onClick={() => navigate('/auditorias')} className="btn-ghost btn-sm -ml-2.5"><ChevronLeft size={16} strokeWidth={1.75} />Auditorias</button>}
+        title={[aud.client?.name, aud.unidade].filter(Boolean).join(' · ') || aud.titulo}
+        subtitle={<>
+          {[aud.titulo, aud.concessionaria, aud.auditor_nome, formatDate(aud.data)].filter(Boolean).join(' · ')}
+          {aud.origem === 'portal' && <span className="block text-xs">Feita pelo portal da nutricionista</span>}
+        </>}
+        actions={finalizada ? <Pill tom="done">Finalizada</Pill> : <Pill tom="attention">Em andamento</Pill>}
+      />
+
+      {/* A cor da nota é a da faixa do checklist (classificação combinada com o cliente) */}
+      <Fatos>
+        <Fato rotulo="Nota (com peso)"
+          valor={<span style={{ color: resumo.nota == null ? undefined : `rgb(${cor.join(',')})` }}>{resumo.nota == null ? '–' : `${resumo.nota}%`}</span>}
+          dica={resumo.classificacao?.rotulo || 'responda as perguntas'} />
+        {resumo.grupos.map(g => (
+          <Fato key={g.grupo} tom={g.ncPct ? 'late' : undefined}
+            rotulo={`${g.grupo}${g.peso != null ? ` · peso ${String(g.peso).replace('.', ',')}` : ''}`}
+            valor={g.ncPct == null ? '–' : `${Math.round(g.ncPct)}%`}
+            dica={`não conforme · ${g.erros} de ${g.contam}${g.pendentes ? ` (${g.pendentes} sem resposta)` : ''}`} />
+        ))}
+      </Fatos>
+
+      <div>
+        <div className="mb-1.5 flex flex-wrap justify-between gap-x-3 text-xs text-ink-500">
+          <span><b className="tnum font-semibold text-ink-900">{respondidas}</b> de {resumo.total} respondidas</span>
+          <span className="tnum">{resumo.conformes} C · {resumo.naoConformes} NC · {resumo.na} N/A</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div className="rounded-xl border border-ink-100 px-3 py-2 col-span-2 sm:col-span-1">
-            <p className="text-[11px] text-ink-500">Nota (com peso)</p>
-            <p className="text-2xl font-semibold tnum" style={{ color: resumo.nota == null ? undefined : `rgb(${cor.join(',')})` }}>{resumo.nota == null ? '–' : `${resumo.nota}%`}</p>
-            <p className="text-[11px] text-ink-500">{resumo.classificacao?.rotulo || 'responda as perguntas'}</p>
-          </div>
-          {resumo.grupos.map(g => (
-            <div key={g.grupo} className="rounded-xl border border-ink-100 px-3 py-2">
-              <p className="text-[11px] text-ink-500 truncate">{g.grupo}{g.peso != null ? ` · peso ${String(g.peso).replace('.', ',')}` : ''}</p>
-              <p className="text-2xl font-semibold tnum text-red-600">{g.ncPct == null ? '–' : `${Math.round(g.ncPct)}%`}</p>
-              <p className="text-[11px] text-ink-500">não conforme · {g.erros} de {g.contam}{g.pendentes ? ` (${g.pendentes} sem resposta)` : ''}</p>
-            </div>
-          ))}
-        </div>
-        <div>
-          <div className="flex justify-between text-[11px] text-ink-500 mb-1"><span>{respondidas} de {resumo.total} respondidas</span><span>{resumo.conformes} C · {resumo.naoConformes} NC · {resumo.na} N/A</span></div>
-          <div className="h-2 bg-ink-100 rounded-full overflow-hidden"><div className="h-2 bg-primary-600 rounded-full" style={{ width: `${resumo.total ? (100 * respondidas) / resumo.total : 0}%` }} /></div>
-        </div>
-        {/* Tudo do cabeçalho do relatório é editável (pedido de 05/10/2026). Salva ao sair do campo. */}
+        <div className="h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-1.5 rounded-full bg-primary-600" style={{ width: `${resumo.total ? (100 * respondidas) / resumo.total : 0}%` }} /></div>
+      </div>
+
+      {/* Tudo do cabeçalho do relatório é editável (pedido de 05/10/2026). Salva ao sair do campo. */}
+      <Secao titulo="Dados do relatório">
+        <div className="space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="col-span-2 sm:col-span-4"><label className="label text-xs">Título do relatório <span className="text-ink-400 font-normal">— também é o nome do PDF</span></label>
             <input className="input text-sm font-medium" disabled={finalizada} defaultValue={aud.titulo}
@@ -207,35 +214,36 @@ export default function AuditoriaDetalhe() {
           <label className="label text-xs">Observações gerais <span className="text-ink-400 font-normal">— saem no relatório</span></label>
           <textarea className="input text-sm" rows={2} disabled={finalizada} defaultValue={aud.observacoes || ''} onBlur={e => e.target.value !== (aud.observacoes || '') && salvarAud({ observacoes: e.target.value.trim() || null })} />
         </div>
-      </div>
+        </div>
+      </Secao>
 
       {/* Filtro */}
-      <div className="flex gap-1 p-1 rounded-xl bg-ink-100/70 w-fit">
-        {([['todas', `Todas (${resumo.total})`], ['pendentes', `Pendentes (${resumo.pendentes + semFoto})`], ['nc', `Não conformes (${resumo.naoConformes})`]] as const).map(([k, t]) => (
-          <button key={k} onClick={() => setFiltro(k)} className={`px-3 h-9 rounded-lg text-xs sm:text-sm font-medium ${filtro === k ? 'bg-white shadow-sm text-ink-900' : 'text-ink-500'}`}>{t}</button>
-        ))}
-      </div>
+      <Segmentos<Filtro> rotulo="Filtrar perguntas" valor={filtro} onChange={setFiltro} opcoes={[
+        { valor: 'todas', rotulo: 'Todas', contagem: resumo.total },
+        { valor: 'pendentes', rotulo: 'Pendentes', contagem: resumo.pendentes + semFoto },
+        { valor: 'nc', rotulo: 'Não conformes', contagem: resumo.naoConformes },
+      ]} />
 
       {/* Perguntas na ordem do checklist, por seção */}
-      {visiveis.length === 0 ? <div className="card p-6 text-center text-sm text-ink-500">Nada aqui.</div> : (
-        <div className="space-y-3">
+      {visiveis.length === 0 ? <div className="card empty-state"><p className="empty-title">Nada aqui.</p></div> : (
+        <div className="space-y-5">
           {porSecao(visiveis).map(({ secao, lista }, k) => (
-            <div key={secao + k} className="card overflow-hidden">
-              <div className="px-4 py-2.5 bg-primary-900 text-white text-sm font-semibold">{secao}</div>
-              <div className="divide-y divide-ink-100">
+            <section key={secao + k} className="card overflow-hidden">
+              <h2 className="th !h-auto whitespace-normal py-2.5">{secao}</h2>
+              <div className="divide-y divide-line-soft">
                 {lista.map(it => <Pergunta key={it.id} it={it} audId={id} bloqueada={finalizada} salvar={m => salvarItem(it.id, m)} />)}
               </div>
-            </div>
+            </section>
           ))}
         </div>
       )}
 
       {/* Ações fixas no rodapé */}
-      <div className="fixed bottom-0 inset-x-0 lg:left-auto lg:right-0 lg:w-[calc(100%-16rem)] bg-white/95 backdrop-blur border-t border-ink-200 px-4 py-3 flex gap-2 justify-end z-30" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-        {!finalizada && <button className="btn-ghost text-sm text-red-600 mr-auto" onClick={excluir}><Trash2 size={15} />Excluir</button>}
-        {finalizada && <button className="btn-secondary text-sm mr-auto" onClick={reabrir}><RotateCcw size={15} />Reabrir</button>}
-        <button className="btn-secondary text-sm" disabled={gerando} onClick={baixarPdf}><FileDown size={15} />{gerando ? 'Gerando…' : finalizada ? 'Relatório PDF' : <><span className="sm:hidden">Prévia</span><span className="hidden sm:inline">Prévia do PDF</span></>}</button>
-        {!finalizada && <button className="btn-primary text-sm" onClick={finalizar}><CheckCircle2 size={15} />Finalizar</button>}
+      <div className="fixed bottom-0 inset-x-0 lg:left-auto lg:right-0 lg:w-[calc(100%-16rem)] bg-white/95 backdrop-blur border-t border-line px-4 py-3 flex gap-2 justify-end z-30" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+        {!finalizada && <button className="btn-ghost text-red-700 hover:!bg-red-50 hover:!text-red-700 mr-auto" onClick={excluir}><Trash2 size={16} strokeWidth={1.75} />Excluir</button>}
+        {finalizada && <button className="btn-secondary mr-auto" onClick={reabrir}><RotateCcw size={16} strokeWidth={1.75} />Reabrir</button>}
+        <button className="btn-secondary" disabled={gerando} onClick={baixarPdf}><FileDown size={16} strokeWidth={1.75} />{gerando ? 'Gerando…' : finalizada ? 'Relatório PDF' : <><span className="sm:hidden">Prévia</span><span className="hidden sm:inline">Prévia do PDF</span></>}</button>
+        {!finalizada && <button className="btn-primary" onClick={finalizar}><CheckCircle2 size={16} strokeWidth={1.75} />Finalizar</button>}
       </div>
     </div>
   )
@@ -283,11 +291,11 @@ function Pergunta({ it, audId, bloqueada, salvar }: { it: Item; audId: string; b
   }
 
   return (
-    <div className={`px-4 py-3 space-y-2 ${nc ? 'bg-red-50/50' : ''}`}>
-      <p className="text-sm text-ink-900 leading-snug">{it.texto} <span className="text-[11px] font-medium text-ink-400 whitespace-nowrap">(peso {String(it.peso).replace('.', ',')})</span></p>
+    <div className={`px-4 py-3 space-y-2 md:px-5 ${nc ? 'bg-red-50/60' : ''}`}>
+      <p className="text-sm text-ink-900 leading-snug">{it.texto} <span className="text-xs font-medium text-ink-500 whitespace-nowrap">(peso {String(it.peso).replace('.', ',')})</span></p>
       {it.foto_obrigatoria && (
-        <p className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${faltaFoto(it) ? 'bg-red-100 text-red-700' : it.fotos.length ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-800'}`}>
-          <Camera size={12} />{it.fotos.length ? 'Foto obrigatória · ok' : faltaFoto(it) ? 'Foto obrigatória: anexe a foto' : 'Foto obrigatória'}
+        <p className={`inline-flex items-center gap-1.5 text-xs font-medium ${faltaFoto(it) ? 'text-red-700' : it.fotos.length ? 'text-primary-700' : 'text-amber-700'}`}>
+          <Camera size={14} strokeWidth={1.75} />{it.fotos.length ? 'Foto obrigatória · ok' : faltaFoto(it) ? 'Foto obrigatória: anexe a foto' : 'Foto obrigatória'}
         </p>
       )}
       <div className="flex items-center gap-2 flex-wrap">
@@ -304,11 +312,11 @@ function Pergunta({ it, audId, bloqueada, salvar }: { it: Item; audId: string; b
         })}
         {!bloqueada && (
           <>
-            <button type="button" className={`h-10 px-3 rounded-lg border text-xs inline-flex items-center gap-1 ${obsAberta ? 'border-primary-300 text-primary-800' : 'border-ink-200 text-ink-500'}`} onClick={() => setObsAberta(v => !v)}>
-              <MessageSquare size={15} /><span className="hidden sm:inline">Obs.</span>
+            <button type="button" aria-label="Observação" aria-expanded={obsAberta} className={`h-10 px-3 rounded-lg border text-xs inline-flex items-center gap-1 ${obsAberta ? 'border-primary-300 text-primary-800' : 'border-ink-200 text-ink-500'}`} onClick={() => setObsAberta(v => !v)}>
+              <MessageSquare size={16} strokeWidth={1.75} /><span className="hidden sm:inline">Obs.</span>
             </button>
-            <button type="button" disabled={enviando} className={`h-10 px-3 rounded-lg border text-xs inline-flex items-center gap-1 ${faltaFoto(it) ? 'border-red-400 text-red-700 bg-red-50' : 'border-ink-200 text-ink-500'}`} onClick={() => arquivoRef.current?.click()}>
-              <Camera size={15} />{enviando ? 'Enviando…' : it.fotos.length ? <span className="font-semibold">{it.fotos.length}</span> : <span className="hidden sm:inline">Foto</span>}
+            <button type="button" disabled={enviando} aria-label={it.fotos.length ? `Fotos (${it.fotos.length})` : 'Foto'} className={`h-10 px-3 rounded-lg border text-xs inline-flex items-center gap-1 ${faltaFoto(it) ? 'border-red-400 text-red-700 bg-red-50' : 'border-ink-200 text-ink-500'}`} onClick={() => arquivoRef.current?.click()}>
+              <Camera size={16} strokeWidth={1.75} />{enviando ? 'Enviando…' : it.fotos.length ? <span className="font-semibold">{it.fotos.length}</span> : <span className="hidden sm:inline">Foto</span>}
             </button>
             <input ref={arquivoRef} type="file" accept="image/*" multiple className="hidden" onChange={e => addFotos(e.target.files)} />
           </>

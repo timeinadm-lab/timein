@@ -6,35 +6,12 @@ import type { DropResult } from '@hello-pangea/dnd'
 import { ArrowLeft } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { PIPELINE_STAGES, hojeISO } from '../../lib/utils'
+import { PageHeader } from '../../components/ui/kit'
 import toast from 'react-hot-toast'
 
-const STAGE_COLORS: Record<string, string> = {
-  'Banco': 'bg-ink-100/60 border-ink-200',
-  'Em Avaliação': 'bg-ink-100/60 border-ink-200',
-  'Contato Feito': 'bg-ink-100/60 border-ink-200',
-  'Entrevista Agendada': 'bg-ink-100/60 border-ink-200',
-  'Aprovado': 'bg-ink-100/60 border-ink-200',
-  'Em Processo de Contratação': 'bg-ink-100/60 border-ink-200',
-  'Contratado': 'bg-ink-100/60 border-ink-200',
-  'Não tem interesse': 'bg-ink-100/60 border-ink-200',
-  'Está trabalhando': 'bg-ink-100/60 border-ink-200',
-  'Reprovado': 'bg-ink-100/60 border-ink-200',
-  'Inativo': 'bg-ink-100/60 border-ink-200',
-}
-
-const CARD_ACCENT: Record<string, string> = {
-  'Banco': 'border-l-gray-400',
-  'Em Avaliação': 'border-l-purple-400',
-  'Contato Feito': 'border-l-blue-400',
-  'Entrevista Agendada': 'border-l-orange-400',
-  'Aprovado': 'border-l-green-500',
-  'Em Processo de Contratação': 'border-l-blue-600',
-  'Contratado': 'border-l-green-600',
-  'Não tem interesse': 'border-l-amber-400',
-  'Está trabalhando': 'border-l-cyan-400',
-  'Reprovado': 'border-l-red-400',
-  'Inativo': 'border-l-gray-500',
-}
+// Repaginação 12/2026 (DESIGN.md): colunas neutras com rótulo + contagem e
+// cartões brancos de borda fina. Saíram o fundo por etapa e a barra colorida
+// de um lado do cartão (cor decorativa; a etapa já é o nome da coluna).
 
 export default function CandidateKanban() {
   const navigate = useNavigate()
@@ -105,7 +82,7 @@ export default function CandidateKanban() {
     const candidate = candidates?.find(c => c.id === draggableId)
     if (!candidate || candidate.pipeline_stage === newStage) return
     if (['Em Processo de Contratação', 'Contratado'].includes(newStage)) {
-      toast('Este estágio é atualizado automaticamente', { icon: 'ℹ️' })
+      toast('Este estágio é atualizado automaticamente')
       return
     }
     if (newStage === 'Reprovado') { setRejectModal({ id: draggableId, stage: newStage }); return }
@@ -115,54 +92,52 @@ export default function CandidateKanban() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate('/candidatos')} className="btn-ghost p-2"><ArrowLeft size={18} /></button>
-        <h1 className="page-title-sm">Quadro de candidatos</h1>
-        <span className="text-sm text-gray-500">({candidates?.length ?? 0} candidatos)</span>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        voltar={<button onClick={() => navigate('/candidatos')} className="btn-ghost btn-sm -ml-2.5 max-md:h-10"><ArrowLeft size={16} strokeWidth={1.75} />Candidatos</button>}
+        title="Quadro de candidatos"
+        subtitle={candidates ? <span className="tnum">{candidates.length.toLocaleString('pt-BR')} candidatos</span> : undefined}
+      />
 
-      <div className="overflow-x-auto pb-4">
+      <div className="overflow-x-auto pb-4 -mx-4 px-4 md:mx-0 md:px-0">
         <DragDropContext onDragEnd={onDragEnd}>
-          <div className="flex gap-3" style={{ minWidth: `${PIPELINE_STAGES.length * 220}px` }}>
+          <div className="flex gap-3" style={{ minWidth: `${PIPELINE_STAGES.length * 236}px` }}>
             {PIPELINE_STAGES.map(stage => (
-              <div key={stage} className="flex-shrink-0 w-52">
-                <div className={`rounded-xl border p-3 ${STAGE_COLORS[stage] || 'bg-gray-50 border-gray-200'}`}>
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-xs font-semibold text-gray-700 truncate">{stage}</h3>
-                    <span className="text-xs text-gray-500 bg-white rounded-full px-1.5 py-0.5">{grouped[stage]?.length ?? 0}</span>
-                  </div>
-                  <Droppable droppableId={stage}>
-                    {(provided, snapshot) => (
-                      <div
-                        ref={provided.innerRef}
-                        {...provided.droppableProps}
-                        className={`min-h-20 space-y-2 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-white/60' : ''}`}
-                      >
-                        {grouped[stage]?.map((c, index) => (
-                          <Draggable key={c.id} draggableId={c.id} index={index}
-                            isDragDisabled={['Em Processo de Contratação', 'Contratado'].includes(stage)}>
-                            {(prov) => (
-                              <div
-                                ref={prov.innerRef}
-                                {...prov.draggableProps}
-                                {...prov.dragHandleProps}
-                                className={`bg-white rounded-lg p-3 shadow-sm border-l-4 cursor-pointer hover:shadow-md ${CARD_ACCENT[stage] || 'border-l-gray-300'}`}
-                                onClick={() => navigate(`/candidatos/${c.id}`)}
-                              >
-                                <p className="text-xs font-medium text-gray-900 line-clamp-2">{c.full_name}</p>
-                                <p className="text-xs text-gray-400 mt-0.5">{c.city || '-'}</p>
-                                {c.formation && <p className="text-xs text-gray-400">{c.formation}</p>}
-                              </div>
-                            )}
-                          </Draggable>
-                        ))}
-                        {provided.placeholder}
-                      </div>
-                    )}
-                  </Droppable>
-                </div>
-              </div>
+              <section key={stage} className="flex-shrink-0 w-56 rounded-xl border border-line bg-ink-50 p-2" aria-label={stage}>
+                <header className="flex items-center justify-between gap-2 px-1.5 pt-1 pb-2">
+                  <h3 className="lbl truncate">{stage}</h3>
+                  <span className="font-mono text-[11.5px] text-ink-500 tnum">{grouped[stage]?.length ?? 0}</span>
+                </header>
+                <Droppable droppableId={stage}>
+                  {(provided, snapshot) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.droppableProps}
+                      className={`min-h-20 space-y-2 rounded-lg transition-colors ${snapshot.isDraggingOver ? 'bg-primary-50' : ''}`}
+                    >
+                      {grouped[stage]?.map((c, index) => (
+                        <Draggable key={c.id} draggableId={c.id} index={index}
+                          isDragDisabled={['Em Processo de Contratação', 'Contratado'].includes(stage)}>
+                          {(prov, snap) => (
+                            <div
+                              ref={prov.innerRef}
+                              {...prov.draggableProps}
+                              {...prov.dragHandleProps}
+                              className={`bg-white rounded-lg border p-3 cursor-pointer transition-colors hover:border-line-strong ${snap.isDragging ? 'border-line-strong shadow-lift' : 'border-line'}`}
+                              onClick={() => navigate(`/candidatos/${c.id}`)}
+                            >
+                              <p className="text-[13px] leading-[18px] font-medium text-ink-900 line-clamp-2">{c.full_name}</p>
+                              <p className="text-xs text-ink-500 mt-1 truncate">{c.city || '-'}</p>
+                              {c.formation && <p className="text-xs text-ink-500 truncate">{c.formation}</p>}
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </section>
             ))}
           </div>
         </DragDropContext>
@@ -172,11 +147,14 @@ export default function CandidateKanban() {
       {rejectModal && (
         <div className="modal-overlay">
           <div className="modal-box max-w-sm space-y-4">
-            <h3 className="font-semibold">{rejectModal.stage === 'Reprovado' ? 'Registrar Reprovação' : 'Registrar Inativação'}</h3>
-            <p className="text-sm text-gray-500">Informe o motivo:</p>
-            <textarea className="input" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Motivo..." autoFocus />
-            <div className="flex gap-3">
-              <button className="btn-primary flex-1" disabled={!reason} onClick={() => {
+            <h3 className="section-title">{rejectModal.stage === 'Reprovado' ? 'Registrar reprovação' : 'Registrar inativação'}</h3>
+            <div>
+              <label className="label" htmlFor="kanban-motivo">Motivo</label>
+              <textarea id="kanban-motivo" className="input" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Motivo..." autoFocus />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => { setRejectModal(null); setReason('') }}>Cancelar</button>
+              <button className="btn-primary" disabled={!reason} onClick={() => {
                 updateStage.mutate({
                   id: rejectModal.id, stage: rejectModal.stage,
                   reason: rejectModal.stage === 'Reprovado' ? reason : undefined,
@@ -184,7 +162,6 @@ export default function CandidateKanban() {
                 })
                 setRejectModal(null); setReason('')
               }}>Confirmar</button>
-              <button className="btn-secondary" onClick={() => { setRejectModal(null); setReason('') }}>Cancelar</button>
             </div>
           </div>
         </div>
@@ -194,9 +171,9 @@ export default function CandidateKanban() {
       {interviewModal && (
         <div className="modal-overlay">
           <div className="modal-box max-w-md space-y-4">
-            <h3 className="font-semibold">Agendar Entrevista</h3>
+            <h3 className="section-title">Agendar entrevista</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="col-span-2"><label className="label">Data e Hora *</label><input className="input" type="datetime-local" value={interviewForm.scheduled_at} onChange={e => setInterviewForm(p => ({ ...p, scheduled_at: e.target.value }))} /></div>
+              <div className="sm:col-span-2"><label className="label">Data e Hora *</label><input className="input" type="datetime-local" value={interviewForm.scheduled_at} onChange={e => setInterviewForm(p => ({ ...p, scheduled_at: e.target.value }))} /></div>
               <div>
                 <label className="label">Duração</label>
                 <select className="input" value={interviewForm.duration_min} onChange={e => setInterviewForm(p => ({ ...p, duration_min: e.target.value }))}>
@@ -209,13 +186,13 @@ export default function CandidateKanban() {
                   <option>Online</option><option>Presencial</option><option>Telefone</option>
                 </select>
               </div>
-              <div className="col-span-2"><label className="label">Link / Endereço</label><input className="input" value={interviewForm.link_or_address} onChange={e => setInterviewForm(p => ({ ...p, link_or_address: e.target.value }))} /></div>
+              <div className="sm:col-span-2"><label className="label">Link / Endereço</label><input className="input" value={interviewForm.link_or_address} onChange={e => setInterviewForm(p => ({ ...p, link_or_address: e.target.value }))} /></div>
             </div>
-            <div className="flex gap-3">
-              <button className="btn-primary flex-1" disabled={!interviewForm.scheduled_at || createInterview.isPending} onClick={() => createInterview.mutate(interviewModal.id)}>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setInterviewModal(null)}>Cancelar</button>
+              <button className="btn-primary" disabled={!interviewForm.scheduled_at || createInterview.isPending} onClick={() => createInterview.mutate(interviewModal.id)}>
                 Agendar
               </button>
-              <button className="btn-secondary" onClick={() => setInterviewModal(null)}>Cancelar</button>
             </div>
           </div>
         </div>

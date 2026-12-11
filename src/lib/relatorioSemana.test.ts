@@ -117,7 +117,7 @@ ok(prox.map(l => l.celulas.pessoa.texto).join(',') === 'G,A,B,C', 'próximos 40 
 ok(prox[1].tom === 'today' && prox[2].tom === 'attention' && prox[3].tom === undefined, 'nesta semana / até 10 dias / acompanhar')
 ok(prox[0].tom === 'muted' && prox[0].celulas.situacao.texto === 'Encerramento já registrado', 'encerramento já registrado fica cinza')
 ok(prox[1].celulas.quando.texto === 'em 2 dias' && prox[2].celulas.quando.texto === 'em 8 dias', 'quanto falta')
-ok(sec(fc, 'passados')!.linhas.map(l => l.celulas.pessoa.texto).join(',') === 'E', 'acabou na semana passada (desde a segunda anterior)')
+ok(sec(fc, 'passados')!.linhas.map(l => l.celulas.pessoa.texto).join(',') === 'E', 'já acabou (desde a segunda anterior)')
 ok(kpi(fc, 'Acabam nesta semana')!.valor === '1', 'acabam nesta semana sem contar o já registrado')
 ok(sec(fc, 'clientes')!.linhas.length === 1, 'contrato de cliente dentro da janela')
 

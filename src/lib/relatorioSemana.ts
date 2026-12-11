@@ -420,10 +420,11 @@ export function montarFinsDeContrato(b: Base & { vinculos: VinculoFimRel[]; clie
     },
     {
       id: 'passados',
-      titulo: 'Acabaram na semana passada',
+      titulo: 'Já acabaram',
+      nota: `Último dia entre ${dataBR(desde)} e ontem.`,
       colunas: colsVinculo,
       linhas: passados.map(v => linhaVinculo(v, true)),
-      vazio: 'Nenhum contrato acabou na semana passada.',
+      vazio: `Nenhum contrato acabou desde ${dataBR(desde)}.`,
     },
     {
       id: 'clientes',
@@ -446,7 +447,7 @@ export function montarFinsDeContrato(b: Base & { vinculos: VinculoFimRel[]; clie
   const resumo: ItemResumo[] = []
   if (semana) resumo.push({ rotulo: 'Acabam nesta semana', valor: String(semana), tom: 'today' })
   resumo.push({ rotulo: `Próximos ${JANELA_FIM_DIAS} dias`, valor: String(proximos.length), dica: plural(proximos.filter(v => v.temporario).length, 'temporário', 'temporários') })
-  if (passados.length) resumo.push({ rotulo: 'Acabaram na semana passada', valor: String(passados.length), tom: 'muted' })
+  if (passados.length) resumo.push({ rotulo: 'Já acabaram', valor: String(passados.length), dica: `desde ${dataBR(desde)}`, tom: 'muted' })
   if (clientes.length) resumo.push({ rotulo: 'Contratos de clientes', valor: String(clientes.length), tom: 'attention' })
   return doc(b, 'fins-contrato', 'Fins de contrato', resumo, secoes)
 }

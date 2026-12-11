@@ -2646,7 +2646,7 @@ export default function EmployeeDetail() {
                               )}
                               {!noFixo && !(ehConsult && x.pay_mode === 'salario_fixo' && grupoFixo.length > 0) && (
                                 <InfoVinculo rotulo="Ajuda de custo" destaque={ajuda > 0}
-                                  valor={ajuda > 0 ? `${formatCurrency(ajuda)}/${semanal ? 'semana' : 'mês'}` : 'Sem ajuda'}
+                                  valor={ajuda > 0 ? (vePagamentos ? `${formatCurrency(ajuda)}/${semanal ? 'semana' : 'mês'}` : `Por ${semanal ? 'semana' : 'mês'}`) : 'Sem ajuda'}
                                   sub={ajuda > 0 ? (semanal ? 'toda segunda, na aba Ajuda de custo' : 'junto com o salário') : undefined}
                                   acao={encerrado ? undefined : { texto: ajuda > 0 ? 'Alterar' : '+ Adicionar', onClick: () => abrirEdicaoDoVinculo(l) }} />
                               )}
@@ -2673,7 +2673,7 @@ export default function EmployeeDetail() {
                             </p>
                             {enc.end_reason && <p className="text-xs text-ink-600">Motivo: {enc.end_reason}</p>}
                             {enc.end_fine_amount ? (
-                              <p className="text-xs text-ink-600">Multa/indenização: {formatCurrency(Number(enc.end_fine_amount))}{enc.end_fine_description ? ` — ${enc.end_fine_description}` : ''}</p>
+                              <p className="text-xs text-ink-600">Multa/indenização{vePagamentos ? `: ${formatCurrency(Number(enc.end_fine_amount))}` : ''}{enc.end_fine_description ? ` — ${enc.end_fine_description}` : ''}</p>
                             ) : null}
                             <p className="text-xs text-ink-500">
                               Nada foi apagado. O acerto aparece em Pagamentos no mês do encerramento; sai da folha a partir de <strong>{saiDaFolhaEm}</strong>.
@@ -3894,10 +3894,10 @@ export default function EmployeeDetail() {
                   onClick={() => {
                     const rows = realized.map(v => {
                       const net = minutosLiquidos(v, intervaloDoCliente(v.client_id))
-                      return `<tr><td>${formatDate(v.visit_date)}</td><td>${v.client?.name||'-'}</td><td>${v.unit_name||'-'}</td><td>${v.check_in?.slice(0,5)||'-'}</td><td>${v.check_out?.slice(0,5)||'-'}</td><td>${fmtH(net)}</td><td>${v.visit_rate?'R$ '+Number(v.visit_rate).toFixed(2):'-'}</td></tr>`
+                      return `<tr><td>${formatDate(v.visit_date)}</td><td>${v.client?.name||'-'}</td><td>${v.unit_name||'-'}</td><td>${v.check_in?.slice(0,5)||'-'}</td><td>${v.check_out?.slice(0,5)||'-'}</td><td>${fmtH(net)}</td>${vePagamentos ? `<td>${v.visit_rate?'R$ '+Number(v.visit_rate).toFixed(2):'-'}</td>` : ''}</tr>`
                     }).join('')
                     const w = window.open('', '_blank')!
-                    w.document.write(`<html><head><title>Visitas ${visMonth}</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#f3f4f6;padding:8px;text-align:left;font-size:11px;text-transform:uppercase;border-bottom:2px solid #e5e7eb}td{padding:8px;border-bottom:1px solid #f3f4f6;font-size:12px}tfoot td{font-weight:bold;background:#f9fafb}h2{margin:0 0 4px}p{margin:0 0 12px;color:#6b7280;font-size:13px}</style></head><body><h2>${employee?.full_name} — Visitas ${visMonth}</h2><p>${realized.length} visita(s) · Total: ${fmtH(totalMin)} · R$ ${totalVal.toFixed(2)}</p><table><thead><tr><th>Data</th><th>Cliente</th><th>Unidade</th><th>Entrada</th><th>Saída</th><th>Duração</th><th>Valor</th></tr></thead><tbody>${rows||'<tr><td colspan="7" style="color:#aaa">Nenhuma visita</td></tr>'}</tbody><tfoot><tr><td colspan="5">Total</td><td>${fmtH(totalMin)}</td><td>R$ ${totalVal.toFixed(2)}</td></tr></tfoot></table></body></html>`)
+                    w.document.write(`<html><head><title>Visitas ${visMonth}</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#f3f4f6;padding:8px;text-align:left;font-size:11px;text-transform:uppercase;border-bottom:2px solid #e5e7eb}td{padding:8px;border-bottom:1px solid #f3f4f6;font-size:12px}tfoot td{font-weight:bold;background:#f9fafb}h2{margin:0 0 4px}p{margin:0 0 12px;color:#6b7280;font-size:13px}</style></head><body><h2>${employee?.full_name} — Visitas ${visMonth}</h2><p>${realized.length} visita(s) · Total: ${fmtH(totalMin)}${vePagamentos ? ` · R$ ${totalVal.toFixed(2)}` : ''}</p><table><thead><tr><th>Data</th><th>Cliente</th><th>Unidade</th><th>Entrada</th><th>Saída</th><th>Duração</th>${vePagamentos ? '<th>Valor</th>' : ''}</tr></thead><tbody>${rows||'<tr><td colspan="${vePagamentos ? 7 : 6}" style="color:#aaa">Nenhuma visita</td></tr>'}</tbody><tfoot><tr><td colspan="5">Total</td><td>${fmtH(totalMin)}</td>${vePagamentos ? `<td>R$ ${totalVal.toFixed(2)}</td>` : ''}</tr></tfoot></table></body></html>`)
                     w.document.close(); w.print()
                   }}
                 ><Download size={16} strokeWidth={1.75} />PDF</button>
@@ -4020,7 +4020,7 @@ export default function EmployeeDetail() {
                     <th>Entrada</th>
                     <th>Saída</th>
                     <th className="num">Duração</th>
-                    <th className="num">Valor</th>
+                    {vePagamentos && <th className="num">Valor</th>}
                     <th className="actions"><span className="sr-only">Ações</span></th>
                   </tr>
                 </thead>
@@ -4074,7 +4074,7 @@ export default function EmployeeDetail() {
                           <td data-label="Entrada" className="tnum">{v.check_in?.slice(0,5) || '-'}</td>
                           <td data-label="Saída" className="tnum">{v.check_out?.slice(0,5) || '-'}</td>
                           <td data-label="Duração" className="num">{v.check_in && v.check_out ? fmtH(net) : '-'}</td>
-                          <td data-label="Valor" className="num">{v.visit_rate ? <Stamp>{formatCurrency(Number(v.visit_rate))}</Stamp> : '-'}</td>
+                          {vePagamentos && <td data-label="Valor" className="num">{v.visit_rate ? <Stamp>{formatCurrency(Number(v.visit_rate))}</Stamp> : '-'}</td>}
                           <td data-label="" className="actions">
                             <div className="flex items-center gap-2 justify-end">
                               {v.report_url ? (
@@ -4099,7 +4099,7 @@ export default function EmployeeDetail() {
                         </tr>
                         {isEditing && (
                           <tr className="row-today">
-                            <td colSpan={8} data-label="">
+                            <td colSpan={vePagamentos ? 8 : 7} data-label="">
                               <div className="flex items-center gap-3 flex-wrap w-full">
                                 <div className="flex items-center gap-2">
                                   <label className="label !mb-0" htmlFor={`ent-${v.id}`}>Entrada</label>
@@ -4129,7 +4129,7 @@ export default function EmployeeDetail() {
                     <tr>
                       <td colSpan={5} data-label="">{realized.length} visita(s) realizadas</td>
                       <td className="num" data-label="Duração">{fmtH(totalMin)}</td>
-                      <td className="num" data-label="Valor"><Stamp>{formatCurrency(totalVal)}</Stamp></td>
+                      {vePagamentos && <td className="num" data-label="Valor"><Stamp>{formatCurrency(totalVal)}</Stamp></td>}
                       <td />
                     </tr>
                   </tfoot>
@@ -4305,7 +4305,7 @@ export default function EmployeeDetail() {
                       <p className="text-xs text-ink-500 mt-0.5 tnum">
                         {p.start_date ? formatDate(p.start_date) : '?'} → {formatDate(p.end_date)}
                         {days !== null && ` · ${days} dia${days === 1 ? '' : 's'}`}
-                        {p.monthly_amount ? ` · ${formatCurrency(Number(p.monthly_amount))}` : ''}
+                        {vePagamentos && p.monthly_amount ? ` · ${formatCurrency(Number(p.monthly_amount))}` : ''}
                       </p>
                       {p.dismissal_reason && <p className="text-xs text-ink-500 italic mt-0.5">{p.dismissal_reason}</p>}
                     </li>
@@ -4367,6 +4367,7 @@ function VisaoGeral({
   carregandoVinculos?: boolean
 }) {
   const { role } = useAuth()
+  const veValores = role === 'chefe' || (role as string) === 'contabilidade'
   const hojeResumo = hojeISO()
   const ativosHoje = links.filter(l => vinculoAtivo(l, hojeResumo))
   const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'))
@@ -4528,7 +4529,7 @@ function VisaoGeral({
         {/* Month stats */}
         <p className="text-sm text-ink-700 mb-4">
           <span className="font-semibold text-ink-900 tnum">{workedDaysMonth}</span> {workedDaysMonth === 1 ? 'dia trabalhado' : 'dias trabalhados'}
-          {totalEarningsMonth > 0 && <> · <span className="font-semibold text-ink-900 tnum">R$ {totalEarningsMonth.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}</span> em consultoria</>}
+          {veValores && totalEarningsMonth > 0 && <> · <span className="font-semibold text-ink-900 tnum">R$ {totalEarningsMonth.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}</span> em consultoria</>}
         </p>
 
         {/* Day of week headers */}

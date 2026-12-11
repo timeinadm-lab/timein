@@ -940,9 +940,13 @@ export default function PortalHome() {
     if (validos.length === 1) return { client_id: validos[0].id, ...unidadeUnica(validos[0].id), ...horarioDoContrato(validos[0].id, dia) }
     return {}
   }
-  const abrirRegistro = (dia: string = hojeISO()) => {
+  const abrirRegistro = (dia: string = hojeISO(), clienteId?: string) => {
     setEditingPontoId(null)
-    setPontoForm({ ...EMPTY_PONTO, visit_date: dia, ...sugestaoDoDia(dia) })
+    // Veio de um cliente da lista: já abre com ele escolhido (se o vínculo vale no dia)
+    const doCliente = clienteId && clientesDoDia(dia).some(c => c.id === clienteId)
+      ? { client_id: clienteId, ...unidadeUnica(clienteId), ...horarioDoContrato(clienteId, dia) }
+      : sugestaoDoDia(dia)
+    setPontoForm({ ...EMPTY_PONTO, visit_date: dia, ...doCliente })
     setAtestadoFile(null); setReportFile(null); setReportSistema(null); setEscolhendoRelatorio(false)
     setShowPontoModal(true)
   }
@@ -1327,7 +1331,7 @@ export default function PortalHome() {
                         {semMovimento.map(l => (
                           <div key={l.id} className="flex items-center gap-3 px-4 py-2">
                             <span className="flex-1 min-w-0 text-sm text-ink-900 truncate">{l.client?.name}</span>
-                            <button className="btn-secondary btn-sm shrink-0" onClick={() => abrirRegistro(l.client?.id || '')}>Registrar</button>
+                            <button className="btn-secondary btn-sm shrink-0" onClick={() => abrirRegistro(hojeISO(), l.client?.id)}>Registrar</button>
                           </div>
                         ))}
                       </div>
@@ -1423,7 +1427,7 @@ export default function PortalHome() {
                           {(v as { is_swap?: boolean }).is_swap && <Pill>Troca{(v as { swapped_from?: string }).swapped_from ? ` de ${formatDate((v as { swapped_from?: string }).swapped_from!)}` : ''}</Pill>}
                           {extraApproval === 'pendente' && <Pill tom="attention">Aguardando gestor</Pill>}
                           {(v as { excesso_status?: string }).excesso_status === 'pendente' && <Pill tom="attention">Horas a mais em análise</Pill>}
-                          {(v as { excesso_status?: string }).excesso_status === 'pago' && <Pill tom="done">Hora extra paga{Number((v as { excesso_valor?: number }).excesso_valor) > 0 ? ` · ${formatCurrency(Number((v as { excesso_valor?: number }).excesso_valor))}` : ''}</Pill>}
+                          {(v as { excesso_status?: string }).excesso_status === 'pago' && <Pill tom="done">Hora extra paga</Pill>}
                           {(v as { excesso_status?: string }).excesso_status === 'nao_pago' && <Pill tom="muted">Horas a mais não pagas</Pill>}
                           {extraApproval === 'aprovada' && <Pill tom="done">Extra aprovada</Pill>}
                           {extraApproval === 'negada' && <Pill tom="muted">Extra não remunerada</Pill>}

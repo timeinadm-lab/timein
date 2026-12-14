@@ -84,5 +84,17 @@ ok(!podeAcessarPortal({ contract_end_date: '2026-01-31' }, '2026-02-02'), 'fim 3
 ok(podeAcessarPortal({ contract_end_date: '2026-12-31' }, '2027-01-01'), 'fim 31/12: acessa em 01/01')
 ok(!podeAcessarPortal({ contract_end_date: '2026-12-31' }, '2027-01-02'), 'fim 31/12: não acessa em 02/01')
 
+// Liberação temporária do RH: a folha volta até o dia marcado, inclusive.
+// O fim do contrato não muda, e um dia depois da liberação ela some.
+const liberado = { contract_end_date: '2026-11-11', ponto_liberado_ate: '2026-11-20' }
+ok(podeAcessarPortal(liberado, '2026-11-13'), 'passou a carência e a liberação ainda vale')
+ok(podeAcessarPortal(liberado, '2026-11-20'), 'liberação vale no próprio dia')
+ok(!podeAcessarPortal(liberado, '2026-11-21'), 'no dia seguinte à liberação a folha some')
+ok(!podeAcessarPortal({ contract_end_date: '2026-11-11', ponto_liberado_ate: null }, '2026-11-13'), 'sem data de liberação continua fechado depois da carência')
+ok(!podeAcessarPortal({ contract_end_date: '2026-11-11', ponto_liberado_ate: '2026-11-10' }, '2026-11-13'), 'liberação já vencida não reabre')
+ok(podeAcessarPortal({ contract_end_date: '2026-11-11', ponto_liberado_ate: '2026-11-12' }, '2026-11-12'), 'na carência a folha abre mesmo com liberação curta')
+ok(podeAcessarPortal({ contract_end_date: '2026-11-11T23:00:00Z', ponto_liberado_ate: '2026-11-20T15:00:00Z' }, '2026-11-20'), 'liberação ignora a hora e usa só o dia')
+ok(podeAcessarPortal({ contract_end_date: null, ponto_liberado_ate: '2026-11-01' }, '2026-11-20'), 'sem fim de contrato a folha segue, a liberação não esconde')
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTodos os testes passaram')
 if (falhas) throw new Error(`${falhas} teste(s) falharam`)

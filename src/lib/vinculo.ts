@@ -17,12 +17,19 @@
 // O portal é a exceção de acesso: no dia seguinte ao fim a pessoa ainda entra
 // e fecha a folha (podeAcessarPortal). Isso não prolonga o contrato, não muda
 // pagamento e não libera ponto com data posterior ao último dia.
+//
+// O RH pode reabrir só a folha por uns dias (ponto_liberado_ate, inclusive).
+// Enquanto hoje não passou dessa data, a folha daquele vínculo aparece de
+// novo. O último dia lançável continua sendo contract_end_date. Passou a
+// data, a folha some sozinha.
 
 import { hojeISO, precisaContrato } from './utils'
 
 export type VinculoFim = {
   contract_end_date?: string | null
   ended_at?: string | null
+  /** Até este dia inclusive a folha volta a aparecer. Não muda o fim do contrato. */
+  ponto_liberado_ate?: string | null
 }
 
 const dia = (iso?: string | null) => (iso ? String(iso).slice(0, 10) : '')
@@ -97,6 +104,10 @@ export const CARENCIA_ACESSO_PORTAL_DIAS = 1
  * fim, segue (ended_at sozinho não esconde a folha — o filtro antigo também
  * não olhava isso). Não responde se o dia cabe no contrato nem se o vínculo
  * está encerrado: no dia da carência, vinculoEncerrado já é verdadeiro.
+ *
+ * Fora da carência, a folha volta se o RH marcou ponto_liberado_ate e hoje
+ * ainda não passou dessa data (o próprio dia entra). Isso não libera lançar
+ * um dia depois de contract_end_date.
  */
 export function podeAcessarPortal(l: VinculoFim | null | undefined, hoje?: string): boolean {
   if (!l) return false
@@ -105,5 +116,7 @@ export function podeAcessarPortal(l: VinculoFim | null | undefined, hoje?: strin
   if (!fim) return true
   const delta = diasAteFim(fim, ref)
   if (delta == null) return false
-  return delta >= -CARENCIA_ACESSO_PORTAL_DIAS
+  if (delta >= -CARENCIA_ACESSO_PORTAL_DIAS) return true
+  const liberado = dia(l.ponto_liberado_ate)
+  return !!liberado && liberado >= ref
 }

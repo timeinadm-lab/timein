@@ -207,6 +207,7 @@ export default function EmployeeDetail() {
   const linkFileRef = useRef<HTMLInputElement>(null)
   const [uploadingLinkId, setUploadingLinkId] = useState<string | null>(null)
   const [editContractDate, setEditContractDate] = useState<{ linkId: string; date: string } | null>(null)
+  const [editPontoLiberado, setEditPontoLiberado] = useState<{ linkId: string; date: string } | null>(null)
   const [confirmRemoveLinkId, setConfirmRemoveLinkId] = useState<string | null>(null)
   // Vínculo aberto na janela de encerramento (rescisão)
   const [encerrandoLink, setEncerrandoLink] = useState<VinculoParaEncerrar | null>(null)
@@ -1605,6 +1606,19 @@ export default function EmployeeDetail() {
     toast.success('Data salva!'); qc.invalidateQueries({ queryKey: ['employee-links', id] }); setEditContractDate(null)
   }
 
+  // Reabre só a folha, até a data (inclusive). Não mexe no fim do contrato.
+  // Passou o dia, o portal esconde sozinho.
+  const savePontoLiberado = async (linkId: string, date: string) => {
+    const { error } = await supabase.from('employee_client_links').update({ ponto_liberado_ate: date || null }).eq('id', linkId)
+    if (error) {
+      toast.error(/ponto_liberado_ate/.test(error.message) ? 'Rode a migração 119 no Supabase antes de liberar o ponto.' : error.message)
+      return
+    }
+    toast.success(date ? `Ponto liberado até ${formatDate(date)}` : 'Liberação do ponto removida')
+    qc.invalidateQueries({ queryKey: ['employee-links', id] })
+    setEditPontoLiberado(null)
+  }
+
   const generatePayChecks = useMutation({
     mutationFn: async () => {
       if (!links?.length) return
@@ -1675,6 +1689,44 @@ export default function EmployeeDetail() {
       {getInitials(employee.full_name)}
     </div>
   )
+
+  const liberacaoDoPonto = (linkId: string, ate?: string | null) => {
+    const diaAte = ate ? String(ate).slice(0, 10) : ''
+    const vale = !!diaAte && diaAte >= hojeStr
+    const editando = editPontoLiberado?.linkId === linkId
+    return (
+      <div className="basis-full flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {editando ? (
+          <>
+            <label className="text-[13px] text-ink-700" htmlFor={`ponto-${linkId}`}>Ponto liberado até</label>
+            <input id={`ponto-${linkId}`} type="date" className="input w-auto py-1" aria-label="Ponto liberado até"
+              value={editPontoLiberado.date}
+              onChange={e => setEditPontoLiberado({ linkId, date: e.target.value })} />
+            <button type="button" className="btn-primary btn-sm" disabled={!editPontoLiberado.date} onClick={() => savePontoLiberado(linkId, editPontoLiberado.date)}>Salvar</button>
+            {diaAte && <button type="button" className="btn-ghost btn-sm" onClick={() => savePontoLiberado(linkId, '')}>Tirar</button>}
+            <button type="button" className="btn-icon" aria-label="Cancelar" title="Cancelar" onClick={() => setEditPontoLiberado(null)}><X size={16} strokeWidth={1.75} /></button>
+            <p className="basis-full text-xs text-ink-500 leading-snug">A folha volta a aparecer até este dia, inclusive. Ela só lança dias até o fim do contrato. No dia seguinte, some sozinha. A data do contrato não muda.</p>
+          </>
+        ) : vale ? (
+          <>
+            <Pill tom="attention">Ponto liberado até {formatDate(diaAte)}</Pill>
+            <button type="button" className="link-action" onClick={() => setEditPontoLiberado({ linkId, date: diaAte })}>alterar</button>
+            <button type="button" className="text-[13px] text-ink-500 hover:underline underline-offset-2" onClick={() => savePontoLiberado(linkId, '')}>tirar</button>
+          </>
+        ) : diaAte ? (
+          <>
+            <span className="text-[13px] text-ink-500">Liberação do ponto venceu em {formatDate(diaAte)}</span>
+            <button type="button" className="link-action" onClick={() => setEditPontoLiberado({ linkId, date: '' })}>liberar de novo</button>
+          </>
+        ) : (
+          <button type="button" className="link-action" title="Mostra a folha de novo por alguns dias, para lançar o que foi trabalhado até o fim do contrato. Não muda a data do contrato."
+            onClick={() => setEditPontoLiberado({ linkId, date: '' })}>
+            Liberar ponto
+          </button>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
@@ -2764,6 +2816,7 @@ export default function EmployeeDetail() {
                             </>
                           )}
                         </div>
+                        {liberacaoDoPonto(l.id, (l as { ponto_liberado_ate?: string | null }).ponto_liberado_ate)}
                       </div>
 
                       {/* Inline edit */}
@@ -3453,6 +3506,7 @@ export default function EmployeeDetail() {
                           ? <Pill tom="muted">Encerrado em {formatDate(endDate)}</Pill>
                           : <span>Até <Stamp>{formatDate(endDate)}</Stamp></span>)}
                         {role === 'chefe' && dailyRate ? <span>Diária <Stamp>{formatCurrency(Number(dailyRate))}</Stamp></span> : null}
+                        {liberacaoDoPonto(l.id, (l as { ponto_liberado_ate?: string | null }).ponto_liberado_ate)}
                       </div>
                     </div>
                     <div className="flex gap-1 shrink-0">

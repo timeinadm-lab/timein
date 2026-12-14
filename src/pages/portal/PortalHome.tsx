@@ -554,6 +554,7 @@ export default function PortalHome() {
       qc.invalidateQueries({ queryKey: ['portal-month', employeeId] })
       qc.invalidateQueries({ queryKey: ['portal-base', employeeId] })
       qc.invalidateQueries({ queryKey: ['portal-agenda-mes', employeeId] })
+      if (pontoForm.visit_date) setFolhaMonth(pontoForm.visit_date.slice(0, 7))
       setShowPontoModal(false)
       setPontoForm(EMPTY_PONTO)
       setAtestadoFile(null)
@@ -612,15 +613,35 @@ export default function PortalHome() {
 
   // Mesmos vínculos do base (portal_base devolve todas as colunas do vínculo).
   // A folha fica visível no dia seguinte ao fim (carência de 1 dia, horário de
-  // Brasília) para a pessoa fechar o ponto. Registrar um dia DEPOIS do fim
-  // continua barrado em clientesDoDia, no envio do ponto e no banco.
+  // Brasília) para a pessoa fechar o ponto. O RH pode reabrir só a folha até
+  // ponto_liberado_ate (inclusive). Registrar um dia DEPOIS do fim continua
+  // barrado em clientesDoDia, no envio do ponto e no banco.
   const _today = hojeISO()
   const folhaLinks = links?.filter((l: Record<string, unknown>) => {
-    if (!podeAcessarPortal({ contract_end_date: (l.contract_end_date as string | null | undefined) ?? null }, _today)) return false
+    if (!podeAcessarPortal({
+      contract_end_date: (l.contract_end_date as string | null | undefined) ?? null,
+      ponto_liberado_ate: (l.ponto_liberado_ate as string | null | undefined) ?? null,
+    }, _today)) return false
     if (!ehTemporario(l)) return true
     const start = (l.start_date as string) || ''
     return !start || start <= _today
   })
+  // Contrato que acabou no mês passado: a folha do mês corrente não tem dia
+  // lançável. Abre no mês do último dia, uma vez, para ela achar o plantão.
+  const mesFolhaAjustado = useRef(false)
+  useEffect(() => {
+    if (mesFolhaAjustado.current || !folhaLinks) return
+    mesFolhaAjustado.current = true
+    if (!folhaLinks.length) return
+    const mes = format(new Date(), 'yyyy-MM')
+    if (mesTemDiaNoContrato(folhaLinks as { start_date?: string; contract_end_date?: string }[], mes)) return
+    const fins = (folhaLinks as { contract_end_date?: string }[])
+      .map(l => l.contract_end_date ? String(l.contract_end_date).slice(0, 10) : '')
+      .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f))
+      .sort()
+    const fim = fins[fins.length - 1]
+    if (fim && fim.slice(0, 7) !== mes) setFolhaMonth(fim.slice(0, 7))
+  }, [folhaLinks])
   // Em vigor = último dia inclusive. A carência não entra: não dá para
   // planejar visita nova num contrato que já acabou.
   const contratoEmVigor = (l: { contract_end_date?: string | null }) => {
@@ -628,7 +649,7 @@ export default function PortalHome() {
     return !fim || fim >= _today
   }
 
-  type FolhaLink = { id: string; service_type: string; coverage_type?: string; pay_mode?: string; is_temporary?: boolean; start_date?: string; contract_end_date?: string; monthly_amount?: number; work_schedule?: string; work_schedule_type?: string; daily_hours?: number; work_start?: string | null; work_end?: string | null; break_minutes?: number | null; days_off?: number[]; schedule_anchor_date?: string; weekly_hours_quota?: number; monthly_hours_quota?: number; visits_per_week?: number; link_units?: { unit_id: string; unit_name: string; visit_rate?: number }[]; client?: { id: string; name: string } }
+  type FolhaLink = { id: string; service_type: string; coverage_type?: string; pay_mode?: string; is_temporary?: boolean; start_date?: string; contract_end_date?: string; ponto_liberado_ate?: string | null; monthly_amount?: number; work_schedule?: string; work_schedule_type?: string; daily_hours?: number; work_start?: string | null; work_end?: string | null; break_minutes?: number | null; days_off?: number[]; schedule_anchor_date?: string; weekly_hours_quota?: number; monthly_hours_quota?: number; visits_per_week?: number; link_units?: { unit_id: string; unit_name: string; visit_rate?: number }[]; client?: { id: string; name: string } }
 
   // Pode haver mais de um vínculo no mesmo cliente (ex: consultoria fixa +
   // freela de cobertura). Nesse caso o dia manda: se a data cai dentro do
@@ -940,13 +961,24 @@ export default function PortalHome() {
     if (validos.length === 1) return { client_id: validos[0].id, ...unidadeUnica(validos[0].id), ...horarioDoContrato(validos[0].id, dia) }
     return {}
   }
-  const abrirRegistro = (dia: string = hojeISO(), clienteId?: string) => {
+  const abrirRegistro = (dia?: string, clienteId?: string) => {
     setEditingPontoId(null)
+    const hoje = hojeISO()
+    // Liberação depois do fim: "hoje" não cabe no contrato. Abre no último dia
+    // que ainda dá para lançar.
+    let escolhido = dia || hoje
+    if (!dia && clientesDoDia(hoje).length === 0) {
+      const fins = ((folhaLinks as FolhaLink[] | undefined) || [])
+        .map(l => l.contract_end_date ? String(l.contract_end_date).slice(0, 10) : '')
+        .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f) && f <= hoje)
+        .sort()
+      if (fins.length) escolhido = fins[fins.length - 1]
+    }
     // Veio de um cliente da lista: já abre com ele escolhido (se o vínculo vale no dia)
-    const doCliente = clienteId && clientesDoDia(dia).some(c => c.id === clienteId)
-      ? { client_id: clienteId, ...unidadeUnica(clienteId), ...horarioDoContrato(clienteId, dia) }
-      : sugestaoDoDia(dia)
-    setPontoForm({ ...EMPTY_PONTO, visit_date: dia, ...doCliente })
+    const doCliente = clienteId && clientesDoDia(escolhido).some(c => c.id === clienteId)
+      ? { client_id: clienteId, ...unidadeUnica(clienteId), ...horarioDoContrato(clienteId, escolhido) }
+      : sugestaoDoDia(escolhido)
+    setPontoForm({ ...EMPTY_PONTO, visit_date: escolhido, ...doCliente })
     setAtestadoFile(null); setReportFile(null); setReportSistema(null); setEscolhendoRelatorio(false)
     setShowPontoModal(true)
   }
@@ -1221,6 +1253,17 @@ export default function PortalHome() {
                         {[salario ? 'Consultoria · salário mensal' : effectiveType(link), pagaPorDiaria(link) ? 'por diária' : null,
                           !isConsultoria ? (escala === 'horas' ? `${String(horasNaSemana(link as unknown as VinculoPerfil)).replace('.', ',')}h por semana` : escala === 'cliente' ? 'escala do cliente' : escala) : null].filter(Boolean).join(' · ')}
                       </p>
+                      {(() => {
+                        const fim = link.contract_end_date ? String(link.contract_end_date).slice(0, 10) : ''
+                        const ate = link.ponto_liberado_ate ? String(link.ponto_liberado_ate).slice(0, 10) : ''
+                        const soPelaLiberacao = !!fim && !!ate && !podeAcessarPortal({ contract_end_date: fim }, _today)
+                        if (!soPelaLiberacao) return null
+                        return (
+                          <p className="text-[12.5px] text-ink-600 mt-1.5 leading-snug">
+                            Folha liberada pelo RH até {formatDate(ate)}. Dá para lançar e corrigir até {formatDate(fim)}, o último dia do contrato.
+                          </p>
+                        )
+                      })()}
                     </div>
                     <div className="text-right shrink-0">
                       <p className="text-[28px] font-semibold leading-none text-ink-900 tnum">{isConsultoria ? validas.length : daysWorked}</p>
@@ -1331,7 +1374,11 @@ export default function PortalHome() {
                         {semMovimento.map(l => (
                           <div key={l.id} className="flex items-center gap-3 px-4 py-2">
                             <span className="flex-1 min-w-0 text-sm text-ink-900 truncate">{l.client?.name}</span>
-                            <button className="btn-secondary btn-sm shrink-0" onClick={() => abrirRegistro(hojeISO(), l.client?.id)}>Registrar</button>
+                            <button className="btn-secondary btn-sm shrink-0" onClick={() => {
+                              const fim = l.contract_end_date ? String(l.contract_end_date).slice(0, 10) : ''
+                              const hoje = hojeISO()
+                              abrirRegistro(fim && fim < hoje ? fim : hoje, l.client?.id)
+                            }}>Registrar</button>
                           </div>
                         ))}
                       </div>
@@ -2209,7 +2256,18 @@ export default function PortalHome() {
                   <div>
                     <p className="label">Onde</p>
                     {lista.length === 0 ? (
-                      <p className="text-sm text-ink-500 bg-white border border-line rounded-lg px-3.5 py-3">Nenhum cliente com vínculo valendo nesse dia.</p>
+                      <p className="text-sm text-ink-500 bg-white border border-line rounded-lg px-3.5 py-3">
+                        {(() => {
+                          const fins = ((folhaLinks as FolhaLink[] | undefined) || [])
+                            .map(l => l.contract_end_date ? String(l.contract_end_date).slice(0, 10) : '')
+                            .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f))
+                            .sort()
+                          const ultimo = fins[fins.length - 1] || ''
+                          return ultimo && pontoForm.visit_date > ultimo
+                            ? `Esse dia é depois do fim do contrato. Dá para lançar até ${formatDate(ultimo)}.`
+                            : 'Nenhum cliente com vínculo valendo nesse dia.'
+                        })()}
+                      </p>
                     ) : (
                       // Campo que abre a lista dos clientes (com busca): ocupa uma
                       // linha só, tenha ela 1 ou 18 clientes
@@ -2637,6 +2695,24 @@ function fmtHoras(mins: number) {
   const m = Math.round(mins)
   const h = Math.floor(m / 60), r = m % 60
   return r ? `${h}h${String(r).padStart(2, '0')}` : `${h}h`
+}
+
+// Algum dia deste mês cabe no contrato de algum vínculo visível?
+function mesTemDiaNoContrato(links: { start_date?: string; contract_end_date?: string }[], mes: string) {
+  const [y, m] = mes.split('-').map(Number)
+  if (!y || !m) return true
+  const ultimo = new Date(y, m, 0).getDate()
+  for (let d = 1; d <= ultimo; d++) {
+    const ds = `${mes}-${String(d).padStart(2, '0')}`
+    for (const l of links) {
+      const ini = l.start_date ? String(l.start_date).slice(0, 10) : ''
+      const fim = l.contract_end_date ? String(l.contract_end_date).slice(0, 10) : ''
+      if (ini && ds < ini) continue
+      if (fim && ds > fim) continue
+      return true
+    }
+  }
+  return false
 }
 
 // Troca de mês com setas. O <input type="month"> do iPhone empurrava o título

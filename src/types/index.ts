@@ -85,6 +85,8 @@ export interface EmployeeClientLink {
   employee_id: string
   client_id: string
   contract_end_date?: string | null
+  /** Folha do portal visível até este dia inclusive, depois da carência. Não muda o fim do contrato. */
+  ponto_liberado_ate?: string | null
   ended_at?: string | null
   contract_file_url?: string | null
   contract_required?: boolean | null

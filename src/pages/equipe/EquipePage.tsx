@@ -251,15 +251,34 @@ function ListaEquipe({ periodo, controles, abrir }: { periodo: Periodo; controle
 }
 
 // ── Perfil de uma pessoa ──────────────────────────────────────────────────
-type Aba = 'calendario' | 'visitas' | 'atividades' | 'reunioes' | 'supervisoes' | 'compras'
+// 23/12/2026 (pedido do Gabriel: "mais slim"): a aba "Supervisões da agenda" saiu.
+// Supervisão é uma coisa só para quem usa: as da agenda aparecem junto das visitas.
+type Aba = 'calendario' | 'visitas' | 'atividades' | 'reunioes' | 'compras'
 const ABAS: { k: Aba; t: string }[] = [
   { k: 'calendario', t: 'Calendário' },
   { k: 'visitas', t: 'Visitas e supervisões' },
   { k: 'atividades', t: 'Atividades' },
   { k: 'reunioes', t: 'Reuniões' },
-  { k: 'supervisoes', t: 'Supervisões da agenda' },
   { k: 'compras', t: 'Compras' },
 ]
+
+// Check-in da supervisão da agenda — igual ao da aba Supervisão (07/12/2026).
+// Serve ao calendário e à lista de visitas e supervisões.
+function useCheckIn(uid: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from('supervision_visits')
+        .update({ status: 'realizada', checked_in_at: new Date().toISOString(), checked_in_by: uid, motivo_nao_realizada: null }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      toast.success('Check-in feito')
+      qc.invalidateQueries({ queryKey: ['equipe'] }); qc.invalidateQueries({ queryKey: ['supervisoes'] }); qc.invalidateQueries({ queryKey: ['avisos-sino'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+}
 
 function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { uid: string; periodo: Periodo; controles: React.ReactNode; proprio: boolean; voltar?: () => void; chefia: boolean }) {
   const { profile } = useAuth()
@@ -340,6 +359,8 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const checkIn = useCheckIn(uid)
+
   const apagar = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('equipe_caixa').delete().eq('id', id)
@@ -410,6 +431,15 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
   const saldo = r.saldoAgora.saldo
   const temCaixa = r.movPeriodo.gasto > 0 || Math.abs(saldo) > 0.004
   const temFatos = r.atividades.length > 0 || r.compromissos.length > 0 || r.visitas.length > 0 || r.supervisoes.length > 0 || temCaixa
+  // Visitas registradas e supervisões da agenda numa lista só, por data
+  const linhasVS: { data: string; v?: VisitaEquipe; s?: Supervisao }[] = [
+    ...r.visitas.map(v => ({ data: v.data, v })),
+    ...r.supervisoes.map(s => ({ data: s.visit_date, s })),
+  ].sort((x, z) => x.data.localeCompare(z.data))
+  // Coluna Valor só quando existe visita paga; a opção das fotos só quando há comprovante no período
+  const temPaga = r.visitas.some(v => ehPaga(v))
+  const temComprovante = r.caixaPeriodo.some(c => c.comprovante)
+  const hoje = hojeISO()
 
   return (
     <div className="space-y-5">
@@ -419,10 +449,12 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
         subtitle={proprio ? undefined : papel}
         actions={<>
           {podeRegistrar && <button className="btn-secondary" onClick={() => setRegistrandoVisita({})}><Plus size={16} strokeWidth={1.75} />Registrar</button>}
-          <label className="inline-flex items-center gap-2 h-9 max-md:h-11 px-1 text-[13px] text-ink-600 cursor-pointer select-none">
-            <input type="checkbox" className="w-4 h-4 accent-primary-700" checked={comFotos} onChange={e => setComFotos(e.target.checked)} />
-            fotos dos comprovantes
-          </label>
+          {temComprovante && (
+            <label className="inline-flex items-center gap-2 h-9 max-md:h-11 px-1 text-[13px] text-ink-600 cursor-pointer select-none">
+              <input type="checkbox" className="w-4 h-4 accent-primary-700" checked={comFotos} onChange={e => setComFotos(e.target.checked)} />
+              fotos dos comprovantes
+            </label>
+          )}
           <button className="btn-primary" disabled={gerando} onClick={baixar}><FileDown size={16} strokeWidth={1.75} />{gerando ? 'Gerando…' : 'Baixar relatório'}</button>
         </>}
       />
@@ -435,15 +467,12 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
             <Fato rotulo="Atividades" valor={`${r.feitas} de ${r.atividades.length}`} dica="feitas" onClick={() => setAba('atividades')} />
           )}
           {r.compromissos.length > 0 && (
-            <Fato rotulo="Reuniões e compromissos" valor={r.compromissos.length} dica="no período" onClick={() => setAba('reunioes')} />
+            <Fato rotulo="Reuniões" valor={r.compromissos.length} dica="no período" onClick={() => setAba('reunioes')} />
           )}
-          {r.visitas.length > 0 && (
-            <Fato rotulo="Visitas e supervisões" valor={r.visitas.length} tom={r.visitasPendentes ? 'attention' : undefined}
-              dica={[r.minutosVisitas ? `${horasTexto(r.minutosVisitas)} registradas` : 'registradas', r.visitasPendentes ? `${r.visitasPendentes} aguardando aprovação` : null].filter(Boolean).join(' · ')}
+          {linhasVS.length > 0 && (
+            <Fato rotulo="Visitas e supervisões" valor={linhasVS.length} tom={r.visitasPendentes ? 'attention' : undefined}
+              dica={[r.minutosVisitas ? `${horasTexto(r.minutosVisitas)} registradas` : null, r.visitasPendentes ? `${r.visitasPendentes} aguardando aprovação` : null].filter(Boolean).join(' · ') || 'no período'}
               onClick={() => setAba('visitas')} />
-          )}
-          {r.supervisoes.length > 0 && (
-            <Fato rotulo="Supervisões (agenda)" valor={r.supReal} dica={`realizada${r.supReal === 1 ? '' : 's'} de ${r.supervisoes.length}`} onClick={() => setAba('supervisoes')} />
           )}
           {temCaixa && (
             <Fato rotulo="Compras" valor={formatCurrency(r.movPeriodo.gasto)}
@@ -482,8 +511,8 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
               )}
             </div>
           )}
-          {data.visitasErro ? <div className="p-4 md:p-5"><p className="notice">Para registrar visita, rode a migração 076 no Supabase.</p></div>
-            : r.visitas.length === 0 ? <Vazio texto={proprio ? 'Nada registrado neste período. Toque em Registrar ou num dia do calendário.' : 'Nada registrado neste período.'} />
+          {data.visitasErro && <div className="p-4 md:p-5"><p className="notice">Para registrar visita, rode a migração 076 no Supabase.</p></div>}
+          {linhasVS.length === 0 ? (data.visitasErro ? null : <Vazio texto={proprio ? 'Nada registrado neste período. Toque em Registrar ou num dia do calendário.' : 'Nada registrado neste período.'} />)
             : (
               <table className="rtable">
                 <thead>
@@ -493,12 +522,36 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
                     <th>Cliente</th>
                     <th>Horário</th>
                     <th>Situação</th>
-                    <th className="num">Valor</th>
+                    {temPaga && <th className="num">Valor</th>}
                     <th><span className="sr-only">Ações</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {r.visitas.map(v => {
+                  {linhasVS.map(({ v, s }) => {
+                    if (s) {
+                      const detalhe = [s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')
+                      return (
+                        <tr key={'s' + s.id}>
+                          <td data-label="Data"><span className="tnum font-medium">{formatDate(s.visit_date).slice(0, 5)}</span></td>
+                          <td data-label="Tipo">Supervisão</td>
+                          <td data-label="Cliente">
+                            <div className="min-w-0">
+                              <p>{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</p>
+                              {detalhe && <p className="text-[13px] text-ink-500">{detalhe}</p>}
+                            </div>
+                          </td>
+                          <td data-label="Horário" className="whitespace-nowrap">{s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : <span className="text-ink-400">—</span>}</td>
+                          <td data-label="Situação"><Pill tom={tomSup(s)}>{situacaoSup(s)}</Pill></td>
+                          {temPaga && <td data-label="Valor" className="num"><span className="text-[13px] text-ink-500">não paga</span></td>}
+                          <td data-label="" className="actions max-md:!justify-end">
+                            {proprio && s.status === 'agendada' && s.visit_date <= hoje && (
+                              <button className="btn-secondary btn-sm" disabled={checkIn.isPending} onClick={() => checkIn.mutate(s.id)}><Check size={14} strokeWidth={2} />Check-in</button>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    }
+                    if (!v) return null
                     const sit = situacao(v), tp = tipoDaVisita(v), paga = ehPaga(v)
                     const podeDecidir = chefia && paga && v.status === 'pendente' && sit !== 'programada'
                     return (
@@ -519,9 +572,9 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
                         </td>
                         <td data-label="Horário" className="whitespace-nowrap">{horarioDaVisita(v) || <span className="text-ink-400">—</span>}</td>
                         <td data-label="Situação"><Pill tom={TOM_SITUACAO[sit]}>{ROTULO_SITUACAO_VISITA[sit]}</Pill></td>
-                        <td data-label="Valor" className="num">{paga ? <Stamp>{formatCurrency(Number(v.valor) || 0)}</Stamp> : <span className="text-[13px] text-ink-500">não paga</span>}</td>
+                        {temPaga && <td data-label="Valor" className="num">{paga ? <Stamp>{formatCurrency(Number(v.valor) || 0)}</Stamp> : <span className="text-[13px] text-ink-500">não paga</span>}</td>}
                         <td data-label="" className="actions max-md:!justify-end">
-                          <div className="inline-flex items-center justify-end gap-1 flex-wrap">
+                          <div className="inline-flex items-center justify-end gap-1 flex-wrap md:flex-nowrap">
                             {podeDecidir && (
                               <>
                                 <button className="btn-primary btn-sm" disabled={decidirVisita.isPending}
@@ -609,37 +662,6 @@ function PerfilEquipe({ uid, periodo, controles, proprio, voltar, chefia }: { ui
                     )}
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-
-      {/* Supervisões da agenda da Supervisão */}
-      {aba === 'supervisoes' && (
-        <div className="card overflow-hidden">
-          {r.supervisoes.length === 0 ? <Vazio texto="Nenhuma supervisão da agenda no período." /> : (
-            <table className="rtable">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Cliente</th>
-                  <th>Detalhe</th>
-                  <th>Situação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...r.supervisoes].sort((a, b) => a.visit_date.localeCompare(b.visit_date)).map(s => {
-                  const detalhe = [s.checked_in_at ? `check-in às ${horaReal(s.checked_in_at)}` : null, s.motivo_nao_realizada ? `motivo: ${s.motivo_nao_realizada}` : null, s.observations].filter(Boolean).join(' · ')
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="Data"><span className="tnum font-medium">{formatDate(s.visit_date)}</span></td>
-                      <td data-label="Cliente">{s.client?.name || 'Cliente'}{s.unit_name ? ` · ${s.unit_name}` : ''}</td>
-                      <td data-label="Detalhe" className="text-[13px] text-ink-600">{detalhe || <span className="text-ink-400">—</span>}</td>
-                      <td data-label="Situação"><Pill tom={tomSup(s)}>{situacaoSup(s)}</Pill></td>
-                    </tr>
-                  )
-                })}
               </tbody>
             </table>
           )}
@@ -852,6 +874,8 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
   const [obs, setObs] = useState(inicial.obs || '')
   const [arquivo, setArquivo] = useState<File | null>(null)
   const [guardarModelo, setGuardarModelo] = useState(false)
+  // 23/12/2026: relatório, visita paga e modelo ficam recolhidos; quem já é paga abre direto
+  const [mais, setMais] = useState(inicial.paga === true)
 
   // Unidades do cliente (como no portal); cliente sem unidade: escreve à mão
   const { data: unidades = [] } = useQuery({
@@ -875,7 +899,7 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
   })
   const nomeCli = (id?: string | null) => clientes.find(c => c.id === id)?.name || 'Cliente'
   const usarModelo = (m: ModeloVisita) => {
-    setCliente(m.client_id || ''); setUnidade(m.unidade || ''); mudarTipo(tipoDaVisita(m)); setPaga(ehPaga(m))
+    setCliente(m.client_id || ''); setUnidade(m.unidade || ''); mudarTipo(tipoDaVisita(m)); setPaga(ehPaga(m)); if (ehPaga(m)) setMais(true)
     setValor(m.valor != null ? String(m.valor).replace('.', ',') : '')
     setEntrada((m.entrada || '').slice(0, 5)); setSaida((m.saida || '').slice(0, 5)); setObs(m.observacoes || '')
     setGuardarModelo(false)
@@ -990,7 +1014,7 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
     <>
         <div>
           <h3 className="text-lg font-semibold text-ink-900">{editando ? `Editar ${nomeTipo.toLowerCase()}` : futura ? `Programar ${nomeTipo.toLowerCase()}` : `Registrar ${nomeTipo.toLowerCase()}`}</h3>
-          <p className="text-xs text-ink-500">{paga ? 'Paga: depois do dia, a contabilidade aprova e ela entra em Pagamentos.' : naAgenda ? 'Entra na aba Supervisão. No dia, é só dar o check-in.' : 'Não paga: não calcula nada — entra no seu relatório e no calendário.'}</p>
+          {(paga || naAgenda) && <p className="text-xs text-ink-500">{paga ? 'Paga: depois do dia, a contabilidade aprova e ela entra em Pagamentos.' : 'Entra na aba Supervisão. No dia, é só dar o check-in.'}</p>}
         </div>
         {modelos.length > 0 && !editando && (
           <div>
@@ -1044,16 +1068,19 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
           <div><label className="label">Saída {!paga && !futura ? '*' : <span className="text-ink-400 font-normal">opc.</span>}</label><input className="input" type="time" value={saida} onChange={e => setSaida(e.target.value)} /></div>
         </div>
         {minutos != null && <p className="text-xs text-ink-500 -mt-2">{horasTexto(minutos)} no cliente</p>}
-        <div>
-          <label className="label">Relatório <span className="text-ink-400 font-normal">— opcional, foto ou PDF{editando ? ' (só se for trocar)' : ''}</span></label>
-          <input type="file" accept="image/*,application/pdf" className="input" onChange={e => setArquivo(e.target.files?.[0] || null)} />
-        </div>
         </>)}
         <div>
           <label className="label">Observações <span className="text-ink-400 font-normal">— opcional</span></label>
           <textarea className="input" rows={2} value={obs} onChange={e => setObs(e.target.value)} placeholder="O que foi feito, pendências do cliente…" />
         </div>
-        <div className="rounded-xl border border-ink-200 p-3 space-y-2">
+        {!mais && <button type="button" className="link-action text-[13px] self-start py-1.5 -my-1.5" onClick={() => setMais(true)}>Mais opções</button>}
+        {mais && !naAgenda && (
+          <div>
+            <label className="label">Relatório <span className="text-ink-400 font-normal">— opcional, foto ou PDF{editando ? ' (só se for trocar)' : ''}</span></label>
+            <input type="file" accept="image/*,application/pdf" className="input" onChange={e => setArquivo(e.target.files?.[0] || null)} />
+          </div>
+        )}
+        {mais && <div className="rounded-xl border border-ink-200 p-3 space-y-2">
           <label className="flex items-center gap-2 text-sm text-ink-800">
             <input type="checkbox" checked={paga} onChange={e => setPaga(e.target.checked)} disabled={editando && inicial.paga === true} />
             Esta visita é paga
@@ -1065,8 +1092,8 @@ function FormVisita({ uid, clientes, inicial, tipo, mudarTipo, fechar }: {
               <input className="input tnum" inputMode="decimal" placeholder="0,00" value={valor} onChange={e => setValor(e.target.value)} />
             </div>
           )}
-        </div>
-        {!modelosErro && !editando && (
+        </div>}
+        {mais && !modelosErro && !editando && (
           <label className="flex items-center gap-2 text-sm text-ink-700">
             <input type="checkbox" checked={guardarModelo} onChange={e => setGuardarModelo(e.target.checked)} />
             Guardar como modelo para registrar de novo
@@ -1340,20 +1367,7 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
   const { data, isLoading } = useQuery({ queryKey: ['equipe', grade.ini, grade.fim, uid], queryFn: () => carregar(grade, uid) })
   const [aberto, setAberto] = useState<string | null>(null)
   const hoje = hojeISO()
-  const qc = useQueryClient()
-  // Check-in da supervisão da agenda aqui mesmo — igual ao da aba Supervisão (07/12/2026)
-  const checkIn = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from('supervision_visits')
-        .update({ status: 'realizada', checked_in_at: new Date().toISOString(), checked_in_by: uid, motivo_nao_realizada: null }).eq('id', id)
-      if (error) throw error
-    },
-    onSuccess: () => {
-      toast.success('Check-in feito')
-      qc.invalidateQueries({ queryKey: ['equipe'] }); qc.invalidateQueries({ queryKey: ['supervisoes'] }); qc.invalidateQueries({ queryKey: ['avisos-sino'] })
-    },
-    onError: (e: Error) => toast.error(e.message),
-  })
+  const checkIn = useCheckIn(uid)
   const [a, m] = mes.split('-').map(Number)
   const nomeMes = new Date(a, m - 1, 15).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
   const andar = (n: number) => { const d = new Date(a, m - 1 + n, 15); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`) }
@@ -1404,23 +1418,29 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
   }, [doDia, mes])
 
   const dia = aberto ? doDia.get(aberto) : undefined
+  // Com o período em "Mês", o mês e as setas já estão na barra de cima (23/12/2026)
+  const navProprio = periodo.tipo === 'semana'
   return (
     <div className="card overflow-hidden">
-      <div className="card-head">
-        <div className="flex items-center gap-1 -ml-2">
-          <button className={ICONE} aria-label="Mês anterior" onClick={() => andar(-1)}><ChevronLeft size={16} strokeWidth={1.75} /></button>
-          <h2 className="section-title min-w-[10rem] justify-center">{maiuscula(nomeMes)}</h2>
-          <button className={ICONE} aria-label="Próximo mês" onClick={() => andar(1)}><ChevronRight size={16} strokeWidth={1.75} /></button>
-          {isLoading && <span className="text-xs text-ink-500 ml-1">carregando…</span>}
+      {(navProprio || legenda.length > 0 || isLoading) && (
+        <div className="card-head">
+          {navProprio ? (
+            <div className="flex items-center gap-1 -ml-2">
+              <button className={ICONE} aria-label="Mês anterior" onClick={() => andar(-1)}><ChevronLeft size={16} strokeWidth={1.75} /></button>
+              <h2 className="section-title min-w-[10rem] justify-center">{maiuscula(nomeMes)}</h2>
+              <button className={ICONE} aria-label="Próximo mês" onClick={() => andar(1)}><ChevronRight size={16} strokeWidth={1.75} /></button>
+              {isLoading && <span className="text-xs text-ink-500 ml-1">carregando…</span>}
+            </div>
+          ) : <span className="text-xs text-ink-500">{isLoading ? 'carregando…' : ''}</span>}
+          {legenda.length > 0 && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">
+              {legenda.map(k => (
+                <span key={k} className="inline-flex items-center gap-1.5"><i className={`w-2 h-2 rounded-full ${COR_CAL[k].ponto}`} />{COR_CAL[k].rotulo}</span>
+              ))}
+            </div>
+          )}
         </div>
-        {legenda.length > 0 && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">
-            {legenda.map(k => (
-              <span key={k} className="inline-flex items-center gap-1.5"><i className={`w-2 h-2 rounded-full ${COR_CAL[k].ponto}`} />{COR_CAL[k].rotulo}</span>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
       <div className="grid grid-cols-7">
         {['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(d => <div key={d} className="th px-0 flex items-center justify-center">{d}</div>)}
       </div>
@@ -1432,9 +1452,9 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
           return (
             <button key={d} type="button" onClick={() => setAberto(d)}
               title={itens.length ? itens.map(i => i.texto).join('\n') : registrar ? 'Registrar ou programar neste dia' : undefined}
-              className={`min-h-[4.5rem] sm:min-h-[7.5rem] border-b border-r border-line-soft [&:nth-child(7n)]:border-r-0 p-1 sm:p-1.5 text-left align-top transition-colors hover:bg-ink-50
+              className={`flex flex-col items-stretch justify-start min-h-[4.5rem] sm:min-h-[7.5rem] border-b border-r border-line-soft [&:nth-child(7n)]:border-r-0 p-1 sm:p-1.5 text-left transition-colors hover:bg-ink-50
                 ${fora ? 'bg-ink-50 text-ink-400' : noPeriodo ? 'bg-primary-50/60' : ''}`}>
-              <span className={`text-xs font-semibold tnum ${d === hoje ? 'inline-flex w-6 h-6 items-center justify-center rounded-full bg-primary-700 text-white' : 'inline-block px-1 leading-6'}`}>{Number(d.slice(8))}</span>
+              <span className={`self-start text-xs font-semibold tnum ${d === hoje ? 'inline-flex w-6 h-6 items-center justify-center rounded-full bg-primary-700 text-white' : 'inline-block px-1 leading-6'}`}>{Number(d.slice(8))}</span>
               {/* Celular: só as bolinhas; tocando no dia abre tudo */}
               <div className="sm:hidden mt-1 flex flex-wrap gap-0.5 px-0.5">
                 {itens.slice(0, 6).map(i => <i key={i.chave} className={`w-1.5 h-1.5 rounded-full ${COR_CAL[i.tom].ponto}`} />)}
@@ -1448,7 +1468,7 @@ function MeuCalendario({ uid, periodo, nomeCliente, registrar, apagar, marcar }:
         })}
       </div>
       <div className="card-foot">
-        <span>Toque num dia para ver tudo{registrar ? ' e registrar' : ''}.{periodo.tipo === 'semana' ? ' A semana do relatório fica destacada.' : ''}</span>
+        <span>Toque num dia para ver tudo{registrar ? ' e registrar' : ''}.</span>
       </div>
 
       {aberto && (
